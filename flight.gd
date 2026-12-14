@@ -29,9 +29,21 @@ func equip(id:int):
 	craft.add_child(skin)
 
 var view_id := 0
+var preferred_view := 0
 var cockpit = preload("res://cockpit.gd").new()
 var g
 var shake := 0.0
+# Priorities shift regeneration only. A switch never refills a resource.
+enum { BALANCED, DRIVE, COOLING, BARRIER }
+const GRID = ["BALANCED","DRIVE","COOLING","BARRIER"]
+const RESPONSE = ["ALL SYSTEMS NORMAL","FASTER BOOST   /   SLOWER SHIELD","FASTER COOLING   /   SLOWER BOOST","FASTER SHIELD   /   SLOWER COOLING"]
+const RECHARGE = [1.,1.65,.55,1.]
+const DISSIPATION = [1.,1.,1.45,.6]
+const REPAIR = [1.,.5,1.,1.8]
+var priority := BALANCED
+var dash_cd := 0.
+var last_side := 0
+var tap_window := 0.
 var warp_pulse := 0.
 var mouse := Vector2.ZERO
 var turn := Vector2.ZERO
@@ -46,7 +58,13 @@ func _ready():
 	cam.far = 15000
 	reset()
 
-func reset():
+func cycle_view():
+	preferred_view = (view_id+1)%3
+	view_id = preferred_view
+	view(0.)
+
+func reset(sortie:=false):
+	view_id = preferred_view if sortie else 0
 	transform = Transform3D.IDENTITY
 	v = Vector3.FORWARD*68
 	engine = 68
@@ -56,6 +74,9 @@ func reset():
 	boosting = false
 	pivot = 0
 	pivot_cd = 0
+	priority = BALANCED
+	dash_cd = 0.
+	tap_window = 0.
 	bank = 0
 	spin = 0
 	pitch = 0
@@ -68,6 +89,33 @@ func reset():
 	cam.fov = 70
 	view(1)
 
+func route_power():
+	priority = (priority+1)%GRID.size()
+	g.score_audio.play("lock")
+	g.note(GRID[priority]+"   /   "+RESPONSE[priority])
+
+func tap_side(side:int):
+	if last_side==side and tap_window>0:
+		tap_window = 0.
+		sidestep(side)
+	else:
+		last_side = side
+		tap_window = .27
+
+func sidestep(side:int):
+	if dash_cd>0 or pivot>0: return
+	if locked or reserve<.35:
+		g.note("SIDE BURN    /    NEED 35% BOOST")
+		return
+	# Add lateral momentum, keeping the current heading and forward velocity.
+	# Normal damping arrests the slide. Drift lets pilots carry it through.
+	v += basis.x*side*255.
+	reserve -= .35
+	dash_cd = 1.7
+	bank = -.68*side
+	g.score_audio.play("drift")
+	g.fx.blast(position-basis.x*side*3.,2.8,0)
+
 func reverse():
 	if pivot_cd>0: return
 	pivot = 0.52
@@ -75,6 +123,8 @@ func reverse():
 	g.score_audio.play("roll")
 
 func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
+	tap_window -= dt
+	dash_cd = maxf(0,dash_cd-dt)
 	pivot_cd -= dt
 	var old := boosting
 	if reserve>=0.32: locked = false
@@ -82,7 +132,7 @@ func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
 	if boosting and not old: g.score_audio.play("boost")
 	if drift and not coasting: g.score_audio.play("drift")
 	coasting = drift or pivot>0
-	reserve = clampf(reserve+dt*(-0.36 if boosting else 0.20*(1.+.25*g.career.ranks[3])),0,1)
+	reserve = clampf(reserve+dt*(-0.36 if boosting else 0.20*RECHARGE[priority]*(1.+.25*g.career.ranks[3])),0,1)
 	if reserve<=0: locked = true
 	var goal := 72.0+axes.z*(58 if axes.z>0 else 63)
 	engine = move_toward(engine,g.career.SPEED[g.career.frame] if boosting else goal,dt*(280 if boosting else 151))

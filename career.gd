@@ -15,6 +15,9 @@ const HUNT_PAY = [350,490,650]
 const DEAL_PERCENT = [0,40,60,30,85,100]
 const DEAL_GRADE = [0,0,0,0,2,4]
 const DEAL_REP = 25
+const CLIENT_TIERS = ["FREELANCE","REGULAR","TRUSTED","PARTNER"]
+const CLIENT_TARGETS = [0,3,7,12]
+const CLIENT_POINTS = [0,5,10,15]
 var deal := 0
 var fulfilled := [0,0,0,0,0,0]
 var reputation := 0
@@ -112,8 +115,18 @@ func first_bonus(sector:int,hunt:bool)->int:
 	var history:int = trophies[level] if hunt else medals[level]
 	return 0 if history & (1<<sector) else BONUS[level]+(100 if hunt else 0)
 
+# Relationships are independent. Switching clients keeps progress, never stacks rates.
+func client_tier(id:int)->int:
+	if id:
+		for i in range(CLIENT_TARGETS.size()-1,0,-1):
+			if fulfilled[id]>=CLIENT_TARGETS[i]: return i
+	return 0
+
+func deal_percent(id:int)->int:
+	return DEAL_PERCENT[id]+CLIENT_POINTS[client_tier(id)]
+
 func premium(id:int,pay:int)->int:
-	return roundi(pay*DEAL_PERCENT[id]/100.)
+	return roundi(pay*deal_percent(id)/100.)
 
 # A successful sortie with no kills or salvage, including any first-clear bonus.
 func quote(id:int,sector:int,hunt:bool)->int:
@@ -130,7 +143,11 @@ func pay_deal(id:int)->int:
 	reputation += DEAL_REP
 	cash += bonus
 	earned += bonus
+	# Pay at the quoted rate. Crossing a threshold affects subsequent orders only.
+	var tier := client_tier(id)
 	fulfilled[id] += 1
+	if client_tier(id)>tier:
+		last.client_upgrade = "%s   /   NEXT +%d%%"%[CLIENT_TIERS[tier+1],deal_percent(id)]
 	return bonus
 
 func begin():

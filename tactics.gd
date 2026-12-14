@@ -75,6 +75,18 @@ func think(g,f:Dictionary,dest:Vector3,vel:Vector3,bomber:bool):
 			course = course*.34+n.basis.x*f.side+n.basis.y*sin(g.time*5.+f.phase)
 	elif rank==1:
 		course += n.basis.x*sin(g.time*1.8+f.phase)*(.63 if f.evade>0 else .14)
+	if g.encounter.raider==f:
+		# A raider must hold the tether instead of firing. After theft it
+		# retreats toward the edge of the arena, never beyond pursuit.
+		if g.encounter.stolen:
+			intent = "THIEF"
+			var outward := n.position.normalized()
+			course = -dir+right*.4
+			if n.position.length()>1050:
+				course = (course-outward*2.).normalized()
+		else:
+			intent = "SIPHON"
+			course = approach*clampf((d-160.)/90.,-.6,1.)+right*.54
 	# Local separation and rock clearance use only nearby geometry.
 	var avoid := Vector3.ZERO
 	for other in g.foes:
@@ -101,6 +113,7 @@ func think(g,f:Dictionary,dest:Vector3,vel:Vector3,bomber:bool):
 		f.aim += n.basis.x*sin(f.phase+g.time*2.5)*[15.,5.,2.][rank]
 
 func can_fire(g,f:Dictionary)->bool:
+	if g.encounter.raider==f: return false
 	if f.shaking and f.run>0: return false
 	var a:Vector3 = f.node.position
 	for rock in g.belt.rocks:

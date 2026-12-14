@@ -14,13 +14,15 @@ static var atlas: ImageTexture
 func _ready() -> void:
 	var n := clampi(sector,0,2)
 	if not atlas:
+		var compact := RenderingServer.get_current_rendering_method()=="mobile"
+		var resolution := 512 if compact else 768
 		var noise := FastNoiseLite.new()
 		noise.seed = 814
 		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-		noise.frequency = .015
-		noise.fractal_octaves = 7
+		noise.frequency = .015*768./resolution
+		noise.fractal_octaves = 5 if compact else 7
 		noise.fractal_gain = .575
-		var image := noise.get_seamless_image(768,768,false,false,.2)
+		var image := noise.get_seamless_image(resolution,resolution,false,false,.2)
 		image.generate_mipmaps()
 		atlas = ImageTexture.create_from_image(image)
 	var shader := Shader.new()
@@ -111,8 +113,13 @@ vec3 deep_space(vec3 d) {
 	// Two offset charts avoid pole stretching and conspicuous seams.
 	vec2 uv=vec2(atan(d.x,-d.z+1.e-7),asin(clamp(d.y,-1.,1.)));
 	if(abs(d.y)>.86) uv=d.xz+17.;
+#if CURRENT_RENDERER == RENDERER_MOBILE
+	// The finest stars flicker when 3D resolution is reduced on phones.
+	color+=stars(uv*43.,.78,.11)*(1.52+.37*band);
+#else
 	color+=stars(uv*113.,.89,.18)*(.34+band);
 	color+=stars(uv*43.,.84,.091)*1.65;
+#endif
 	color+=stars(uv*13.,.85,.045)*4.8;
 	return color;
 }
@@ -180,18 +187,13 @@ vec3 rings(vec3 d,vec3 bg,float t) {
 	return mix(bg,dust*optical*(.07+light*.78),opacity);
 }
 
-void sky() {
-	vec3 d=EYEDIR;
-	float along=dot(d,planet);
-	float dist=length(cross(d,planet));
-	float edge=dist-radius;
-	float t=12.;
+vec3 background_light(vec3 d) {
 	float delta=length(d-sol);
-	vec3 tangent=normalize(cross(sol,vec3(0.,1.,0.)));
-	float arc=atan(dot(cross(tangent,sol),d),dot(tangent,d)+1.e-7);
 	vec3 sun=region==2 ? vec3(.64,.33,1.) : vec3(1.,.69,.41);
 	vec3 bg=deep_space(d);
 	if(region==2) {
+		vec3 tangent=normalize(cross(sol,vec3(0.,1.,0.)));
+		float arc=atan(dot(cross(tangent,sol),d),dot(tangent,d)+1.e-7);
 		float rays=field(vec2(2.*arc/6.2831853,delta*.065));
 		bg+=sun*exp((.313-delta)*17.)*(.022+pow(rays,3.)*2.6)*smoothstep(.1,.22,delta);
 		bg+=sun*exp(-abs(delta-.316)*95.)*2.61;
@@ -208,6 +210,18 @@ void sky() {
 			bg=vec3(.81,.74,.7)*stone*max(0.,dot(m,sol))+vec3(.014,.025,.047)*max(0.,dot(m,planet));
 		}
 	}
+	return bg;
+}
+
+void sky() {
+	vec3 d=EYEDIR;
+	float along=dot(d,planet);
+	float dist=length(cross(d,planet));
+	float edge=dist-radius;
+	float t=12.;
+	// The disc is opaque. Skip the nebula, stars and solar corona behind it.
+	vec3 bg=vec3(0.);
+	if(along<=0. || edge>=0.) bg=background_light(d);
 	if(along>0.) {
 		float bright=smoothstep(-.48,.44,dot(normalize(d*along-planet),sol));
 		vec3 atm=vec3(.045,.43,1.);

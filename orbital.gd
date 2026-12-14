@@ -222,7 +222,7 @@ func _passage(local:Vector3,dt:float) -> void:
 
 func _rendezvous(pos:Vector3,dt:float) -> void:
 	refill = maxf(0.,refill-dt)
-	var guiding:bool = not g.auto and Input.is_key_pressed(KEY_O) and not Input.is_key_pressed(KEY_P)
+	var guiding:bool = not g.auto and g.guiding_deck() and not g.guiding_port()
 	if not guiding:
 		var offset:Vector3 = g.p.basis*Vector3(165,-68,94)
 		flagship.position = flagship.position.move_toward((pos+offset).limit_length(1280.),dt*74.)
@@ -297,9 +297,9 @@ func tick(dt:float) -> void:
 func draw(hud) -> void:
 	if not visible: return
 	var center:Vector2 = hud.size*.5
-	var on_port := Input.is_key_pressed(KEY_P)
-	var on_deck := flagship.visible and Input.is_key_pressed(KEY_O) and not on_port
-	if flagship.visible:
+	var on_port:bool = g.guiding_port()
+	var on_deck:bool = flagship.visible and g.guiding_deck() and not on_port
+	if flagship.visible and not g.mobile:
 		var state := "%ds"%ceili(refill) if refill>0 else "REFIT"
 		hud.label("O    AEGIS    /    "+state,Vector2(hud.size.x-35,145),14,BLUE,1.)
 	if current>0.:
@@ -317,7 +317,7 @@ func draw(hud) -> void:
 		var q:Vector3 = g.cam.to_local(goal)
 		var point:Vector2 = g.cam.unproject_position(goal) if q.z<-.1 else Vector2.INF
 		var caption := "AEGIS" if not dock else ("HAVEN  %ds"%ceili(cooldown) if cooldown>0 else "HAVEN  +")
-		if not Rect2(Vector2(110,90),hud.size-Vector2(220,235)).has_point(point):
+		if not Rect2(Vector2(110,90),hud.size-Vector2(220,278)).has_point(point):
 			if not active: continue
 			var arrow := Vector2(q.x,-q.y).normalized()
 			if arrow==Vector2.ZERO: arrow = Vector2.DOWN

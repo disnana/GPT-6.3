@@ -70,6 +70,9 @@ var filming := "--trailer" in args
 var stress := "--fleet-benchmark" in args
 var bench := stress or "--benchmark" in args
 var auto := testing or filming or bench
+var mobile := not auto and (OS.has_feature("mobile") or "--touch" in args)
+var pad = preload("res://touch_flight.gd").new()
+var menu_pad = preload("res://touch_menu.gd").new()
 var frames := PackedFloat64Array()
 var last := 0
 var prefs := ConfigFile.new()
@@ -98,9 +101,13 @@ func _ready():
 		career.read(prefs)
 		contract = career.deal
 		market.read(prefs)
-		settings.read(prefs)
+		arsenal.link_mask = clampi(int(prefs.get_value("game","links",15)),1,15)
 		best = prefs.get_value("game","best",0)
 		sense = prefs.get_value("game","sense",1.)
+	settings.read(prefs,mobile)
+	if mobile:
+		Input.emulate_mouse_from_touch = false
+		if "--touch" in args: Input.emulate_touch_from_mouse = true
 	add_child(score_audio)
 	add_child(p)
 	p.craft.add_child(crown)
@@ -170,10 +177,12 @@ func title():
 	score_audio.drive(.1,0,false,0)
 
 func change(s:String):
+	pad.reset()
+	menu_pad.reset()
 	mode = s
 	click = false
 	p.mouse = Vector2.ZERO
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mode=="play" and not auto else Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mode=="play" and not auto and not mobile else Input.MOUSE_MODE_VISIBLE
 	fleet.process_mode = Node.PROCESS_MODE_INHERIT if s=="play" else Node.PROCESS_MODE_DISABLED
 	fx.process_mode = fleet.process_mode
 	if s in ["clear","lost","win"] and not career.settled:
@@ -207,17 +216,44 @@ func save_progress():
 		career.write(prefs)
 		market.write(prefs)
 		settings.write(prefs)
+		prefs.set_value("game","links",arsenal.link_mask)
 		prefs.set_value("game","best",best)
 		prefs.set_value("game","sense",sense)
 		save_error = prefs.save("user://pilot.cfg")!=OK
 
 func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST and not quitting: finish(0)
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode=="play" and not auto:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED] and mode=="play" and not auto and not quitting:
 		change("pause")
+
+func touch_key(key:Key,alt:=false):
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.alt_pressed = alt
+	event.pressed = true
+	_unhandled_input(event)
+
+func safe_rect()->Rect2:
+	var view := get_viewport()
+	var bounds := view.get_visible_rect()
+	if not OS.has_feature("mobile"): return bounds
+	# iOS reports the cutout and home indicator in physical pixels.
+	var physical := Rect2(DisplayServer.get_display_safe_area())
+	if not physical.has_area(): return bounds
+	var clipped := bounds.intersection(view.get_screen_transform().affine_inverse()*physical)
+	return clipped if clipped.has_area() else bounds
+
+func guiding_port()->bool: return pad.port or Input.is_key_pressed(KEY_P)
+func guiding_deck()->bool: return pad.deck or Input.is_key_pressed(KEY_O)
 
 func _unhandled_input(e):
 	if auto or quitting: return
+	if mobile:
+		if e is InputEventMouse: return
+		if e is InputEventScreenTouch or e is InputEventScreenDrag:
+			if mode=="play": pad.input(self,e,safe_rect())
+			else: menu_pad.input(self,e,safe_rect())
+			return
 	if result!="":
 		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE: finish(0)
 		return
@@ -253,6 +289,13 @@ func _unhandled_input(e):
 				else: score_audio.play("denied")
 		"roster":
 			if k in [KEY_L,KEY_ESCAPE]: title()
+			elif k in [KEY_A,KEY_S,KEY_D]:
+				for i in career.roster.size():
+					career.roster[i].active = k==KEY_A or (k==KEY_D and i<2)
+				career.select_member(career.member)
+				career.feedback = "%d DEPLOYED"%career.active_count()
+				score_audio.play("lock")
+				save_progress()
 			elif k==KEY_N: career.select_member(career.roster.size())
 			elif k in [KEY_UP,KEY_DOWN]: career.select_member(career.member+(1 if k==KEY_DOWN else -1))
 			elif k==KEY_TAB and career.member<career.roster.size():
@@ -317,6 +360,9 @@ func _unhandled_input(e):
 			if k==KEY_ESCAPE: finish(0)
 		"play":
 			match k:
+				KEY_A,KEY_D: p.tap_side(-1 if k==KEY_A else 1)
+				KEY_BRACKETLEFT,KEY_BRACKETRIGHT: p.sidestep(-1 if k==KEY_BRACKETLEFT else 1)
+				KEY_T: p.route_power()
 				KEY_Y: squadron.cycle_formation(self)
 				KEY_1,KEY_2,KEY_3,KEY_4:
 					if e.alt_pressed:
@@ -538,13 +584,16 @@ func controls(dt:float):
 	var steer:Vector2 = p.mouse*.0034/maxf(.001,dt*2.18)
 	var fraction := minf(1.,1./maxf(steer.length(),1.))
 	p.mouse = (p.mouse*(1.-fraction)).limit_length(75)
-	if Input.is_key_pressed(KEY_P):
+	if mobile:
+		axes = pad.axes
+		steer = pad.steer*sense
+	if guiding_port():
 		steer = aim_at(orbital.station.position)
 		if axes.z==0: axes.z = .8 if steer.length()<.6 and p.position.distance_to(orbital.station.position)>110 else -.96
-	elif Input.is_key_pressed(KEY_O) and orbital.flagship.visible:
+	elif guiding_deck() and orbital.flagship.visible:
 		steer = aim_at(orbital.recovery_point())
 		if axes.z==0: axes.z = .8 if steer.length()<.6 else -.96
-	elif Input.is_key_pressed(KEY_F) and objective()!=Vector3.INF:
+	elif (pad.goal or Input.is_key_pressed(KEY_F)) and objective()!=Vector3.INF:
 		var goal := objective()
 		if not hunt and sector==1: goal+=Vector3(50,28,-65)
 		steer = aim_at(goal)
@@ -552,10 +601,10 @@ func controls(dt:float):
 			var d:float = p.position.distance_to(goal)
 			axes.z = clampf((d-140)/135,-.91,.65) if steer.length()<.7 else -.91
 			if sector==2 and step==2: axes.z = .5
-	elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not target.is_empty(): steer = aim_at(target.node.position)
+	elif (pad.track or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)) and not target.is_empty(): steer = aim_at(target.node.position)
 	var roll := int(Input.is_key_pressed(KEY_Q))-int(Input.is_key_pressed(KEY_E))
-	p.step(dt,steer,axes,roll,Input.is_key_pressed(KEY_SHIFT),Input.is_key_pressed(KEY_CTRL))
-	if click or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): fire()
+	p.step(dt,steer,axes,pad.roll if mobile else roll,pad.boost or Input.is_key_pressed(KEY_SHIFT),pad.drift or Input.is_key_pressed(KEY_CTRL))
+	if click or pad.fire or (not mobile and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)): fire()
 	click = false
 
 func hurt_player(value:float):
@@ -573,6 +622,7 @@ func hit(f:Dictionary,value:float):
 	f.evade = .65
 	confirm = .15
 	if f.hp>0: return
+	encounter.on_down(self,f)
 	if f.type>=3:
 		encounter.boss = {}
 		encounter.warning = ""
@@ -831,16 +881,16 @@ func _physics_process(dt):
 	confirm -= dt
 	notice -= dt
 	hurt -= dt
-	if quiet<=0: shield = minf(career.max_shield(),shield+dt*5)
+	if quiet<=0: shield = minf(career.max_shield(),shield+dt*5*p.REPAIR[p.priority])
 	arsenal.step(self,dt)
-	heat = maxf(0,heat-dt*(.65 if jammed else .29)*(1.+.2*career.ranks[1]))
+	heat = maxf(0,heat-dt*(.65 if jammed else .29)*(1.+.2*career.ranks[1])*p.DISSIPATION[p.priority])
 	if jammed and heat<.16: jammed = false
 	if filming or bench: reel(dt)
 	elif testing: bot(dt)
 	else: controls(dt)
 	jump.tick(self,dt)
 	encounter.update(self,dt)
-	salvo.tick(dt,(time>.4 and time<1.55) if filming else (not auto and (Input.is_key_pressed(KEY_N) or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE))))
+	salvo.tick(dt,(time>.4 and time<1.55) if filming else (not auto and (pad.salvo or Input.is_key_pressed(KEY_N) or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE))))
 	orbital.tick(dt)
 	trade()
 	collide()
@@ -931,7 +981,7 @@ func _process(_dt):
 			var sum := 0.
 			for t in frames: sum+=t
 			var course := "FLEET 120" if stress else "CAMPAIGN"
-			var output := get_viewport().get_texture().get_size() if DisplayServer.get_name()!="headless" else Vector2.ZERO
+			var output := get_window().size
 			var gpu := RenderingServer.get_video_adapter_name()
 			var p99 := frames[ceili(frames.size()*.99)-1]
 			result = "%s   %s   %s   %.1f FPS   P99 %.2f ms"%[course,gpu,output,1000*frames.size()/sum,p99]

@@ -2,13 +2,40 @@ extends RefCounted
 ## Standing orders apply to each sector until the pilot signs a different one.
 const NAMES = ["FREE FLIGHT","SMALL CREW","UNSCATHED","WARP ACE","SOLO","EXPRESS"]
 const ISSUERS = ["HAVEN DISPATCH","LANTERN RELIEF","ORBITAL MUTUAL","PARALLAX SURVEY","NIGHTJAR BUREAU","SUNDIAL COURIERS"]
+# Each issuer's dispatch changes as the pilot earns their trust.
 const REQUESTS = [
-	"Fly on your own terms. Standard rates apply.",
-	"Keep our evacuation lanes clear for medical craft.",
-	"Our underwriters need a clean hull inspection.",
-	"Map the drift between successive jump anchors.",
-	"One drive signature can slip past their observers.",
-	"The next transmission window is closing fast."
+	[
+		"Fly on your own terms. Standard rates apply.",
+		"Keep our evacuation lanes clear for medical craft.",
+		"Our underwriters need a clean hull inspection.",
+		"Map the drift between successive jump anchors.",
+		"One drive signature can slip past their observers.",
+		"The next transmission window is closing fast."
+	],
+	[
+		"",
+		"The night medics asked for your flight again.",
+		"Our risk desk asks for your flight log by name.",
+		"Your last survey found a safe lane past the ice.",
+		"Your callsign is off the public manifests.",
+		"Our relay crews now set their clocks by you."
+	],
+	[
+		"",
+		"We saved a berth for you on the hospital ring.",
+		"The guild wants to use your flight log in training.",
+		"We named the new passage after your ship.",
+		"Only you and our director have the full route.",
+		"The embassy sealed this dispatch for your eyes."
+	],
+	[
+		"",
+		"The children on Ward Six painted your ship.",
+		"Your flying set the new standard for the fleet.",
+		"We put your name on every chart we publish.",
+		"You have a seat at the bureau's midnight table.",
+		"The relay bears your callsign above its doors."
+	]
 ]
 const OBJECTIVES = [
 	"No additional conditions. Cancel any standing order.",
@@ -48,14 +75,14 @@ func progress(g)->String:
 		3: status = "%d / 2 JUMPS"%mini(g.jumps,2)
 		4: status = "ALONE" if g.contract_met() else "ALLIES PRESENT"
 		5: status = "%.1f s LEFT"%maxf(0,45.-g.time) if g.time<45. else "EXPIRED"
-	return "%s   +%d%%   /   %s"%[NAMES[g.contract],g.career.DEAL_PERCENT[g.contract],status]
+	return "%s   +%d%%   /   %s"%[NAMES[g.contract],g.career.deal_percent(g.contract),status]
 
 func guidance(c)->String:
 	if not c.unlocked(cursor):
 		var i:int = c.DEAL_GRADE[cursor]
 		return "LICENSE %s REQUIRED    /    %d REP TO GO"%[c.GRADES[i],c.THRESHOLDS[i]-c.reputation]
-	if cursor==1 and c.active_count()>2: return "L    /    Stand down excess wingmates before departure."
-	if cursor==4 and (c.active_count()>0 or c.carrier): return "L    /    Stand down all wingmates.      O    /    Disable carrier."
+	if cursor==1 and c.active_count()>2: return "Squad   /   Deploy no more than two wingmates."
+	if cursor==4 and (c.active_count()>0 or c.carrier): return "Stand down all wingmates and disable the carrier."
 	return ""
 
 func draw(h):
@@ -71,7 +98,7 @@ func draw(h):
 	for i in NAMES.size():
 		var row := p+Vector2(0,114+i*68)
 		var ink:Color = h.AQUA if i==cursor else h.ICE
-		var reward := "+%d%%"%c.DEAL_PERCENT[i] if i else "BASE"
+		var reward := "+%d%%"%c.deal_percent(i) if i else "BASE"
 		if not c.unlocked(i):
 			ink = h.STEEL
 			reward = "LIC. "+c.GRADES[c.DEAL_GRADE[i]]
@@ -82,8 +109,16 @@ func draw(h):
 		h.label(reward,row+Vector2(433,36),16,ink,1)
 	var q := p+Vector2(505,94)
 	h.label(ISSUERS[cursor],q,15,h.AMBER)
-	if cursor: h.label("%d COMPLETED"%c.fulfilled[cursor],q+Vector2(623,0),14,h.STEEL,1)
-	h.label(REQUESTS[cursor],q+Vector2(0,45),20)
+	var tier:int = c.client_tier(cursor)
+	if cursor:
+		h.label("%s    /    %d COMPLETED"%[c.CLIENT_TIERS[tier],c.fulfilled[cursor]],q+Vector2(623,0),14,h.AMBER,1)
+		var terms := "+%d%% BASE   +   %d%% LOYALTY"%[c.DEAL_PERCENT[cursor],c.CLIENT_POINTS[tier]]
+		h.label(terms,q+Vector2(0,113),14,h.STEEL)
+		var target := "MAX LOYALTY"
+		if tier+1<c.CLIENT_TIERS.size():
+			target = "%d MORE FOR %s   /   +%d%% TOTAL"%[c.CLIENT_TARGETS[tier+1]-c.fulfilled[cursor],c.CLIENT_TIERS[tier+1],c.DEAL_PERCENT[cursor]+c.CLIENT_POINTS[tier+1]]
+		h.label(target,q+Vector2(623,113),14,h.AMBER,1)
+	h.label(REQUESTS[tier][cursor],q+Vector2(0,45),20)
 	h.label(OBJECTIVES[cursor],q+Vector2(0,82),17,h.AQUA)
 	h.label(SECTORS[g.sector]+"     /     "+c.LEVELS[c.level],q+Vector2(0,145),15,h.STEEL)
 	h.label("CLEAR ESTIMATE",q+Vector2(623,145),14,h.STEEL,1)
@@ -99,4 +134,4 @@ func draw(h):
 	var hint := guidance(c)
 	h.label(hint if hint!="" else "READY TO SIGN",q+Vector2(0,399),16,h.AMBER if hint!="" else h.AQUA)
 	h.draw_line(p+Vector2(0,538),p+Vector2(1128,538),h.FAINT)
-	h.label("UP / DOWN    Browse          ENTER    Sign order          ESC    Keep current order",p+Vector2(564,580),16,h.AQUA,.5)
+	h.label("Tap a client, then Sign order. Choose Free Flight to cancel." if g.mobile else "UP / DOWN    Browse          ENTER    Sign order          ESC    Keep current order",p+Vector2(564,580),16,h.AQUA,.5)

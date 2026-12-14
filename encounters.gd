@@ -15,9 +15,27 @@ var wake := 0.
 var decoy
 var decoy_v := Vector3.ZERO
 var shield_fx
+# One attempt per paid manifest. The stolen crate is held by a real
+# contact, so only its destruction before settlement can restore it.
+const LOCK_TIME := 2.4
+const SLIP := 54.
+var raider := {}
+var raided := false
+var stolen := false
+var lock_time := 0.
+var cover := 0.
+var track := Vector3.ZERO
+var drift := Vector3.ZERO
+var pulse := 0.
 var perks := ["+15% IMPACT","+20 SHIELD","FASTER SKILLS"]
 
 func reset():
+	raider = {}
+	raided = false
+	stolen = false
+	lock_time = 0.
+	cover = 0.
+	pulse = 0.
 	boss = {}
 	timer = 3.8
 	phase = 1
@@ -95,6 +113,8 @@ func skill(g):
 			g.phenomena.ascension(g.p.position)
 
 func update(g,dt:float):
+	if not raider.is_empty() or (g.market.aboard>=2 and not raided and g.time>=1.65):
+		_raid(g,dt)
 	skill_cd = maxf(0,skill_cd-dt*(1.+.4*g.career.temp[2]))
 	if buff<=0: return
 	buff = maxf(0,buff-dt)
@@ -213,3 +233,101 @@ func step_boss(g,f:Dictionary,dt:float):
 					g.fx.blast(mark,63,2)
 					if mark.distance_to(g.p.position)<65: g.hurt_player(40)
 			g.score_audio.play("burst")
+
+func _release(g,reason:String):
+	if not raider.is_empty():
+		raider.think = 0.
+	raider = {}
+	stolen = false
+	lock_time = 0.
+	if reason:
+		g.note(reason)
+		g.score_audio.play("gate")
+
+func on_down(g,f:Dictionary):
+	if raider.is_empty() or raider!=f: return
+	if g.market.aboard<=0:
+		_release(g,"")
+	elif stolen:
+		g.market.aboard += 1
+		_release(g,"FREIGHT RECOVERED    /    +1 UNIT")
+	else:
+		_release(g,"RAIDER DOWN    /    CARGO SECURE")
+
+func _raid(g,dt:float):
+	if g.market.aboard==0 or g.p.position.distance_to(g.orbital.station.position)<g.orbital.RANGE:
+		_release(g,"")
+		return
+	if stolen: return
+	if raider.is_empty():
+		var radius := 385.
+		for f in g.foes:
+			if f.type!=-1 or f.slow>0 or (g.sector==1 and f.escort): continue
+			var dist:float = f.node.position.distance_to(g.p.position)
+			if dist<radius:
+				radius = dist
+				raider = f
+		if raider.is_empty(): return
+		raided = true
+		raider.think = 0.
+		lock_time = LOCK_TIME
+		track = g.p.position
+		drift = g.p.v
+		g.score_audio.play("lock")
+		return
+	var source: Vector3 = raider.node.position
+	var pilot: Vector3 = g.p.position
+	lock_time = maxf(0.,lock_time-dt)
+	track += drift*dt
+	if raider.slow>0 or source.distance_to(pilot)>485. or track.distance_to(pilot)>SLIP:
+		_release(g,"LOCK BROKEN    /    CARGO SECURE")
+		return
+	if buff>0 and g.career.frame in [2,3]:
+		g.fx.beam(source,decoy.position if g.career.frame==3 else pilot,1)
+		_release(g,"DECOY LOCKED" if g.career.frame==3 else "CARGO SHIELDED")
+		return
+	# The screen spoofs the manifest over the wing link, including when
+	# pilots are guarding a convoy. A focus order diverts their channel.
+	if not g.friends.is_empty() and (not g.order if g.active_order>0 else g.squadron.formation==g.squadron.SCREEN):
+		cover += dt
+		if cover>=.5:
+			g.fx.beam(g.friends[0].position,source,3)
+			_release(g,"WING JAMMED THE LOCK")
+			return
+	else:
+		cover = 0.
+	pulse -= dt
+	if pulse<=0 or lock_time<=0:
+		for rock in g.belt.rocks:
+			var c := Vector3(rock.x,rock.y,rock.z)
+			if c.distance_to(Geometry3D.get_closest_point_to_segment(c,source,pilot))<rock.w*.9:
+				_release(g,"TETHER CUT    /    CARGO SECURE")
+				return
+		pulse = .14+.12*lock_time
+		g.fx.beam(source,track,1)
+	if lock_time>0: return
+	stolen = true
+	g.market.aboard -= 1
+	raider.think = 0.
+	g.target = raider
+	g.fx.beam(pilot,source,2)
+	g.score_audio.play("denied")
+	g.note("1 UNIT TAKEN    /    THIEF TARGETED")
+
+func draw_raid(h):
+	if raider.is_empty() or h.g.market.aboard==0: return
+	var c := Vector2(h.size.x*.5,43)
+	h.draw_rect(Rect2(c-Vector2(205,22),Vector2(410,42)),Color("090d1de8"))
+	if stolen:
+		h.label("TAKE DOWN THE THIEF BEFORE HAVEN",c,16,h.AMBER,.5)
+	else:
+		var hint := "STRAFE OR BOOST" if h.g.friends.is_empty() else ("BURN OR SCREEN" if h.g.mobile else "BOOST OR Y SCREEN")
+		h.label("RAID   /   %s    %.1fs"%[hint,lock_time],c,16,h.AMBER,.5)
+		h.meter(c+Vector2(-175,7),350,5,lock_time/LOCK_TIME,h.RED)
+	var cam:Camera3D = h.g.cam
+	if not is_instance_valid(raider.node): return
+	var pos:Vector3 = raider.node.position
+	if not cam.is_position_behind(pos):
+		var at := cam.unproject_position(pos)
+		h.draw_arc(at,28,0,TAU,36,h.AMBER,2,true)
+		h.label("THIEF" if stolen else "RAIDER",at+Vector2.UP*42,13,h.AMBER,.5)

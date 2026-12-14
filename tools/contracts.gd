@@ -19,13 +19,18 @@ func _initialize():
 					c.level = level
 					c.reputation = 2500
 					c.deal = id
-					for attempt in 2:
+					for attempt in 15:
 						c.begin()
+						var points:int = 15 if attempt>=12 else (10 if attempt>=7 else (5 if attempt>=3 else 0))
+						var expected:int = c.DEAL_PERCENT[id]+points if id else 0
+						verify(c.deal_percent(id)==expected,"tier boundary")
 						var forecast:int = c.quote(id,sector,hunt)
 						var before:int = c.cash
 						c.award(sector,0,10,true,0,hunt)
 						c.pay_deal(id)
+						verify(c.last.has("client_upgrade")==bool(id and attempt in [2,6,11]),"tier upgrade timing")
 						verify(c.pay_deal(id)==0,"duplicate premium")
+						if id: verify(c.pay_deal(1 if id!=1 else 2)==0,"second client on same flight")
 						verify(c.cash-before==forecast and c.earned==forecast,"forecast mismatch")
 						verify(c.fulfilled[id]==(attempt+1 if id else 0),"client history")
 	var c = Career.new()
@@ -48,6 +53,16 @@ func _initialize():
 	var restored = Career.new()
 	restored.read(cfg)
 	verify(restored.deal==1 and restored.fulfilled[1]==1,"order persistence")
+	restored.fulfilled[1] = 12
+	restored.fulfilled[3] = 6
+	restored.write(cfg)
+	restored = Career.new()
+	restored.read(cfg)
+	verify(restored.deal_percent(1)==55 and restored.deal_percent(3)==35,"independent client tiers persisted")
+	verify(restored.deal_percent(2)==60,"no loyalty transfer")
+	restored.begin()
+	restored.award(0,5000,0,true)
+	verify(restored.pay_deal(1)==253,"partner bonus respects bounty cap")
 	for invalid in [-1,4,5,6]:
 		cfg.set_value("contracts","active",invalid)
 		restored.read(cfg)

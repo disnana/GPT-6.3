@@ -81,11 +81,11 @@ func menu():
 	label("RECORD   %07d"%a.records[a.level],right+Vector2(20,95),15,AQUA)
 	var first:bool = (a.medals[a.level] & (1<<g.sector))==0
 	label("+%d FIRST CLEAR"%a.BONUS[a.level] if first else "CLEARED",right+Vector2(341,95),14,AMBER,1)
-	label("LEFT / RIGHT     Change difficulty",right+Vector2(20,127),14,STEEL)
+	label("Tap < or > to change difficulty" if g.mobile else "LEFT / RIGHT     Change difficulty",right+Vector2(20,127),14,STEEL)
 	label(a.title(),right+Vector2(20,160),16,AQUA)
 	label("%d CR"%a.cash,right+Vector2(341,160),18,ICE,1)
 	label("SELECT   SECTOR",Vector2(54,y-114),14,STEEL)
-	label("KEYS   1 – 3",Vector2(488,y-114),14,STEEL,1)
+	label("TAP TO SELECT" if g.mobile else "KEYS   1 – 3",Vector2(488,y-114),14,STEEL,1)
 	for i in 3:
 		var pos := Vector2(54,y-96+i*46)
 		var on:bool = i==g.sector
@@ -99,12 +99,12 @@ func menu():
 		"Keep the freighter alive until it reaches the gate.",
 		"Destroy three relays and fly through the core."]
 	label(briefing[g.sector],Vector2(54,y+82),17,ICE)
-	label("Hold F for guidance or RMB to pursue a target.",Vector2(54,y+109),16,STEEL)
+	label("Hold GOAL to navigate or TRACK to pursue." if g.mobile else "Hold F for guidance or RMB to pursue a target.",Vector2(54,y+109),16,STEEL)
 	draw_rect(Rect2(54,y+139,166,45),AQUA)
-	draw_string(ThemeDB.fallback_font,Vector2(69,y+167),"ENTER   Launch",HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
-	label("E    Endless",Vector2(243,y+167),16,ICE)
-	label("J    Boss hunt",Vector2(370,y+167),16,ICE)
-	label("F2   Settings      /      F11   Fullscreen      /      ESC   Quit",Vector2(54,y+242),14,STEEL)
+	draw_string(ThemeDB.fallback_font,Vector2(69,y+167),"Launch" if g.mobile else "ENTER   Launch",HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
+	label("Endless" if g.mobile else "E    Endless",Vector2(243,y+167),16,ICE)
+	label("Boss hunt" if g.mobile else "J    Boss hunt",Vector2(370,y+167),16,ICE)
+	label("Settings     /     Landscape touch controls" if g.mobile else "F2   Settings      /      F11   Fullscreen      /      ESC   Quit",Vector2(54,y+242),14,STEEL)
 	label("HIGH SCORE      %07d"%g.best,Vector2(54,y+290),15,AMBER)
 	var panel := Vector2(size.x-430,size.y-268)
 	draw_rect(Rect2(panel,Vector2(394,238)),INK)
@@ -122,7 +122,7 @@ func menu():
 		"Upgrade modules",a.FRAMES[a.frame],"%d deployed"%a.active_count(),"AEGIS" if a.carrier else "OFF"]
 	for i in keys.size():
 		var row := panel+Vector2(20,78+i*28)
-		label(keys[i],row,15,AQUA)
+		label("›" if g.mobile else keys[i],row,15,AQUA)
 		label(menus[i],row+Vector2.RIGHT*36,16,ICE)
 		label(states[i],row+Vector2.RIGHT*354,14,STEEL,1)
 
@@ -132,7 +132,7 @@ func pause_menu():
 	label("PAUSED",o+Vector2(0,44),36)
 	label(g.NAMES[g.sector]+"    /    "+g.task(),o+Vector2(1076,41),17,AQUA,1)
 	var flight := [
-		["Mouse","Turn"],["W / S","Accelerate / brake"],["A / D","Strafe"],
+		["Mouse","Turn"],["W / S","Accelerate / brake"],["A / D","Strafe • Double tap for side burn"],
 		["Space / C","Rise / descend"],["Q / E","Roll"],["Shift / Ctrl","Boost / drift"],
 		["X","Reverse heading"],["V","Change view"],["Hold F","Follow objective"],
 		["Hold P / O","Approach HAVEN / AEGIS"],["− / +","Sensitivity    %.1f"%g.sense]]
@@ -141,7 +141,10 @@ func pause_menu():
 		["Hold N or MMB","Lock, then release to fire"],["Tab / Hold RMB","Cycle / pursue target"],
 		["R","Discharge at full charge"],["G","Warp / return within 3s"],
 		["U",g.career.SKILLS[g.career.frame]],["B","Ascend with Seraph Core"],
-		["Y","Change formation"],["Z","Focus fire / intercept"],["F2 / F11","Settings / fullscreen"]]
+		["Y / T","Formation / power priority"],["Z","Focus fire / intercept"],["F2 / F11","Settings / fullscreen"]]
+	if g.mobile:
+		flight = [["MOVE","Slide sideways or change speed"],["AIM","Drag to turn"],["FIRE","Hold and drag to aim"],["BURN L / R","Side burn costs 35% boost"],["GOAL","Hold for objective guidance"],["TRACK","Follow selected target"],["BOOST","Accelerate"],["POWER","Cycle power priority"],["HAVEN","Hold to sell and refuel"],["AEGIS","Hold to resupply at carrier"],["Sensitivity","%.1f"%g.sense]]
+		systems = [["SALVO","Hold to lock, release to fire"],["WARP","Return within 3 seconds"],["SKILL",g.career.SKILLS[g.career.frame]],["ARC","Discharge at full charge"],["FORM","Change formation"],["ORDER","Focus / intercept"],["FLIP","Reverse with momentum"],["VIEW","Change camera"],["LINK 1–4","Edit linked channels"],["DRIFT","Retain your velocity"],["TARGET","Cycle hostiles"]]
 	for i in 2:
 		var col := o+Vector2(i*565,106)
 		label(["FLIGHT","SYSTEMS"][i],col,16,AMBER)
@@ -152,8 +155,8 @@ func pause_menu():
 			label(rows[j][0],pos,16,AQUA)
 			label(rows[j][1],pos+Vector2.RIGHT*178,16)
 	draw_line(o+Vector2(0,507),o+Vector2(1076,507),FAINT)
-	label("ESC    Resume",o+Vector2(0,550),18,AQUA)
-	label("T    Restart      /      M    Menu      •      Unbanked cargo will be lost",o+Vector2(1076,550),16,AMBER,1)
+	label("Resume" if g.mobile else "ESC    Resume",o+Vector2(0,550),18,AQUA)
+	label("Restarting or leaving forfeits unsold cargo." if g.mobile else "T    Restart      /      M    Menu      •      Unbanked cargo will be lost",o+Vector2(1076,550),16,AMBER,1)
 
 func hangar():
 	var a = g.career
@@ -179,7 +182,7 @@ func hangar():
 	label(a.DETAILS[a.selected],Vector2(x,y+482),17,ICE)
 	if a.selected==5: label("Clear all 3 sectors at any level.  Cost 1,800 CR.",Vector2(x,y+509),15,AMBER)
 	label(a.feedback,Vector2(x,y+545),15,AMBER)
-	label("UP / DOWN    Select       ENTER    Install       ESC    Back",Vector2(x,y+592),16,AQUA)
+	label("Tap a module, then Install." if g.mobile else "UP / DOWN    Select       ENTER    Install       ESC    Back",Vector2(x,y+592),16,AQUA)
 	label("SERAPH    /    ASCENSION" if a.ranks[5] else "SF–%02d    /    "%(a.frame+1)+a.FRAMES[a.frame],Vector2(size.x-45,y+595),16,AMBER,1)
 
 func summary():
@@ -210,10 +213,11 @@ func summary():
 		label(standing,p+Vector2.UP*212,21,AMBER,.5)
 		if g.contract and not g.endless:
 			var result := "COMPLETE" if r.has("deal") else "UNFULFILLED"
+			if r.has("client_upgrade"): result += "    /    "+r.client_upgrade
 			label(g.board.NAMES[g.contract]+"    /    "+result,p+Vector2.UP*267,15,AQUA if r.has("deal") else STEEL,.5)
 		label(data,p+Vector2.DOWN*130,15,STEEL,.5)
 		label("WALLET    %d CR      /      %s"%[a.cash,a.title()],p+Vector2.DOWN*166,16,AQUA,.5)
-	label("ENTER    Next sector      H    Hangar      M    Menu" if g.mode=="clear" else "T    Replay          M    Menu",p+Vector2(0,230),18,color,0.5)
+	if not g.mobile: label("ENTER    Next sector      H    Hangar      M    Menu" if g.mode=="clear" else "T    Replay          M    Menu",p+Vector2(0,230),18,color,0.5)
 
 func beacon(world:Vector3,foe:Dictionary={}):
 	var center := size/2
@@ -258,6 +262,10 @@ func play():
 	var dest:Vector3 = g.objective()
 	if dest.is_finite() and not g.hunt: beacon(dest)
 	g.orbital.draw(self)
+	g.encounter.draw_raid(self)
+	if g.mobile:
+		mobile_instruments()
+		return
 	# Backplates keep fine text legible over bright planets and engine flares.
 	var veil := Color("03091796")
 	draw_rect(Rect2(c.x-108,size.y-189 if g.linked else size.y-161,216,61 if g.linked else 33),veil)
@@ -330,6 +338,8 @@ func play():
 		label("Y    "+g.squadron.formation_name()+"   ×%d"%g.friends.size(),Vector2(35,size.y-223),14,STEEL)
 		label("Z    "+status,Vector2(35,size.y-143),14,AMBER if g.active_order>0 else AQUA)
 	if g.chain>1: label("CHAIN    ×%d"%g.chain,Vector2(size.x-35,114),18,AMBER,1)
+	label("T    "+g.p.GRID[g.p.priority],Vector2(size.x-35,size.y-226),15,AQUA,1)
+	if g.p.dash_cd>0: label("SIDE BURN    %.1fs"%g.p.dash_cd,Vector2(size.x-35,size.y-199),14,STEEL,1)
 	if g.p.pivot_cd>0: label("FLIP    %.1f"%g.p.pivot_cd,Vector2(size.x-35,size.y-143),14,STEEL,1)
 	var p := Vector2(35,size.y-108)
 	label("HULL    %03d"%ceili(g.hp),p,18,RED if g.hp<30 else ICE)
@@ -353,8 +363,49 @@ func play():
 	if g.p.coasting or g.p.boosting:
 		label("DRIFT" if g.p.coasting else "BOOST",p+Vector2.UP*28,14,AQUA,0.5)
 
+func mobile_instruments():
+	var bounds:Rect2 = g.safe_rect()
+	var c := size*.5
+	var a := bounds.position+Vector2(16,15)
+	var b := Vector2(bounds.end.x-116,a.y)
+	var e = g.encounter
+	var height := 190 if g.market.aboard else (164 if g.contract and not g.endless else 122)
+	draw_rect(Rect2(a,Vector2(375,height)),Color(INK,.78))
+	draw_rect(Rect2(b-Vector2(252,0),Vector2(262,92 if g.career.carrier else 65)),Color(INK,.73))
+	var objective:String = g.task().replace("F   HOME IN","GOAL")
+	label(objective,a+Vector2(14,26),19,AQUA)
+	label("HULL  %d      SHIELD  %d"%[ceili(g.hp),ceili(g.shield)],a+Vector2(14,55),17)
+	meter(a+Vector2(14,67),168,7,g.hp/g.career.HULL[g.career.frame],RED if g.hp<30 else ICE,10)
+	meter(a+Vector2(192,67),168,7,g.shield/g.career.max_shield(),AQUA,6)
+	label(g.squadron.formation_name()+"  ×%d     /     %d m/s"%[g.friends.size(),g.p.v.length()],a+Vector2(14,103),17,STEEL)
+	label("%07d"%g.points,b+Vector2.DOWN*26,23,ICE,1.)
+	label("HAVEN   %d m    /    %d CR"%[g.p.position.distance_to(g.orbital.station.position),g.salvage*g.career.rate()],b+Vector2.DOWN*55,16,AMBER,1.)
+	if g.career.carrier: label("AEGIS   "+("%.1fs"%g.orbital.refill if g.orbital.refill>0 else "READY"),b+Vector2.DOWN*82,16,AQUA,1.)
+	if g.contract and not g.endless: label(g.board.progress(g),a+Vector2(4,150),16,STEEL)
+	if g.market.aboard: label(g.market.status(g),a+Vector2(4,176),16,AMBER)
+	if not e.boss.is_empty():
+		label(e.boss.intent+"   /   PHASE %d"%e.phase,Vector2(c.x,40),19,RED,.5)
+		meter(Vector2(c.x-155,55),310,8,float(e.boss.hp)/e.boss.max,RED,3)
+		if e.warning!="": label(e.warning+"   %.1f"%e.warning_time,Vector2(c.x,90),17,AMBER,.5)
+	if g.notice>0:
+		var w := ThemeDB.fallback_font.get_string_size(g.banner,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+24
+		draw_rect(Rect2(c.x-w*.5,106,w,34),Color(INK,.8))
+		label(g.banner,Vector2(c.x,130),17,AMBER,.5)
+	draw_arc(c,28,0,TAU,44,AQUA if g.confirm>0 else FAINT,2,true)
+	draw_circle(c,3,ICE)
+	if not g.pad.expanded:
+		var system_name:String = "LINKED" if g.linked else g.arsenal.NAMES[g.arsenal.index]
+		draw_rect(Rect2(c.x-151,bounds.end.y-65,302,36),Color(INK,.82))
+		label(system_name+"    /    %d%% HEAT"%roundi(100*g.heat),Vector2(c.x,bounds.end.y-40),18,RED if g.jammed else ICE,.5)
+		if g.salvo.scanning: g.salvo.draw(self)
+	g.pad.draw(self,bounds)
+
 func _draw():
 	if not g or g.filming: return
+	var overlay:bool = g.mobile and g.mode!="play"
+	var safe:Rect2 = g.safe_rect() if overlay else Rect2()
+	if overlay:
+		draw_set_transform(safe.position,0.,(safe.size-Vector2.DOWN*g.menu_pad.BAR)/size)
 	match g.mode:
 		"title","pause": menu()
 		"contracts": g.board.draw(self)
@@ -371,6 +422,9 @@ func _draw():
 		"hangar": hangar()
 		"play": play()
 		_: summary()
+	if overlay:
+		draw_set_transform(Vector2.ZERO)
+		g.menu_pad.draw(self,safe)
 	if g.save_error: label("SAVE FAILED",Vector2(size.x*.5,30),18,RED,.5)
 	if g.result!="":
 		draw_rect(Rect2(0,90,size.x,46),INK)
