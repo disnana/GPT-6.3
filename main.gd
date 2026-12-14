@@ -31,6 +31,8 @@ var start_grade := 0
 var squadron = preload("res://squad.gd").new()
 var encounter = preload("res://encounters.gd").new()
 var lang = preload("res://localization.gd").new()
+var comms = preload("res://comms.gd").new()
+var barrier = preload("res://barrier.gd").new()
 var reactor = preload("res://reactor.gd").new()
 var drive = preload("res://drive.gd").new()
 var radar = preload("res://radar.gd").new()
@@ -378,6 +380,7 @@ func _unhandled_input(e):
 			match k:
 				KEY_A,KEY_D: p.tap_side(-1 if k==KEY_A else 1)
 				KEY_BRACKETLEFT,KEY_BRACKETRIGHT: p.sidestep(-1 if k==KEY_BRACKETLEFT else 1)
+				KEY_L: p.toggle_assist()
 				KEY_T: p.route_power()
 				KEY_Y: squadron.cycle_formation(self)
 				KEY_1,KEY_2,KEY_3,KEY_4:
@@ -490,6 +493,7 @@ func start():
 		p.craft.set_meta("wake",true)
 	orbital.reset(career.carrier)
 	squadron.spawn(self)
+	comms.reset(self)
 	if hunt:
 		encounter.summon(self,sector)
 		for i in sector+1: extra(i)
@@ -539,6 +543,7 @@ func extra(kind:int):
 	var life:int = [58,98,48][kind]
 	foes.append({"node":n,"hp":life,"max":life,"heavy":false,"phase":angle,"cool":2.,"run":0.,"evade":0.,"vel":-n.basis.z*60,"escort":false,"type":kind,"aux":.35})
 	brain.seed_pilot(foes.back(),kind)
+	barrier.equip(foes.back())
 	if target.is_empty(): cycle()
 
 func squad(count:int):
@@ -557,6 +562,7 @@ func squad(count:int):
 		var life := (102 if heavy else 58)+mini(100,(round_no-1)*6)
 		foes.append({"node":n,"type":-1,"hp":life,"max":life,"heavy":heavy,"phase":angle,"cool":1.15+i*.34,"run":0.,"evade":0.,"vel":-n.basis.z*61,"escort":i%2==0})
 		brain.seed_pilot(foes.back(),i)
+		barrier.equip(foes.back())
 	if endless or time>1:
 		extra((round_no-1+sector)%3)
 	elif sector!=2: extra(sector)
@@ -609,6 +615,9 @@ func controls(dt:float):
 	if mobile:
 		axes = pad.axes
 		steer = pad.steer*sense
+	# An explicit navigation order restores velocity matching.
+	var navigating:bool = guiding_port() or (guiding_deck() and orbital.flagship.visible) or ((pad.goal or Input.is_key_pressed(KEY_F)) and not endless)
+	if navigating and p.free_flight: p.toggle_assist()
 	if guiding_port():
 		steer = aim_at(orbital.station.position)
 		if axes.z==0: axes.z = .8 if steer.length()<.6 and p.position.distance_to(orbital.station.position)>110 else -.96
@@ -639,8 +648,8 @@ func hurt_player(value:float):
 	p.shake = .48
 	score_audio.play("hit")
 
-func hit(f:Dictionary,value:float):
-	f.hp -= value*encounter.protect(self,f)
+func hit(f:Dictionary,value:float,channel:=-1):
+	barrier.impact(self,f,value*encounter.protect(self,f),channel)
 	f.evade = .65
 	confirm = .15
 	if f.hp>0: return
@@ -750,6 +759,7 @@ func combat(dt:float):
 		f.evade -= dt
 		f.think -= dt
 		f.slow -= dt
+		barrier.step(f,dt)
 		f.break_cd -= dt
 		if f.think<=0:
 			brain.think(self,f,dest,Vector3.FORWARD*27 if bomber else p.v,bomber)
@@ -917,6 +927,7 @@ func _physics_process(dt):
 	salvo.tick(dt,(time>.4 and time<1.55) if filming else (not auto and (pad.salvo or Input.is_key_pressed(KEY_N) or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE))))
 	orbital.tick(dt)
 	trade()
+	if not auto: comms.tick(self,dt)
 	collide()
 	combat(dt)
 	score_audio.drive(dt,p.engine/157.,p.boosting,minf(1,.24+foes.size()*.067+heat*.31))

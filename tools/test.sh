@@ -12,7 +12,7 @@ run_test() {
 run_test "" --fixed-fps 30 -- --test
 run_test INPUT_ --script tools/check.gd
 run_test CAREER_ --script tools/progression.gd
-for test in armada commerce contracts linked formation orbit market duel settings audio touch drive radar systems; do
+for test in armada commerce contracts linked formation orbit market duel settings audio touch drive radar systems fighter; do
     run_test "${test^^}_" --script "tools/$test.gd"
 done
 run_test BENCH_ --fixed-fps 30 -- --fleet-benchmark

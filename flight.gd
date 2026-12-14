@@ -5,6 +5,7 @@ var engine := 68.0
 var reserve := 1.0
 var locked := false
 var boosting := false
+var free_flight := false
 var coasting := false
 var pivot := 0.0
 var pivot_cd := 0.0
@@ -70,6 +71,7 @@ func reset(sortie:=false):
 	engine = 68
 	reserve = 1
 	locked = false
+	free_flight = false
 	coasting = false
 	boosting = false
 	pivot = 0
@@ -88,6 +90,11 @@ func reset(sortie:=false):
 	craft.rotation = Vector3.ZERO
 	cam.fov = 70
 	view(1)
+
+func toggle_assist():
+	free_flight = not free_flight
+	g.note("ASSIST OFF    /    INERTIA" if free_flight else "ASSIST ON    /    CRUISE")
+	g.score_audio.play("drift")
 
 func route_power():
 	priority = (priority+1)%GRID.size()
@@ -131,7 +138,7 @@ func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
 	boosting = boost and not locked and pivot<=0
 	if boosting and not old: g.score_audio.play("boost")
 	if drift and not coasting: g.score_audio.play("drift")
-	coasting = drift or pivot>0
+	coasting = drift or free_flight or pivot>0
 	reserve = clampf(reserve+dt*(-0.36 if boosting else 0.20*RECHARGE[priority]*(1.+.25*g.career.ranks[3])),0,1)
 	if reserve<=0: locked = true
 	var goal := 72.0+axes.z*(58 if axes.z>0 else 63)
@@ -161,7 +168,11 @@ func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
 	if not coasting:
 		v = v.lerp(wish,1.-exp(-dt*(5.8 if boosting else 4.2)))
 	else:
-		v = (v+basis*Vector3(axes.x,axes.y,0)*dt*43).limit_length(g.career.SPEED[g.career.frame]+9)
+		if free_flight and pivot<=0:
+			var thrust := 275. if boosting else axes.z*117.
+			v = (v+basis*Vector3(axes.x*70.,axes.y*70.,-thrust)*dt).limit_length(g.career.SPEED[g.career.frame]+9)
+		else:
+			v = (v+basis*Vector3(axes.x,axes.y,0)*dt*43).limit_length(g.career.SPEED[g.career.frame]+9)
 	position += v*dt
 	if position.length()>1400:
 		var n := position.normalized()

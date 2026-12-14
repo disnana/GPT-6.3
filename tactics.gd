@@ -75,6 +75,9 @@ func think(g,f:Dictionary,dest:Vector3,vel:Vector3,bomber:bool):
 			course = course*.34+n.basis.x*f.side+n.basis.y*sin(g.time*5.+f.phase)
 	elif rank==1:
 		course += n.basis.x*sin(g.time*1.8+f.phase)*(.63 if f.evade>0 else .14)
+	if f.get("opening",0.)>1. and rank>=1 and not bomber and d<200.:
+		course = -dir+n.basis.x*f.side*.52
+		intent = "DISENGAGE"
 	if g.encounter.raider==f:
 		# A raider must hold the tether instead of firing. After theft it
 		# retreats toward the edge of the arena, never beyond pursuit.

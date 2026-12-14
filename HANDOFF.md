@@ -1,3 +1,21 @@
+# STARFALL / Armada 開発引き継ぎ
+
+## 2026-12-15 JST 更新
+
+作業ブランチは disnana/GPT-6.3 の starfall のみ。main は VESPER。GitHubの最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall) を確認してから開始する。言語は日本語。ユーザーは積極的な並行開発、PCの画質と効率の両立、iPhoneの操作対応を希望。iOSビルドの依頼はない。参考作品の具体的な人物や機体名、固有の場面を移植せず、傭兵生活と機体操作をオリジナルとして設計する。
+
+- まず README.md と DESIGN.md、次に main.gd を読む。前回の基点は 9c98566。今回の主要な統合は eb2d53d（交易・陣形・母船）、4c7b087（録画・負荷計測）、dadfd94（タッチ・海賊・依頼主）、e740d6b（日本語・操縦席・電源系統・レーダー・高速航行）。以降の履歴には飛行補助の切替、シールド突破と無線がある。
+- Godot 4.8 stable 標準版。godot --headless --import の後に bash tools/test.sh。通常3作戦の最終自動試験は30,536点。操縦試験と120機のボス撃破シミュレーションは別。headlessの負荷試験は機能確認だけで、FPSは報告しない。
+- テストは練習モードで実行し、通常の user://pilot.cfg を上書きしない。通常プレイ時に古いセーブを読み、新しい項目には既定値を適用する。市場の出撃費を先に引き、納品時に母港・現金を保存する。未納品分は再出撃で復元しない。
+- 入力は main.gd、touch_menu.gd、touch_flight.gd。タッチ描画確認は godot --rendering-method mobile --rendering-driver vulkan --resolution 1136x524 --script tools/touch.gd -- --capture で user://touch-*.png を確認。PC向けは通常のForward+も確認する。
+- 日本語は localization.gd と ja_*.gd。新しい文字列を追加したら python3 tools/font.py を実行し、Godotで再インポートする。依存は fontTools と Debian fonts-noto-cjk。フォントの出典とライセンスは NOTICE.txt。英語識別子はセーブ、テストと共通なので保持する。
+- 追加の飛行系統は drive.gd、reactor.gd、barrier.gd、radar.gd。敵AIは tactics.gd と encounters.gd。プレイヤー操作とボット、撮影用カメラを混ぜない。docs/Armada.mp4 は演出用カメラの映像で、日本語UIと新操縦席より前の撮影。最新の静止画は docs/flight.jpg と docs/touch.jpg。
+- 残る確認はiOS実機でのMetal、タッチ範囲、サスペンド復帰、発熱、Windows 11のRX 6800 XTでの通常と120機のベンチ。クラウドではソフトウェアVulkanで確認。惑星着陸、母船内の歩行、自由な星系間航行は未実装。交易は3軌道の選択制。次の拡張では傭兵の住居や母船内部の生活、機体固有の選択肢、フリーフライト中の航路を検討する。
+
+---
+
+## 旧版の記録（9c98566 時点、次の作業案の多くは実装済み）
+
 # 次の Astra へ ｜ STARFALL・Armada 開発引き継ぎ
 
 2026-12-15 JST。直近の実装は f8a04f97ba04a7879d87c367fbb44880f6ddb0cf。作業前に GitHub の starfall 最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall) を確認する。ローカル一時領域や前の会話には依存しない。

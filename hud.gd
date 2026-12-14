@@ -12,7 +12,7 @@ var g
 var dock = preload("res://dock.gd").new()
 const JP = preload("res://StarfallJP.otf")
 func ui_font()->Font:
-	return JP
+	return JP if g.lang.japanese else ThemeDB.fallback_font
 
 var clock := 0.0
 var shade := GradientTexture1D.new()
@@ -28,7 +28,8 @@ func _process(dt):
 	queue_redraw()
 
 func label(s:String,p:Vector2,n:=16,c:=ICE,anchor:=0.0):
-	s = g.lang.local(s)
+	if g.lang.japanese and g.mode=="roster" and s=="RECRUIT": s = "募集"
+	else: s = g.lang.local(s)
 	var f := ui_font()
 	if anchor: p.x -= anchor*f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,n).x
 	draw_string_outline(f,p.round(),s,HORIZONTAL_ALIGNMENT_LEFT,-1,n,4,Color(0.02,0.05,0.09,0.66*c.a))
@@ -138,7 +139,7 @@ func pause_menu():
 	label(g.NAMES[g.sector]+"    /    "+g.task(),o+Vector2(1076,41),17,AQUA,1)
 	var flight := [
 		["Mouse","Turn"],["W / S","Accelerate / brake"],["A / D","Strafe • Double tap for side burn"],
-		["Space / C","Rise / descend"],["Q / E","Roll"],["Shift / Ctrl","Boost / drift"],
+		["Space / C","Rise / descend"],["Q / E","Roll"],["Shift / Ctrl / L","Boost / drift / assist"],
 		["X","Reverse heading"],["V","Change view"],["Hold F","Follow objective"],
 		["Hold P / O","Approach HAVEN / AEGIS"],["− / +","Sensitivity    %.1f"%g.sense]]
 	var systems := [
@@ -149,7 +150,7 @@ func pause_menu():
 		["Y / T / M","Formation / power / radar"],["Z","Focus fire / intercept"],["F2 / F11","Settings / fullscreen"]]
 	if g.mobile:
 		flight = [["MOVE","Slide sideways or change speed"],["AIM","Drag to turn"],["FIRE","Hold and drag to aim"],["BURN L / R","Side burn costs 35% boost"],["GOAL","Hold for objective guidance"],["TRACK","Follow selected target"],["BOOST","Accelerate"],["POWER","Cycle power priority"],["HAVEN","Hold to sell and refuel"],["AEGIS","Hold to resupply at carrier"],["Sensitivity","%.1f"%g.sense]]
-		systems = [["SALVO","Hold to lock, release to fire"],["WARP","Return within 3 seconds"],["SKILL",g.career.SKILLS[g.career.frame]],["ARC","Discharge at full charge"],["FORM","Change formation"],["ORDER","Focus / intercept"],["FLIP","Reverse with momentum"],["VIEW / RADAR","Camera / radar range"],["LINK 1–4","Edit linked channels"],["DRIFT","Retain your velocity"],["HYPER / FEED","Drive / transfer 40 EN"]]
+		systems = [["SALVO","Hold to lock, release to fire"],["WARP","Return within 3 seconds"],["SKILL",g.career.SKILLS[g.career.frame]],["ARC","Discharge at full charge"],["FORM","Change formation"],["ORDER","Focus / intercept"],["FLIP","Reverse with momentum"],["VIEW / RADAR","Camera / radar range"],["LINK 1–4","Edit linked channels"],["DRIFT / ASSIST","Hold drift / toggle assist"],["HYPER / FEED","Drive / transfer 40 EN"]]
 	for i in 2:
 		var col := o+Vector2(i*565,106)
 		label(["FLIGHT","SYSTEMS"][i],col,16,AMBER)
@@ -253,13 +254,19 @@ func beacon(world:Vector3,foe:Dictionary={}):
 	if goal:
 		var r := 16+sin(3*clock)*2
 		trace([pos+Vector2.UP*r,pos+Vector2.RIGHT*r,pos+Vector2.DOWN*r,pos+Vector2.LEFT*r,pos+Vector2.UP*r],AMBER,2)
-		label("NAV    %d m"%d,pos+Vector2.UP*26,14,AMBER,0.5)
+		var offset := Vector2.UP*26
+		if not g.target.is_empty() and not g.cam.is_position_behind(g.target.node.position):
+			var contact:Vector2 = g.cam.unproject_position(g.target.node.position)
+			if contact.distance_squared_to(pos)<90.*90.:
+				offset = Vector2(98 if pos.x<center.x else -98,-8)
+				draw_line(pos+offset*.18,pos+offset*.55,AMBER,1.)
+		label("NAV    %d m"%d,pos+offset,14,AMBER,0.5)
 	elif lock:
 		for i in 4:
 			var a := Vector2.RIGHT.rotated(i*PI/2)
 			var v := pos+(a+a.orthogonal())*21
 			trace([v-a*12,v,v-a.orthogonal()*12],RED,2)
-		meter(pos+Vector2(-24,-31),48,4,float(foe.hp)/foe.max,RED)
+		g.barrier.draw(self,foe,pos,d)
 		label("%d m"%d,pos+Vector2.DOWN*40,14,ICE,0.5)
 	else:
 		trace([pos+Vector2(-6,-11),pos+Vector2(0,-6),pos+Vector2(6,-11)],color,2)
@@ -274,8 +281,10 @@ func play():
 	if dest.is_finite() and not g.hunt: beacon(dest)
 	g.orbital.draw(self)
 	g.encounter.draw_raid(self)
+	g.comms.draw(self)
 	var zone:Rect2 = g.safe_rect() if g.mobile else Rect2(Vector2.ZERO,size)
 	var center := Vector2(zone.end.x-125,zone.position.y+195) if g.mobile else Vector2(size.x-130,251)
+	if g.mobile and zone.size.y<700: center.x -= 226
 	g.radar.draw(self,center,76. if g.mobile else 82.)
 	if not g.mobile:
 		label("M   RADAR",Vector2(size.x-130,384),13,STEEL,.5)
@@ -382,7 +391,7 @@ func play():
 	label("%03d m/s"%g.p.v.length(),p,19,ICE,0.5)
 	meter(p+Vector2(-88,13),176,5,g.p.reserve,RED if g.p.locked else AQUA,8)
 	if g.p.coasting or g.p.boosting:
-		label("DRIFT" if g.p.coasting else "BOOST",p+Vector2.UP*28,14,AQUA,0.5)
+		label("ASSIST OFF" if g.p.free_flight else ("DRIFT" if g.p.coasting else "BOOST"),p+Vector2.UP*28,14,AQUA,0.5)
 
 func mobile_instruments():
 	var bounds:Rect2 = g.safe_rect()
@@ -416,8 +425,10 @@ func mobile_instruments():
 	draw_circle(c,3,ICE)
 	if not g.pad.expanded:
 		var system_name:String = "LINKED" if g.linked else g.arsenal.NAMES[g.arsenal.index]
-		draw_rect(Rect2(c.x-151,bounds.end.y-65,302,36),Color(INK,.82))
-		label(system_name+"    /    %d%% HEAT"%roundi(100*g.heat),Vector2(c.x,bounds.end.y-40),18,RED if g.jammed else ICE,.5)
+		var bottom := minf(bounds.end.y,size.y-70) if g.p.view_id==1 else bounds.end.y
+		draw_rect(Rect2(c.x-151,bottom-65,302,36),Color(INK,.82))
+		label(system_name+"    /    %d%% HEAT"%roundi(100*g.heat),Vector2(c.x,bottom-40),18,RED if g.jammed else ICE,.5)
+		if g.p.free_flight: label("ASSIST OFF",Vector2(c.x,bottom-78),16,AMBER,.5)
 		if g.salvo.scanning: g.salvo.draw(self)
 	g.pad.draw(self,bounds)
 
@@ -434,7 +445,9 @@ func _draw():
 		"settings":
 			g.settings.draw(self)
 			if not g.mobile:
-				label("F3　English" if g.lang.japanese else "F3   日本語",size*.5+Vector2(286,-119),22,AQUA,.5)
+				var hint := "F3　English" if g.lang.japanese else "F3   日本語"
+				var position_text := size*.5+Vector2(286,-119)
+				draw_string(JP,position_text-Vector2(JP.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x*.5,0),hint,HORIZONTAL_ALIGNMENT_LEFT,-1,22,AQUA)
 		"yard": dock.yard(self)
 		"roster": dock.roster(self)
 		"draft":

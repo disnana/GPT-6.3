@@ -131,7 +131,7 @@ func _emit(g):
 			g.score_audio.play("pulse")
 			for f in g.foes:
 				if f.node==victim:
-					g.hit(f,17*power)
+					g.hit(f,17*power,0)
 					g.score_audio.play("impact")
 					break
 		1:
@@ -141,7 +141,7 @@ func _emit(g):
 			for f in g.foes.duplicate():
 				var c:Vector3 = f.node.position
 				if Geometry3D.get_closest_point_to_segment(c,a,b).distance_to(c)<13:
-					g.hit(f,85*power)
+					g.hit(f,85*power,1)
 		2:
 			if not victim: b = a+dir*minf(175,a.distance_to(b))
 			g.phenomena.nova(b,85)
@@ -156,7 +156,7 @@ func _emit(g):
 				if off.length()<reach and off.normalized().dot(forward)>.83:
 					f.slow = 2.7
 					f.cool = maxf(f.cool,2.7)
-					g.hit(f,24*power)
+					g.hit(f,24*power,3)
 			for shot in g.shots.duplicate():
 				var off:Vector3 = shot.pos-a
 				if off.length()<reach and off.normalized().dot(forward)>.5:

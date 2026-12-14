@@ -170,7 +170,7 @@ func special(g,f:Dictionary,dt:float,dir:Vector3,d:float):
 				chosen = ally
 		if chosen.is_empty(): return
 		if f.type==0 and best<1:
-			chosen.hp = minf(chosen.max,chosen.hp+16)
+			chosen.hp = minf(chosen.max-chosen.get("capacity",0.)+chosen.get("field",0.),chosen.hp+16)
 			g.fx.beam(origin,chosen.node.position,0)
 			f.intent = "REPAIR"
 		if f.type==1:

@@ -1,6 +1,11 @@
 extends RefCounted
 ## Keep persistent identifiers and simulated actions independent of the UI language.
 const EXTRA = {
+	"ASSIST":"飛行補助","ASSIST OFF":"飛行補助オフ","ASSIST OFF    /    INERTIA":"飛行補助オフ　慣性飛行",
+	"ASSIST ON    /    CRUISE":"飛行補助オン　巡航復帰","SHIELD DOWN    /    CLOSE TO 125 m":"敵シールド消失　125 m以内で追撃",
+	"BREACH x1.65":"追撃 ×1.65","BREACH    /    x1.65":"至近追撃　×1.65","DISENGAGE":"離脱",
+	"HYPER SPOOLING":"高速航行準備", "TURN":"旋回", "Turn":"旋回",
+	"Boost / drift / assist":"加速／慣性飛行／飛行補助","DRIFT / ASSIST":"慣性／飛行補助","Hold drift / toggle assist":"慣性飛行／飛行補助の切替",
 	"HYPER SPOOL":"高速準備", "GENERATOR":"ジェネレーター","GENERATOR ONLINE":"発電機を強化しました",
 	"Generator +2 EN/s per rank. Powers drive and transfer.":"発電量は強化ごとに毎秒＋2 EN。高速航行と緊急給電に使用。",
 	"SHIELD SURGE":"シールドに緊急給電","BOOST INJECTION":"推進器に緊急給電",

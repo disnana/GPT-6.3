@@ -53,7 +53,9 @@ func draw(h,rect:Rect2):
 		h.draw_rect(box,Color(tint,.43 if held==i else (.21 if primary else .1)))
 		h.draw_rect(box,Color(tint,.85 if primary else .36),false,2.)
 		var n := 19 if box.size.x>=138 else 16
-		h.label(actions[i][0],box.get_center()+Vector2.DOWN*6,n,tint,.5)
+		if actions[i][1]==KEY_F3 and not h.g.lang.japanese:
+			h.draw_string(h.JP,box.get_center()+Vector2(-1.5*n,6),"日本語",HORIZONTAL_ALIGNMENT_LEFT,-1,n,tint)
+		else: h.label(actions[i][0],box.get_center()+Vector2.DOWN*6,n,tint,.5)
 
 func input(g,e,rect:Rect2)->bool:
 	if not e is InputEventScreenTouch: return false

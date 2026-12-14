@@ -19,7 +19,7 @@ const KEYS = {
 	"BURN L": KEY_BRACKETLEFT, "BURN R": KEY_BRACKETRIGHT,
 	"HYPER": KEY_H, "FEED": KEY_J, "RADAR": KEY_M, "POWER": KEY_T, "PAUSE": KEY_ESCAPE, "WARP": KEY_G, "ARC": KEY_R, "SKILL": KEY_U,
 	"FLIP": KEY_X, "VIEW": KEY_V, "TARGET": KEY_TAB, "ASCEND": KEY_B,
-	"FORM": KEY_Y, "ORDER": KEY_Z, "LINK": KEY_I,
+	"ASSIST": KEY_L, "FORM": KEY_Y, "ORDER": KEY_Z, "LINK": KEY_I,
 	"PULSE": KEY_1, "LANCE": KEY_2, "NOVA": KEY_3, "STASIS": KEY_4,
 	"LINK 1": KEY_1, "LINK 2": KEY_2, "LINK 3": KEY_3, "LINK 4": KEY_4
 }
@@ -27,7 +27,7 @@ const PANEL = [
 	"ROLL L", "ROLL R", "UP", "DOWN", "DRIFT",
 	"HAVEN", "AEGIS", "FLIP", "RADAR", "TARGET",
 	"FORM", "ORDER", "ASCEND", "LINK", "CLOSE",
-	"PULSE", "LANCE", "NOVA", "STASIS", "",
+	"PULSE", "LANCE", "NOVA", "STASIS", "ASSIST",
 	"LINK 1", "LINK 2", "LINK 3", "LINK 4", ""
 ]
 var _fingers := {}
@@ -188,6 +188,7 @@ func draw(h,rect:Rect2):
 				elif g.reactor.energy<35: tint = h.RED
 			"FEED":
 				if g.reactor.energy<40: tint = h.RED
+			"ASSIST": active = not g.p.free_flight
 			"POWER": title = "POWER" if not g.p.priority else g.p.GRID[g.p.priority]
 			"MORE": title = "CLOSE" if expanded else "MORE"
 			"WARP":
