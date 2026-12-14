@@ -172,6 +172,8 @@ func play():
 		draw_circle(p,11,INK)
 		txt(str(i+1),p.x,p.y+6,17,GLYPH[i],0.5)
 		txt(g.SPELLS[i],p.x,y-37,16,GLYPH[i] if i==g.kind else MIST,0.5)
+	if not g.lines.is_empty():
+		txt("Q    RECALL    %.1f"%g.lines.back().life,center.x,y-122,18,GOLD,0.5)
 	if g.clock<6:
 		var tips := ["Switch spells between hits to trigger a reaction.","Aim up and dash through the gold rings.","Intercept the choir before the bell breaks.","Hit one enemy with two different spells.","Shoot your dash trail to detonate it."]
 		txt(tips[mini(g.wave,4)],center.x,85,19,PALE,0.5)

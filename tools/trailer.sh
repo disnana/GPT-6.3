@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Use with the 14-second 1600x900 recording described in README.md
+ffmpeg -loglevel error -y -i "${1:-reel.avi}" -vf "eq=contrast=1.06:saturation=1.13,drawbox=x=0:y=0:w=iw:h=60:color=black:t=fill,drawbox=x=0:y=840:w=iw:h=60:color=black:t=fill,fade=in:d=0.5,drawbox=x=0:y=0:w=iw:h=ih:color=0x061020@0.68:t=fill:enable='gte(t,11)',drawtext=font='Liberation Serif':text='V E S P E R':fontcolor=0xfff5dc:fontsize=135:x=(w-text_w)/2:y=340:enable='gte(t,11)',drawtext=font='DejaVu Sans':text='T H E    S U N K E N    C H O I R':fontcolor=0xffda91:fontsize=30:x=(w-text_w)/2:y=519:enable='gte(t,11)',fade=out:st=13.4:d=0.6" -af 'afade=in:d=0.28,afade=out:st=12.9:d=1.1' -c:v libx264 -preset veryfast -pix_fmt yuv420p -crf 18 -c:a aac -b:a 192k -movflags +faststart "${2:-Vesper.mp4}"

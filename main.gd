@@ -6,6 +6,7 @@ const Landscape = preload("res://world.gd")
 const TITLES = ["FIRST LIGHT","THE HIGH ROAD","HOLD THE BELL","COUNTERPOINT","THE CONDUCTOR"]
 const ROUTE = [Vector3(0,3,-3),Vector3(-10,6,-12),Vector3(-12,4,4),Vector3(4,8,10),Vector3(12,5,-4)]
 const SPELLS = ["CINDER","RIME","VOLT"]
+var valley = Landscape.new()
 var player = preload("res://pilot.gd").new()
 var cam:Camera3D
 var sound = preload("res://sound.gd").new()
@@ -28,6 +29,7 @@ var maxhp := 100.0
 var power := 1.0
 var recharge := 0.55
 var kind := 0
+var cast_pending := false
 var cd := 0.0
 var hurt := 0.0
 var hit := 0.0
@@ -52,11 +54,12 @@ var frames := PackedFloat64Array()
 var last := 0
 var result := ""
 var tick := 0
+var storms := []
 var trace := 0
 var reactions := 0
 
 func _ready():
-	add_child(Landscape.new())
+	add_child(valley)
 	add_child(preload("res://ruins.gd").new())
 	add_child(fx)
 	add_child(sound)
@@ -67,7 +70,7 @@ func _ready():
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.g = self
-	if not auto:
+	if not auto and not OS.get_cmdline_args().has("--script"):
 		settings.load("user://settings.cfg")
 		for k in ["best","sense","motion","volume","quality"]:
 			set(k,settings.get_value("player",k,get(k)))
@@ -89,14 +92,21 @@ func snapshot():
 func apply_settings():
 	AudioServer.set_bus_volume_db(0,linear_to_db(volume))
 	get_viewport().scaling_3d_scale = [0.65,0.82,1.0][quality]
-	if not auto:
+	if not auto and not OS.get_cmdline_args().has("--script"):
 		for k in ["best","sense","motion","volume","quality"]:
 			settings.set_value("player",k,get(k))
 		settings.save("user://settings.cfg")
 
 func state(s:String):
 	mode = s
+	cast_pending = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if s=="play" and not auto else Input.MOUSE_MODE_VISIBLE
+	fx.process_mode = Node.PROCESS_MODE_DISABLED if s=="pause" else Node.PROCESS_MODE_INHERIT
+	if s=="title":
+		clear()
+		player.reset()
+		valley.season(0)
+		sound.intensity(0)
 	if s in ["win","lose"]:
 		sound.play(s)
 		best = maxi(best,score)
@@ -115,7 +125,7 @@ func _unhandled_input(e):
 		if e.button_index==MOUSE_BUTTON_WHEEL_UP: kind = (kind+1)%3
 		if e.button_index==MOUSE_BUTTON_WHEEL_DOWN: kind = (kind+2)%3
 		if e.button_index==MOUSE_BUTTON_RIGHT: player.blink()
-		if e.button_index==MOUSE_BUTTON_LEFT: cast()
+		if e.button_index==MOUSE_BUTTON_LEFT: cast_pending = true
 	if not e is InputEventKey or not e.pressed or e.echo: return
 	var k = e.keycode
 	if k==KEY_F11:
@@ -147,6 +157,20 @@ func _unhandled_input(e):
 			KEY_SPACE: player.buffer = 0.14
 			KEY_CTRL,KEY_C: player.skid()
 			KEY_SHIFT: player.blink()
+			KEY_Q: recall()
+
+func recall():
+	if lines.is_empty() or player.dash>0: return
+	var line = lines.pop_back()
+	if is_instance_valid(line.node): line.node.queue_free()
+	var dest:Vector3 = line.origin
+	fx.cast(cam.global_position,line.a,3)
+	player.position = dest
+	player.velocity = Vector3.UP*6
+	player.slide = 0
+	hurt = maxf(hurt,0.19)
+	sound.play("dash")
+	say("RECALL")
 
 func photo():
 	hud.hide()
@@ -161,7 +185,7 @@ func say(s:String):
 	notice = 1.55
 
 func clear():
-	for group in [foes,bolts,fields,lines]:
+	for group in [foes,bolts,fields,lines,storms]:
 		for item in group:
 			if is_instance_valid(item.node): item.node.queue_free()
 		group.clear()
@@ -175,6 +199,7 @@ func begin(survival:bool):
 	hp = 100
 	score = 0
 	chain = 0
+	chain_time = 0
 	kind = 0
 	wave = 0
 	elapsed = 0
@@ -183,6 +208,7 @@ func begin(survival:bool):
 	next()
 
 func next():
+	valley.season(wave)
 	reactions = 0
 	clear()
 	player.reset()
@@ -226,7 +252,7 @@ func spawn(pos:Vector3,type:int,id:int):
 	n.position = pos
 	if type==3: n.scale = Vector3.ONE*2.3
 	var life = [62,90,115,830][type]*(1+wave*0.08)
-	foes.append({"node":n,"hp":life,"max":life,"kind":type,"time":1.6+id*0.34,"seed":id,"mark":-1,"age":0.0,"stun":0.0,"aim":Vector3.ZERO})
+	foes.append({"node":n,"hp":life,"max":life,"kind":type,"time":1.6+id*0.34,"seed":id,"mark":-1,"storm":3.1,"age":0.0,"stun":0.0,"aim":Vector3.ZERO})
 
 func upgrade(index:int):
 	match index:
@@ -245,7 +271,7 @@ func wall(a:Vector3,b:Vector3)->Vector3:
 
 func echo(a:Vector3,b:Vector3):
 	if a.distance_to(b)<1: return
-	lines.append({"a":a,"b":b,"life":4.2,"node":fx.echo(a,b,4.2)})
+	lines.append({"origin":player.departure,"a":a,"b":b,"life":4.2,"node":fx.echo(a,b,4.2)})
 
 func damage(f:Dictionary,amount:float):
 	if f.hp<=0: return
@@ -351,6 +377,16 @@ func enemies(dt:float):
 		f.age -= dt
 		if f.age<=0: f.mark = -1
 		f.stun -= dt
+		if f.kind==3:
+			f.storm -= dt
+			if f.storm<=0:
+				f.storm = 4.5 if f.hp>f.max*0.5 else 2.7
+				var spot:Vector3 = player.position
+				spot.y = Landscape.height(spot.x,spot.z)
+				fx.field(spot,4,1.6)
+				storms.append({"node":null,"pos":spot,"life":1.5})
+				say("ECLIPSE   /   MOVE")
+			if f.stun>0.21: f.stun=0.21
 		if f.stun>0: continue
 		var altar:bool = wave==2 and f.seed%2==0
 		var goal:Vector3 = gate.position if altar else cam.global_position
@@ -362,7 +398,10 @@ func enemies(dt:float):
 		step.y += sin(clock*2+f.seed)*0.7
 		var next_pos := n.position+step*dt
 		next_pos.y = maxf(next_pos.y,Landscape.height(next_pos.x,next_pos.z)+2.1+(2 if f.kind==3 else 0))
-		if f.time>0.52: n.position = next_pos
+		if f.time>0.52:
+			if Vector2(next_pos.x,next_pos.z).length()>16 and wall(n.position,next_pos).distance_squared_to(next_pos)>0.0000001:
+				next_pos = n.position+Vector3.UP*dt*6
+			n.position = next_pos
 		if side.length_squared()>0.001: n.look_at(goal)
 		f.time -= dt
 		if f.time<=0.52 and f.aim==Vector3.ZERO:
@@ -400,6 +439,18 @@ func enemies(dt:float):
 			bolts.erase(b)
 
 func process_fields(dt:float):
+	for storm in storms.duplicate():
+		storm.life -= dt
+		if storm.life<=0:
+			fx.cast(storm.pos+Vector3.UP*36,storm.pos,4)
+			fx.burst(storm.pos,4,4)
+			sound.play("impact",0)
+			var off:Vector3 = player.position-storm.pos
+			if Vector2(off.x,off.z).length()<4 and player.dash<=0 and hurt<=0:
+				hp-=22
+				hurt=0.45
+				sound.play("hurt")
+			storms.erase(storm)
 	for l in lines.duplicate():
 		l.life -= dt
 		if l.life<=0: lines.erase(l)
@@ -426,11 +477,12 @@ func _physics_process(dt):
 	clock += dt
 	elapsed += dt
 	tick += 1
-	if auto: direct(dt)
+	if testing or filming or capture or bench: direct(dt)
 	else:
 		var move = Vector2(int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W)))
 		player.step(dt,move,Input.is_key_pressed(KEY_SPACE))
-		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): cast()
+		if cast_pending or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): cast()
+		cast_pending = false
 	enemies(dt)
 	process_fields(dt)
 	sound.intensity(minf(1,0.21+wave*0.13+chain*0.075))
@@ -546,7 +598,8 @@ func _process(_dt):
 			testing = false
 			state("title")
 			sound.queue_free()
-			OS.delay_msec(170)
+			await get_tree().process_frame
+			OS.delay_msec(250)
 			await get_tree().create_timer(0.18).timeout
 			get_tree().quit(0 if ok else 1)
 	if bench:

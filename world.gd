@@ -40,6 +40,21 @@ func _material(code: String) -> ShaderMaterial:
 	return mat
 
 
+var daylight:DirectionalLight3D
+var sky_env:Environment
+
+func season(index:int):
+	var dusk:float = [0.0,0.24,0.49,0.72,1.0][index%5]
+	sky_env.sky.sky_material.set_shader_parameter("dusk",dusk)
+	sky_env.ambient_light_color = Color("b5d3f6").lerp(Color("7e9cf4"),dusk)
+	sky_env.ambient_light_energy = lerpf(0.42,0.31,dusk)
+	sky_env.fog_light_color = Color("c2d6e6").lerp(Color("7864ae"),dusk)
+	sky_env.fog_light_energy = lerpf(0.83,0.34,dusk)
+	sky_env.fog_density = lerpf(0.003,0.008,dusk)
+	daylight.light_color = Color("ffdda8").lerp(Color("ff8760"),dusk)
+	daylight.light_energy = lerpf(1.78,0.65,dusk)
+	daylight.look_at(-Vector3(SUN.x,SUN.y-0.3*dusk,SUN.z))
+
 func _lighting() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
@@ -49,10 +64,11 @@ func _lighting() -> void:
 	env.sky.sky_material = _material("""
 shader_type sky;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
+uniform float dusk = 0.;
 void sky() {
 	vec3 d = EYEDIR;
 	float h = max(0.,d.y);
-	vec3 sun = normalize(vec3(-0.61,0.39,-0.69));
+	vec3 sun = normalize(vec3(-0.61,0.39-.3*dusk,-0.69));
 	float s = max(0., dot(sun,d));
 	vec3 gold = vec3(1.,.64,.31);
 	vec3 sky = mix(vec3(.91,.83,.64), vec3(.032,.235,.56), 1.-exp(-h*4.));
@@ -63,7 +79,13 @@ void sky() {
 	vec3 clouds = mix(vec3(1.62,1.32,.93),vec3(.45,.55,.72),smoothstep(.52,.74,density));
 	sky = mix(sky,clouds,haze*.92);
 	sky += gold*(pow(s,5.)*.3 + pow(s,60.)*.51 + pow(s,650.)*1.1 + smoothstep(.99961,.99967,s)*11.);
-	COLOR = sky;
+	vec3 night = mix(vec3(.54,.095,.06),vec3(.008,.011,.067),1.-exp(-h*9.));
+	night += vec3(.13,.036,.12)*haze;
+	vec2 cell = d.xz/(h+.4)*320.;
+	float star = fract(sin(dot(floor(cell),vec2(34.43,78.12)))*47321.);
+	night += step(.996,star)*(1.-smoothstep(.02,.32,length(fract(cell)-.5)))*smoothstep(.08,.32,h)*1.7;
+	night += vec3(1.,.34,.07)*(pow(s,60.)*.9+smoothstep(.9989,.999,s)*12.);
+	COLOR = mix(sky,night,dusk);
 }
 """)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -93,6 +115,8 @@ void sky() {
 	sun.shadow_normal_bias = 1.4
 	add_child(sun)
 	sun.look_at(-SUN)
+	daylight = sun
+	sky_env = env
 
 
 func _surface(pos: PackedVector3Array, cols: PackedColorArray, w: int, mat: Material, flip := false) -> MeshInstance3D:

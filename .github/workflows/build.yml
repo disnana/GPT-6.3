@@ -31,6 +31,8 @@ jobs:
           godot --headless --import 2>&1 | tee import.log
           timeout 90 godot --headless --fixed-fps 30 -- --test 2>&1 | tee test.log
           grep -q VESPER_PASS test.log
+          timeout 60 godot --headless --script tools/check.gd 2>&1 | tee input.log
+          grep -q VESPER_INPUT_PASS input.log
           bash tools/build.sh Windows 2>&1 | tee win.log
           bash tools/build.sh Linux 2>&1 | tee linux.log
           test -s build/Vesper.exe && test -s build/Vesper.pck

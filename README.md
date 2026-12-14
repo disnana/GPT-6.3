@@ -11,6 +11,7 @@
 | WASD、マウス | 移動、視点 |
 | C または Ctrl → Space | スライドから速度を保ったジャンプ。Space 長押しで浮上し着地で回復 |
 | 右クリック または Shift | 視線方向へ突進。2回分まで蓄積し、突進中は無敵 |
+| Q | 残響線を消費して最後の突進の出発点へ戻る。攻撃との二択 |
 | 左クリック長押し | 連続詠唱 |
 | 1、2、3 またはホイール | 炎、氷、雷を切り替え |
 | Esc | 中断・再開。中断中 R で再挑戦、Q でタイトル |
@@ -35,12 +36,14 @@ Godot 4.7.2 Standard と同版のエクスポートテンプレートを用意�
 
 ```sh
 godot --headless --import
+godot --headless --script tools/check.gd
 godot --headless --fixed-fps 30 -- --test
 godot --rendering-driver vulkan --resolution 2560x1440 -- --benchmark
 godot --rendering-driver vulkan --write-movie reel.avi --fixed-fps 24 --quit-after 336 -- --trailer
+bash tools/trailer.sh reel.avi Vesper.mp4
 ```
 
---test は照準と門への移動を補助して5章を進める回帰試験。実際のマウス操作の難易度や性能は測らない。--trailer は撮影用のカメラ制御を含む。
+--test は照準と門への移動を補助して5章を進める回帰試験。実際のマウス操作の難易度や性能は測らない。--trailer は撮影用のカメラ制御を含む。仕上げには FFmpeg（drawtext、libx264）、Liberation Serif、DejaVu Sans を使用。
 
 Benchmark.cmd でWQHD、描画倍率100%、垂直同期なしの自動走行を開始。40秒のゲーム内時間のうち冒頭4秒を除く描画フレーム間隔から平均FPSと99パーセンタイルを算出。結果は画面と設定フォルダ内の benchmark.txt に出力。実際の出力解像度とアダプターを確認すること。RX 6800 XTでの目標は平均100 FPS以上。CPU、ドライバー、録画の有無でも変動する。GPU単体の所要時間ではない。
 

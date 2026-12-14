@@ -8,6 +8,7 @@ var charge := 2.0
 var slide := 0.0
 var slide_lock := 0.0
 var dash := 0.0
+var departure: Vector3
 var start: Vector3
 var thrust: Vector3
 var mana := 1.0
@@ -54,6 +55,7 @@ func reset():
 func blink():
 	if charge < 1 or dash > 0: return
 	charge -= 1
+	departure = position
 	start = cam.global_position
 	thrust = -cam.global_basis.z * 52
 	dash = 0.23
