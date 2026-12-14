@@ -69,6 +69,19 @@ func menu():
 	title(Vector2(52,y-230))
 	draw_line(Vector2(54,y-150),Vector2(497,y-150),FAINT)
 	if not paused:
+		var a = g.career
+		var right := Vector2(size.x-398,40)
+		draw_rect(Rect2(right,Vector2(362,181)),Color("040d1ad9"))
+		draw_rect(Rect2(right,Vector2(3,181)),AMBER)
+		label("AI     <   "+a.LEVELS[a.level]+"   >",right+Vector2(20,32),18,ICE)
+		label("×%.2f CR"%a.MULT[a.level],right+Vector2(341,32),17,AMBER,1)
+		label(a.INFO[a.level],right+Vector2(20,61),14,STEEL)
+		label("RECORD   %07d"%a.records[a.level],right+Vector2(20,95),15,AQUA)
+		var first:bool = (a.medals[a.level] & (1<<g.sector))==0
+		label("+%d FIRST CLEAR"%a.BONUS[a.level] if first else "CLEARED",right+Vector2(341,95),14,AMBER,1)
+		label("LEFT / RIGHT     Change difficulty",right+Vector2(20,127),14,STEEL)
+		label(a.title(),right+Vector2(20,160),16,AQUA)
+		label("%d CR"%a.cash,right+Vector2(341,160),18,ICE,1)
 		label("SELECT   SECTOR",Vector2(54,y-114),14,STEEL)
 		for i in 3:
 			var pos := Vector2(54,y-96+i*46)
@@ -81,6 +94,7 @@ func menu():
 		label("[1 – 3]   Select       [ENTER]   Launch       [E]   Endless",Vector2(54,y+84),16,AQUA)
 		label("Skim obstacles to build charge. Press R at 100%.",Vector2(54,y+139),17,ICE)
 		label("Hold F for guidance or RMB to pursue a target.",Vector2(54,y+167),16,STEEL)
+		label("H    HANGAR    /    Upgrade equipment",Vector2(54,y+207),17,AMBER)
 		label("ESC   Quit      /      F11   Fullscreen      /      ESC   In-flight help",Vector2(54,y+242),14,STEEL)
 		label("HIGH SCORE      %07d"%g.best,Vector2(54,y+290),15,AMBER)
 	else:
@@ -94,8 +108,36 @@ func menu():
 			"F11   Fullscreen      − / +   Sensitivity    %.1f"%g.sense]
 		for i in controls.size():
 			label(controls[i],Vector2(54,y-48+i*39),16,ICE)
+		label("1–4   Abilities      B   Ascension      H   Hangar at title",Vector2(54,y+151),16,AQUA)
 		label("Z   Wing orders: focus fire / intercept",Vector2(54,y+190),16,AQUA)
 		label("ESC   Resume       T   Restart       M   Menu",Vector2(54,y+263),18,AQUA)
+
+func hangar():
+	var a = g.career
+	var x := 55.
+	var y := size.y/2-300
+	draw_rect(Rect2(28,y-16,605,640),Color("030b1ef5"))
+	draw_rect(Rect2(28,y-16,3,640),AQUA)
+	label("HANGAR",Vector2(x,y+35),34,ICE)
+	label("%d CR"%a.cash,Vector2(x+545,y+35),25,AMBER,1)
+	label("PERMANENT MODULES     /     "+a.title(),Vector2(x,y+71),15,STEEL)
+	for i in 6:
+		var o := Vector2(x,y+98+i*59)
+		var chosen:bool = i==a.selected
+		var col:Color = AMBER if i==5 else AQUA
+		var full:bool = a.ranks[i]==a.limit(i)
+		draw_rect(Rect2(o,Vector2(550,51)),Color(col,.19 if chosen else .048))
+		if chosen: draw_rect(Rect2(o,Vector2(3,51)),col)
+		label(a.GEAR[i],o+Vector2(18,33),17,col if chosen else ICE)
+		meter(o+Vector2(214,21),118,9,float(a.ranks[i])/a.limit(i),col,a.limit(i))
+		var price := "MAX" if full else "%d CR"%a.cost(i)
+		if i==5 and a.cleared()<3: price = "LOCKED     %d / 3"%a.cleared()
+		label(price,o+Vector2(527,33),16,col,1)
+	label(a.DETAILS[a.selected],Vector2(x,y+482),17,ICE)
+	if a.selected==5: label("Clear all 3 sectors at any level.  Cost 1,800 CR.",Vector2(x,y+509),15,AMBER)
+	label(a.feedback,Vector2(x,y+545),15,AMBER)
+	label("UP / DOWN    Select       ENTER    Install       ESC    Back",Vector2(x,y+592),16,AQUA)
+	label("SERAPH    /    ASCENSION" if a.ranks[5] else "SF–01    /    SLIPSTREAM",Vector2(size.x-45,y+595),16,AMBER,1)
 
 func summary():
 	var p := size/2
@@ -105,7 +147,15 @@ func summary():
 	label({"lost":"SIGNAL LOST","clear":"SECTOR CLEAR","win":"MISSION COMPLETE"}[g.mode],p-Vector2(0,33),54,ICE,0.5)
 	draw_line(p-Vector2(207,0),p+Vector2(207,0),color)
 	label("SCORE   %07d      /      BEST   %07d"%[g.points,g.best],p+Vector2(0,52),20,ICE,0.5)
-	label("ENTER    Next sector" if g.mode=="clear" else "T    Replay          M    Menu",p+Vector2(0,140),18,color,0.5)
+	var a = g.career
+	if not a.last.is_empty():
+		var r = a.last
+		label("%s     /     ×%.2f     /     +%d CR"%[a.LEVELS[a.level],a.MULT[a.level],a.earned],p+Vector2.DOWN*95,22,AMBER,.5)
+		var data := "BASE %d    +    KILLS %d    /    FIRST CLEAR +%d"%[r.base,r.bounty,r.extra]
+		if g.endless: data = "WAVES CLEARED   %d    /    FINAL BOUNTY   %d"%( [g.round_no-1,r.amount] )
+		label(data,p+Vector2.DOWN*130,15,STEEL,.5)
+		label("WALLET    %d CR      /      %s"%[a.cash,a.title()],p+Vector2.DOWN*166,16,AQUA,.5)
+	label("ENTER    Next sector      H    Hangar      M    Menu" if g.mode=="clear" else "T    Replay          M    Menu",p+Vector2(0,230),18,color,0.5)
 
 func beacon(world:Vector3,foe:Dictionary={}):
 	var center := size/2
@@ -147,6 +197,22 @@ func play():
 		if is_instance_valid(foe.node): beacon(foe.node.position,foe)
 	var dest:Vector3 = g.objective()
 	if dest.is_finite(): beacon(dest)
+	var loadout = g.arsenal
+	for i in 4:
+		var o := Vector2(c.x-212+i*107,size.y-121)
+		var active:bool = loadout.index==i
+		var color := AQUA if active else STEEL
+		draw_rect(Rect2(o,Vector2(103,27)),INK)
+		var line:String = str(i+1)+"  "+(loadout.NAMES[i] if loadout.timers[i]<.14 else "%.1fs"%loadout.timers[i])
+		label(line,o+Vector2(51,19),14,color,.5)
+		meter(o+Vector2(0,27),103,3,1.-loadout.timers[i]/loadout.PERIOD[i],color)
+	if g.career.ranks[5]:
+		var action := "B    ASCEND"
+		if loadout.ultimate_cd>0: action = "B   %.1fs"%loadout.ultimate_cd
+		if loadout.overdrive>0: action = "ASCENSION    %.1fs"%loadout.overdrive
+		label(action,Vector2(size.x-35,size.y-174),16,AMBER,1)
+	if not g.target.is_empty():
+		label(g.career.LEVELS[g.career.level]+"    /    "+g.target.intent,Vector2(46,104),13,STEEL)
 	var roll := atan2(g.cam.basis.x.y,g.cam.basis.y.y)
 	for i in [-1,1]:
 		var a:Vector2 = Vector2.RIGHT.rotated(roll)*i
@@ -175,10 +241,10 @@ func play():
 	var p := Vector2(35,size.y-108)
 	label("HULL    %03d"%ceili(g.hp),p,18,RED if g.hp<30 else ICE)
 	meter(p+Vector2(0,11),206,8,g.hp/100,RED if g.hp<30 else ICE,10)
-	meter(p+Vector2(0,26),206,5,g.shield/60,AQUA,6)
+	meter(p+Vector2(0,26),206,5,g.shield/g.career.max_shield(),AQUA,6)
 	label("SHIELD    %02d"%ceili(g.shield),p+Vector2.DOWN*56,14,AQUA)
 	p.x = size.x-240
-	label("OVERHEAT" if g.jammed else "PULSE   /   LMB",p,16,RED if g.jammed else ICE)
+	label("OVERHEAT" if g.jammed else g.arsenal.NAMES[g.arsenal.index]+"   /   LMB",p,16,RED if g.jammed else ICE)
 	meter(p+Vector2.DOWN*11,206,7,g.heat,RED if g.heat>0.8 else AMBER,16)
 	meter(p+Vector2.DOWN*26,206,5,g.charge,AQUA)
 	label("R    DISCHARGE    %d%%"%int(g.charge*100),p+Vector2.DOWN*56,14,AQUA)
@@ -192,8 +258,10 @@ func _draw():
 	if not g or g.filming: return
 	match g.mode:
 		"title","pause": menu()
+		"hangar": hangar()
 		"play": play()
 		_: summary()
+	if g.save_error: label("SAVE FAILED",Vector2(size.x*.5,30),18,RED,.5)
 	if g.result!="":
 		draw_rect(Rect2(0,90,size.x,46),INK)
 		label(g.result,Vector2(size.x/2,119),16,ICE,0.5)

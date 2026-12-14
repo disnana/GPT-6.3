@@ -64,15 +64,26 @@ var wing_timer := 0.
 var spawn_timer := 0.
 var checkpoint := 0
 var quitting := false
-var practice := OS.get_cmdline_args().has("--script")
+var practice := OS.get_cmdline_args().has("--script") or auto
+
+var career = preload("res://career.gd").new()
+var brain = preload("res://tactics.gd").new()
+var arsenal = preload("res://arsenal.gd").new()
+var crown = preload("res://regalia.gd").new()
+var phenomena
+var save_error := false
+var hangar_return := "title"
 
 func _ready():
 	if not auto and not practice:
 		prefs.load("user://pilot.cfg")
+		career.read(prefs)
 		best = prefs.get_value("game","best",0)
 		sense = prefs.get_value("game","sense",1.)
 	add_child(score_audio)
 	add_child(p)
+	p.craft.add_child(crown)
+	crown.energize(0,0,career.ranks[5]>0)
 	cam = p.cam
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -80,7 +91,9 @@ func _ready():
 	hud.g = self
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	setup()
-	if auto: launch(false)
+	if auto:
+		if filming: career.ranks[5] = 1
+		launch(false)
 	else: title()
 
 func setup():
@@ -91,6 +104,8 @@ func setup():
 	sky = preload("res://space.gd").new()
 	belt = preload("res://belt.gd").new()
 	fx = preload("res://effects.gd").new()
+	phenomena = preload("res://phenomena.gd").new()
+	fx.add_child(phenomena)
 	fleet = Node3D.new()
 	sky.sector = sector
 	belt.sector = sector
@@ -115,13 +130,18 @@ func change(s:String):
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mode=="play" and not auto else Input.MOUSE_MODE_VISIBLE
 	fleet.process_mode = Node.PROCESS_MODE_INHERIT if s=="play" else Node.PROCESS_MODE_DISABLED
 	fx.process_mode = fleet.process_mode
-	if s in ["clear","lost","win"]:
+	if s in ["clear","lost","win"] and not career.settled:
+		career.award(sector,kills,points,s!="lost",round_no if endless else 0)
 		best = maxi(best,points)
 		score_audio.play("lose" if s=="lost" else "win")
+	save_progress()
+
+func save_progress():
 	if not auto and not practice:
+		career.write(prefs)
 		prefs.set_value("game","best",best)
 		prefs.set_value("game","sense",sense)
-		prefs.save("user://pilot.cfg")
+		save_error = prefs.save("user://pilot.cfg")!=OK
 
 func _notification(what):
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode=="play" and not auto:
@@ -129,9 +149,15 @@ func _notification(what):
 
 func _unhandled_input(e):
 	if auto or quitting: return
+	if result!="":
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE: finish(0)
+		return
 	if e is InputEventMouseMotion and mode=="play":
 		p.mouse += e.screen_relative*sense
-	if e is InputEventMouseButton and e.pressed and mode=="play" and e.button_index==MOUSE_BUTTON_LEFT: click = true
+	if e is InputEventMouseButton and e.pressed and mode=="play":
+		if e.button_index==MOUSE_BUTTON_LEFT: click = true
+		if e.button_index==MOUSE_BUTTON_WHEEL_UP: arsenal.index = (arsenal.index+1)%4
+		if e.button_index==MOUSE_BUTTON_WHEEL_DOWN: arsenal.index = (arsenal.index+3)%4
 	if not e is InputEventKey or not e.pressed or e.echo: return
 	var k = e.keycode
 	if k==KEY_F11:
@@ -139,7 +165,27 @@ func _unhandled_input(e):
 	if k==KEY_EQUAL or k==KEY_PLUS: sense = minf(3,sense+.1)
 	if k==KEY_MINUS: sense = maxf(.2,sense-.1)
 	match mode:
+		"hangar":
+			if k in [KEY_H,KEY_ESCAPE]:
+				if hangar_return=="clear": change("clear")
+				else: title()
+			if k in [KEY_UP,KEY_DOWN]:
+				career.selected = posmod(career.selected+(1 if k==KEY_DOWN else -1),6)
+				career.feedback = ""
+			if k==KEY_ENTER:
+				if career.buy():
+					save_progress()
+					score_audio.play("buy")
+				else: score_audio.play("denied")
 		"title":
+			if k==KEY_H:
+				hangar_return = "title"
+				career.feedback = ""
+				change("hangar")
+			if k in [KEY_LEFT,KEY_RIGHT]:
+				career.level = posmod(career.level+(1 if k==KEY_RIGHT else -1),5)
+				score_audio.play("lock")
+				save_progress()
 			if k in [KEY_1,KEY_2,KEY_3]:
 				sector = k-KEY_1
 				setup()
@@ -148,6 +194,8 @@ func _unhandled_input(e):
 			if k==KEY_ESCAPE: finish(0)
 		"play":
 			match k:
+				KEY_1,KEY_2,KEY_3,KEY_4: arsenal.index = k-KEY_1
+				KEY_B: arsenal.evolve(self)
 				KEY_TAB: cycle()
 				KEY_Z: command()
 				KEY_V: p.view_id = (p.view_id+1)%3
@@ -155,6 +203,10 @@ func _unhandled_input(e):
 				KEY_X: p.reverse()
 				KEY_ESCAPE: change("pause")
 		_:
+			if k==KEY_H and mode=="clear":
+				hangar_return = "clear"
+				career.feedback = ""
+				change("hangar")
 			if k==KEY_M: title()
 			if k==KEY_T:
 				if endless:
@@ -172,6 +224,7 @@ func note(s:String):
 	notice = 1.65
 
 func launch(survival:bool):
+	result = ""
 	endless = survival
 	round_no = 1
 	points = 0
@@ -179,6 +232,8 @@ func launch(survival:bool):
 	start()
 
 func start():
+	career.begin()
+	arsenal.reset()
 	setup()
 	rng.seed = 837+sector*29+round_no
 	foes.clear()
@@ -196,7 +251,7 @@ func start():
 	heat = 0
 	jammed = false
 	hp = 100
-	shield = 60
+	shield = career.max_shield()
 	cargo = 100
 	charge = .45
 	hurt = 0
@@ -267,6 +322,7 @@ func squad(count:int):
 		hull.scale = Vector3.ONE*(1.65 if heavy else 1.22)
 		var life := (102 if heavy else 58)+mini(100,(round_no-1)*6)
 		foes.append({"node":n,"hp":life,"max":life,"heavy":heavy,"phase":angle,"cool":1.15+i*.34,"run":0.,"evade":0.,"vel":-n.basis.z*61,"escort":i%2==0})
+		brain.seed_pilot(foes.back(),i)
 	if target.is_empty(): cycle()
 
 func command():
@@ -355,7 +411,7 @@ func discharge():
 		note("SKIM ROCKS OR ENEMIES TO CHARGE")
 		return
 	charge = 0
-	shield = minf(60,shield+20)
+	shield = minf(career.max_shield(),shield+20)
 	fx.blast(p.position,12,3)
 	score_audio.play("burst")
 	var origin:Vector3 = p.position
@@ -363,60 +419,12 @@ func discharge():
 		if origin.distance_to(f.node.position)<285 or p.position.distance_to(f.node.position)<215:
 			fx.beam(origin,f.node.position,2)
 			origin = f.node.position
-			hit(f,95)
+			hit(f,95*arsenal.damage(self))
 	shots.clear()
 	note("ARC CASCADE")
 
 func fire():
-	if cd>0 or jammed: return
-	cd = .105
-	heat += .077
-	if heat>=1: jammed = true
-	var a:Vector3 = p.position
-	var forward:Vector3 = -p.basis.z
-	var b := a+forward*720
-	var victim := {}
-	var best_dot := .987
-	var relay = null
-	if sector==2 and not endless:
-		for n in pods:
-			var d:Vector3 = n.position-a
-			if d.length()<440 and d.normalized().dot(forward)>.985:
-				relay = n
-				b = n.position
-				break
-	if not relay:
-		for f in foes:
-			var d:Vector3 = f.node.position-a
-			var dot := forward.dot(d.normalized())
-			if d.length()<650 and dot>best_dot:
-				best_dot = dot
-				victim = f
-				b = f.node.position
-	for r in belt.rocks:
-		var c := Vector3(r.x,r.y,r.z)
-		var foot := Geometry3D.get_closest_point_to_segment(c,a,b)
-		if foot.distance_to(c)<r.w*.9:
-			b = foot
-			relay = null
-			victim = {}
-	for i in [-1,1]:
-		fx.beam(a+p.basis*Vector3(i*3.1,0,-2),b,0)
-	score_audio.play("pulse")
-	if relay:
-		var lives:int = relay.get_meta("hp",6)-1
-		relay.set_meta("hp",lives)
-		confirm = .13
-		if lives<=0:
-			pods.erase(relay)
-			fx.blast(b,24,2)
-			relay.queue_free()
-			points += 500
-			score_audio.play("kill")
-			if pods.is_empty(): note("SHIELD DOWN   /   ALIGN WITH CORE")
-	elif not victim.is_empty():
-		hit(victim,17)
-		score_audio.play("impact")
+	arsenal.trigger(self)
 
 func skim(id:int,dist:float):
 	if dist<24 and p.v.length()>56 and graze.get(id,-10.)+4.<time:
@@ -464,22 +472,26 @@ func combat(dt:float):
 		f.cool -= dt
 		f.run -= dt
 		f.evade -= dt
-		if d<52 and f.run<-.8: f.run = 1.8
-		var course := dir
-		if f.run>0:
-			course = (-n.basis.z+n.basis.x*0.14).normalized()
-		else:
-			course = (dir+n.basis.x*sin(time*1.8+f.phase)*(.77 if f.evade>0 else .15)+n.basis.y*.06*cos(time+f.phase)).normalized()
+		f.think -= dt
+		f.slow -= dt
+		f.break_cd -= dt
+		if f.think<=0:
+			brain.think(self,f,dest,Vector3.FORWARD*27 if bomber else p.v,bomber)
+		var course:Vector3 = f.course
 		var up := n.basis.y if absf(course.dot(n.basis.y))<.95 else n.basis.x
 		n.basis = n.basis.slerp(Basis.looking_at(course,up),dt*(1.45 if f.heavy else 2.2)).orthonormalized()
-		f.vel = -n.basis.z*(49 if f.heavy else 78)
+		f.vel = -n.basis.z*(49 if f.heavy else 78)*(.17 if f.slow>0 else 1.)
 		n.position += f.vel*dt
 		skim(n.get_instance_id(),n.position.distance_to(p.position))
-		if f.cool<=0 and d<465 and -n.basis.z.dot(dir)>.72:
-			var aim:Vector3 = dest+(Vector3.FORWARD*27 if bomber else p.v)*d/355.
+		if f.cool<=0 and f.slow<=0 and d<465 and -n.basis.z.dot(dir)>.72:
+			if not brain.can_fire(self,f):
+				f.cool = .16
+				continue
+			var aim:Vector3 = f.aim
 			var path := (aim-n.position).normalized()
 			shots.append({"pos":n.position,"v":path*325,"life":1.7,"bomb":bomber,"heavy":f.heavy,"tail":0.})
 			f.cool = rng.randf_range(1.7,3.3) if not bomber else rng.randf_range(2.4,4.2)
+			f.cool *= brain.REST[career.level]
 			score_audio.play("enemy")
 	for b in shots.duplicate():
 		var a:Vector3 = b.pos
@@ -526,7 +538,7 @@ func combat(dt:float):
 			if active_order>0 and order and not target.is_empty(): foe = target
 			if foe.node.position.distance_to(ally.position)<360:
 				fx.beam(ally.position,foe.node.position,3)
-				hit(foe,7)
+				hit(foe,7*(1.+.35*career.ranks[4]))
 	if wing_timer<=0: wing_timer = .36 if active_order>0 and order else .93
 
 func mission(dt:float):
@@ -535,10 +547,13 @@ func mission(dt:float):
 		return
 	if endless:
 		if foes.is_empty():
+			var credits:int = career.award(sector,kills,points,true,round_no)
+			save_progress()
+			score_audio.play("reward")
 			round_no += 1
 			squad(mini(4+round_no*2,20))
 			hp = minf(100,hp+20)
-			note("SECTOR REINFORCED")
+			note("WAVE CLEAR    +%d CR"%credits)
 		return
 	var distance:float = p.position.distance_to(objective())
 	spawn_timer -= dt
@@ -554,7 +569,7 @@ func mission(dt:float):
 					pod.queue_free()
 					score_audio.play("gate")
 					charge = minf(1,charge+.28)
-					shield = minf(60,shield+18)
+					shield = minf(career.max_shield(),shield+18)
 					points += 400
 					note("PILOT ABOARD    +400")
 		1:
@@ -612,8 +627,9 @@ func bot(dt:float):
 
 func _physics_process(dt):
 	if quitting: return
-	if mode=="title":
-		p.craft.rotate_y(dt*.18)
+	crown.energize(dt,1. if arsenal.overdrive>0 else charge,career.ranks[5]>0)
+	if mode in ["title","hangar"]:
+		if mode=="title" or hangar_return=="title": p.craft.rotate_y(dt*.18)
 		p.craft.fly(dt,.45,0,false)
 		return
 	if mode!="play": return
@@ -628,8 +644,9 @@ func _physics_process(dt):
 	confirm -= dt
 	notice -= dt
 	hurt -= dt
-	if quiet<=0: shield = minf(60,shield+dt*5)
-	heat = maxf(0,heat-dt*(.65 if jammed else .29))
+	if quiet<=0: shield = minf(career.max_shield(),shield+dt*5)
+	arsenal.step(self,dt)
+	heat = maxf(0,heat-dt*(.65 if jammed else .29)*(1.+.2*career.ranks[1]))
 	if jammed and heat<.16: jammed = false
 	if filming or bench: reel(dt)
 	elif testing: bot(dt)
@@ -640,6 +657,9 @@ func _physics_process(dt):
 	if not filming and not bench: mission(dt)
 
 func reel(dt:float):
+	if filming:
+		arsenal.index = [2,1,3,0][int(total/2.)%4]
+		if total>5.2 and total<5.3 and arsenal.ultimate_cd<=0: arsenal.evolve(self)
 	var stage := mini(2,int(total/(5. if filming else 12.)))
 	if sector!=stage:
 		sector = stage
@@ -704,6 +724,7 @@ func _process(_dt):
 			bench = false
 			auto = false
 			change("pause")
+			result += "   /   ESC EXIT"
 
 func finish(code:int):
 	quitting = true

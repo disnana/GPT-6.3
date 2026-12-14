@@ -65,7 +65,7 @@ func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
 	if boosting and not old: g.score_audio.play("boost")
 	if drift and not coasting: g.score_audio.play("drift")
 	coasting = drift or pivot>0
-	reserve = clampf(reserve+dt*(-0.36 if boosting else 0.20),0,1)
+	reserve = clampf(reserve+dt*(-0.36 if boosting else 0.20*(1.+.25*g.career.ranks[3])),0,1)
 	if reserve<=0: locked = true
 	var goal := 72.0+axes.z*(58 if axes.z>0 else 63)
 	engine = move_toward(engine,229 if boosting else goal,dt*(280 if boosting else 151))
