@@ -95,7 +95,7 @@ void playfield(App *a) {
     Vec v = g->vel;
     float speed = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
     stars(g, speed);
-    Contact contacts[64];
+    Contact contacts[SDL_arraysize(g->units)];
     int n = 0;
     float tx = 800, ty = 450;
     for (int i = 0; i < g->unit_count; i++) {
@@ -117,6 +117,7 @@ void playfield(App *a) {
     }
     qsort(contacts, n, sizeof(*contacts), compare_depth);
     bool cockpit = a->p.view == 1;
+    int traces = 0;
     for (int i = 0; i < n; i++) {
         Contact p = contacts[i];
         const Unit *u = g->units + p.id;
@@ -128,15 +129,24 @@ void playfield(App *a) {
             else {
                 float heading = atan2f(u->vel.x, u->vel.z) - g->yaw;
                 float bank = .34f * sinf(g->time * 1.6f + p.id);
-                ship(p.x, p.y, p.w, heading, .26f, bank, u->kind == 2 ? 4 : 3, .55f, g->time);
+                int model = u->kind == 2 ? 7 + g->frame[p.id] : 3;
+                // Reserve full detail for the nearest contacts and the target.
+                if (n - i > 24 && g->target != p.id)
+                    model |= 16;
+                if (u->kind == 2 && a->deployed > 12)
+                    p.w = fminf(p.w, 94.f);
+                ship(p.x, p.y, p.w, heading, .26f, bank, model, .55f, g->time);
                 if (u->kind == 1 && u->shield > 0)
                     ring(p.x, p.y, p.w * .55f, 1.6f, 0xff6b727a);
             }
         }
         if (u->flash > 0)
             burst(p, u->flash, u->hp <= 0);
-        if (u->flash < 0)
+        if (u->flash < 0 && (u->kind != 2 || traces < 8)) {
             tracer(g, p, cockpit);
+            if (u->kind == 2)
+                traces++;
+        }
     }
     float scale = a->p.view == 2 ? 350 : 270;
     if (g->shot > 0) {
@@ -148,9 +158,10 @@ void playfield(App *a) {
         }
     }
     if (!cockpit) {
-        ship(800, 635, scale, .06f * g->roll, .32f, g->roll, g->model, fminf(speed / 225, 1), g->time);
+        ship(800, 635, scale, .06f * g->roll, .32f, g->roll, g->model >= 3 ? g->model + 2 : g->model,
+             fminf(speed / 225, 1), g->time);
         if (g->hurt > 0)
             glow(800, 635, 230, fade(g->shield > 0 ? 0x4bceff00 : 0xff632400, g->hurt * .84f));
     }
-    hud(&a->g, a->p.view, (int[]){300, 600, 1200}[a->p.range]);
+    hud(&a->g, a->p.view, (int[]){300, 600, 1200, 0}[a->p.range]);
 }

@@ -209,7 +209,7 @@ static void systems(const Game *g) {
         right(368, y, 17, tint[i], buf);
     }
     const char *priority[] = {"均等", "推進", "冷却", "防壁"};
-    const char *formation[] = {"楔形", "横列", "護衛"};
+    const char *formation[] = {"自動", "護衛", "挟撃"};
     snprintf(buf, sizeof buf, "T   電力  %s     /     Y   編隊  %s", priority[g->priority],
              formation[g->formation]);
     text(56, 509, 18, PAPER, buf);

@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
-#include "platform.h"
 #include "app.h"
+#include "ops.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,99 +9,43 @@
 #define ICE 0x7debf9ff
 #define GOLD 0xffb454ff
 #define INK 0x0a1624ff
-static const char *models[] = {"KITE", "SWIFT", "ATLAS"};
-static const char *roles[] = {"汎用戦闘機", "高速迎撃機", "重装戦闘機"};
-static const int price[] = {0, 500, 900};
+static const char *models[] = {"KITE", "SWIFT", "ATLAS", "MIRAGE", "HELIOS"};
+static const char *roles[] = {"汎用戦闘機", "高速迎撃機", "重装戦闘機", "電子戦機", "高出力戦闘機"};
+static const int price[] = {0, 520, 780, 1050, 1600};
 static const char *contracts[] = {"蒼海の救難信号", "残光の迎撃戦", "母船防衛線"};
 static const char *codes[] = {"BLUE MERIDIAN", "AFTERGLOW", "AEGIS"};
 static const char *brief[] = {"救命ポッドを3基回収し、敵を全滅させる。",
                               "僚機と連携して敵の編隊を全滅させる。", "母船が撃沈される前に敵を全滅させる。"};
 static const int fees[] = {400, 560, 750};
-static const int rows[] = {5, 4, 5, 6, 1, 0, 3, 2};
-static const char *head[] = {"", "作戦契約", "格納庫", "環境設定", "操縦ガイド", "", "一時停止", "作戦報告"};
-static const char *tag[] = {"", "CONTRACTS", "HANGAR", "PREFERENCES", "FLIGHT MANUAL",
-                            "", "PAUSED",    "DEBRIEF"};
-static const char *home[] = {"出撃する", "格納庫", "環境設定", "操縦ガイド", "終了"};
-static const char *sub[] = {"SORTIE", "HANGAR", "SETTINGS", "FLIGHT MANUAL", "QUIT"};
+static const int rows[] = {6, 4, 7, 6, 1, 0, 3, 2, 5};
+static const char *head[] = {"", "作戦契約", "格納庫",   "環境設定", "操縦ガイド",
+                             "", "一時停止", "作戦報告", "母港施設"};
+static const char *tag[] = {"", "CONTRACTS", "HANGAR",  "PREFERENCES",     "FLIGHT MANUAL",
+                            "", "PAUSED",    "DEBRIEF", "ORBITAL SERVICES"};
+static const char *home[] = {"出撃する", "格納庫", "母港施設", "環境設定", "操縦ガイド", "終了"};
+static const char *sub[] = {"SORTIE", "HANGAR", "OPERATIONS", "SETTINGS", "FLIGHT MANUAL", "QUIT"};
 static const char *settings[] = {"音量", "視点", "レーダー", "旋回感度", "フレーム上限", "戻る"};
 static const char *pause_rows[] = {"飛行を再開", "再出撃", "作戦を離脱"};
 static const int upgrades[] = {260, 540, 900, 0};
-static const int ranges[] = {300, 600, 1200};
+static const int ranges[] = {300, 600, 1200, 0};
 static void page(App *a, enum Page p) {
     a->page = p;
     a->row = p == HANGAR ? a->p.model : p == CONTRACT ? a->mission : 0;
     a->entered = a->time;
 }
-static bool valid(Profile p) {
-    return p.credits >= 0 && p.credits <= 9999999 && p.owned > 0 && p.owned < 8 && (p.owned & 1) &&
-           p.model >= 0 && p.model < 3 && (p.owned & (1 << p.model)) && p.missions >= 0 &&
-           p.missions <= 999999 && p.volume >= 0 && p.volume <= 10 && p.view >= 0 && p.view <= 1 &&
-           p.range >= 0 && p.range <= 2 && p.sensitivity >= 1 && p.sensitivity <= 10 && p.limit >= 0 &&
-           p.limit < 3 && p.reactor >= 0 && p.reactor <= 3;
-}
-void load_profile(App *a) {
-    a->p = (Profile){0, 1, 0, 0, 6, 0, 1, 5, 1, 0};
-    if (a->preview && !a->dir)
-        return;
-    if (!a->preview)
-        a->dir = SDL_GetPrefPath("Starfall", "Native");
-    if (!a->dir) {
-        a->save_error = true;
-        return;
-    }
-    char path[4096];
-    snprintf(path, sizeof path, "%spilot.dat", a->dir);
-    FILE *f = profile_file(path, 0);
-    if (!f)
-        return;
-    Profile p;
-    if (fscanf(f, "SF1 %9d %9d %9d %9d %9d %9d %9d %9d %9d %9d", &p.credits, &p.owned, &p.model, &p.missions,
-               &p.volume, &p.view, &p.range, &p.sensitivity, &p.limit, &p.reactor) == 10 &&
-        valid(p))
-        a->p = p;
-    else {
-        a->save_error = true;
-        if (!a->preview) {
-            SDL_free(a->dir);
-            a->dir = NULL;
-        }
-    }
-    fclose(f);
-}
-void save_profile(App *a) {
-    if (!a->dir)
-        return;
-    Profile p = a->p;
-    char path[4096], temp[4096];
-    snprintf(path, sizeof path, "%spilot.dat", a->dir);
-    snprintf(temp, sizeof temp, "%spilot.tmp", a->dir);
-    FILE *f = profile_file(temp, 1);
-    a->save_error = true;
-    if (!f)
-        return;
-    int ok = fprintf(f, "SF1 %d %d %d %d %d %d %d %d %d %d\n", p.credits, p.owned, p.model, p.missions,
-                     p.volume, p.view, p.range, p.sensitivity, p.limit, p.reactor);
-    if (fclose(f) == 0 && ok > 0 && replace_file(temp, path) == 0)
-        a->save_error = false;
-}
 static void launch(App *a) {
-    start_game(&a->g, a->p.model, a->mission);
-    a->g.reactor = a->p.reactor;
-    page(a, FLIGHT);
-    audio_event(2);
+    a->wave = 1;
+    if (a->p.freight)
+        a->mission = a->p.destination;
+    start_sortie(a, a->mission);
 }
 void finish(App *a) {
-    if (a->page != FLIGHT || !a->g.status)
+    if (a->page != FLIGHT || !a->g.status || a->op)
         return;
-    bool win = a->g.status == 1;
-    a->reward = win ? fees[a->mission] + 25 * a->g.kills : 0;
-    if (win) {
-        a->p.credits = SDL_min(9999999, a->p.credits + a->reward);
-        a->p.missions = SDL_min(999999, a->p.missions + 1);
-        save_profile(a);
-    }
+    career_pay(a);
+    save_profile(a);
     page(a, REPORT);
-    audio_event(win ? 3 : 4);
+    audio_event(a->g.status == 1 ? 3 : 4);
 }
 void back(App *a) {
     if (a->page == FLIGHT)
@@ -109,12 +53,11 @@ void back(App *a) {
     else if (a->page == PAUSE)
         page(a, FLIGHT);
     else if (a->page == HOME)
-        a->row = 4;
+        a->row = 5;
     else {
         int old = a->page;
         page(a, HOME);
-        if (old >= CONTRACT && old <= GUIDE)
-            a->row = old - 1;
+        a->row = old == HUB ? 2 : old == HANGAR ? 1 : old == GUIDE ? 4 : old == OPTIONS ? 3 : 0;
     }
 }
 void move_row(App *a, int delta) {
@@ -130,10 +73,16 @@ void choose(App *a, int delta) {
     audio_event(1);
     switch (a->page) {
     case HOME:
-        if (i == 4)
+        if (i == 5)
             a->end = true;
         else
-            page(a, i + 1);
+            page(a, (enum Page[]){CONTRACT, HANGAR, HUB, OPTIONS, GUIDE}[i]);
+        break;
+    case HUB:
+        if (i == 4)
+            back(a);
+        else
+            open_ops(a, i + 1);
         break;
     case CONTRACT:
         if (i == 3)
@@ -144,14 +93,14 @@ void choose(App *a, int delta) {
         }
         break;
     case HANGAR:
-        if (i == 3) {
+        if (i == 5) {
             if (p->reactor < 3 && p->credits >= upgrades[p->reactor]) {
                 p->credits -= upgrades[p->reactor++];
                 save_profile(a);
             }
             break;
         }
-        if (i == 4) {
+        if (i == 6) {
             back(a);
             break;
         }
@@ -168,9 +117,9 @@ void choose(App *a, int delta) {
         if (i == 0)
             p->volume = (p->volume + delta + 11) % 11;
         if (i == 1)
-            p->view ^= 1;
+            p->view = (p->view + delta + 3) % 3;
         if (i == 2)
-            p->range = (p->range + delta + 3) % 3;
+            p->range = (p->range + delta + 4) % 4;
         if (i == 3)
             p->sensitivity = (p->sensitivity - 1 + delta + 10) % 10 + 1;
         if (i == 4)
@@ -201,7 +150,12 @@ void choose(App *a, int delta) {
     }
 }
 static float top(enum Page p) {
-    return p == GUIDE ? 700 : p == REPORT ? 537 : p == HOME ? 362 : (p == OPTIONS || p == HANGAR) ? 290 : 340;
+    return p == GUIDE     ? 700
+           : p == REPORT  ? 537
+           : p == HOME    ? 337
+           : p == HANGAR  ? 270
+           : p == OPTIONS ? 290
+                          : 340;
 }
 int pick(const App *a, float x, float y) {
     float d = y - top(a->page);
@@ -270,7 +224,7 @@ static void item(const App *a, int i, const char *name, const char *info) {
 }
 static void guide(void) {
     const char *keys[] = {"W / S     A / D", "MOUSE",   "SPACE     TAB", "LMB     SHIFT", "V     M",
-                          "L     I",         "T     J", "G     H",       "Y     ESC"};
+                          "L     C",         "T     J", "G     H",       "Y     ESC"};
     const char *names[] = {"加減速  ・  横移動",     "旋回  ・  上下操作",       "追尾  ・  目標切替",
                            "射撃  ・  ブースト",     "視点  ・  レーダー距離",   "自動操縦  ・  慣性飛行",
                            "電力配分  ・  緊急給電", "編隊ワープ  ・  高速航行", "陣形変更  ・  一時停止"};
@@ -282,10 +236,10 @@ static void guide(void) {
 void menu(App *a) {
     enum Page p = a->page;
     char buf[128];
-    int i = a->row, model = p == HANGAR && i < 3 ? i : a->p.model;
+    int i = a->row, model = p == HANGAR && i < 5 ? i : a->p.model;
     float t = a->time;
     ship(1090, 418 + 9 * sinf(t * .74f), 780, 1.01f + .12f * sinf(t * .38f), .57f,
-         .04f + .05f * sinf(t * .59f), model, .36f, t);
+         .04f + .05f * sinf(t * .59f), model >= 3 ? model + 2 : model, .36f, t);
     for (int k = 0; k < 96; k++) {
         float u = 1 - k / 96.f;
         box(k * 9, 0, 9, 900, 0x040b1600u + (unsigned)(203 * u * u));
@@ -308,8 +262,18 @@ void menu(App *a) {
     }
     if (p == GUIDE)
         guide();
+    if (p == CONTRACT) {
+        const char *modes[] = {"通常作戦", "無限迎撃", "ボス連戦", "軌道戦役"};
+        snprintf(buf, sizeof buf, "◀    %s    ▶      %d / 4      左右で変更", modes[a->mode], a->mode + 1);
+        text(100, 276, 22, ICE, buf);
+    }
+    if (p == HOME) {
+        snprintf(buf, sizeof buf, "傭兵 %c    /    僚機  %d    /    信用  %d", "FEDCBAS"[grade(a)],
+                 fleet_active(a), a -> p.rep);
+        text(525, 52, 18, ICE, buf);
+    }
     if (p == REPORT) {
-        text(99, 295, 36, a->reward ? ICE : GOLD, a->reward ? "任務達成" : "作戦失敗");
+        text(99, 295, 36, a->g.status == 1 ? ICE : GOLD, a->g.status == 1 ? "任務達成" : "作戦失敗");
         snprintf(buf, sizeof buf, "撃破  %02d      救助  %02d      +%d CR", a->g.kills, a->g.rescued,
                  a->reward);
         text(99, 371, 24, PAPER, buf);
@@ -321,11 +285,28 @@ void menu(App *a) {
             name = home[j];
             strcpy(buf, sub[j]);
         }
-        if (p == CONTRACT && j < 3) {
-            name = contracts[j];
-            snprintf(buf, sizeof buf, "%d CR", fees[j]);
+        if (p == HUB && j < 4) {
+            name = (const char *[]){"傭兵ギルド", "艦隊編成", "交易所", "装備強化"}[j];
+            strcpy(buf, (const char *[]){"K    GUILD", "L    FLEET", "M    TRADE", "E    SYSTEMS"}[j]);
         }
-        if (p == HANGAR && j < 3) {
+        if (p == CONTRACT && j < 3) {
+            const char *list[][3] = {{"", "", ""},
+                                     {"蒼海の防衛", "環状戦線", "暗黒宙域"},
+                                     {"第１艦隊", "第２艦隊", "最終決戦"},
+                                     {"救難信号", "輸送船護衛", "要塞突入"}};
+            name = a->mode ? list[a->mode][j] : contracts[j];
+            int base = a->mode == 0   ? fees[j]
+                       : a->mode == 2 ? 350 + j * 150
+                       : a->mode == 3 ? 220 + j * 80
+                                      : 0;
+            if (a->mode == 2 && j == 1)
+                base = 490;
+            if (base)
+                snprintf(buf, sizeof buf, "基本  %d CR", base);
+            else
+                strcpy(buf, "SURVIVAL");
+        }
+        if (p == HANGAR && j < 5) {
             name = models[j];
             if (a->p.model == j)
                 strcpy(buf, "搭乗中");
@@ -334,7 +315,7 @@ void menu(App *a) {
             else
                 snprintf(buf, sizeof buf, "購入   %d CR", price[j]);
         }
-        if (p == HANGAR && j == 3) {
+        if (p == HANGAR && j == 5) {
             name = "発電機強化";
             if (a->p.reactor == 3)
                 strcpy(buf, "最大出力");
@@ -346,9 +327,11 @@ void menu(App *a) {
             if (j == 0)
                 snprintf(buf, sizeof buf, "%d %%", a->p.volume * 10);
             if (j == 1)
-                strcpy(buf, a->p.view ? "操縦席" : "追尾視点");
+                strcpy(buf, (const char *[]){"追尾視点", "操縦席", "近接視点"}[a->p.view]);
             if (j == 2)
                 snprintf(buf, sizeof buf, "%d m", ranges[a->p.range]);
+            if (j == 2 && a->p.range == 3)
+                strcpy(buf, "非表示");
             if (j == 3)
                 snprintf(buf, sizeof buf, "%d / 10", a->p.sensitivity);
             if (j == 4)
@@ -360,33 +343,46 @@ void menu(App *a) {
             name = j ? "再出撃" : "母港へ戻る";
         item(a, j, name, buf);
     }
+    if (p == REPORT)
+        career_hud(a);
     if (p == CONTRACT && i < 3) {
         text(100, 672, 18, ICE, codes[i]);
-        text(100, 709, 23, PAPER, brief[i]);
-        text(100, 751, 18, DIM, "撃破ごとに追加報酬  +25 CR");
+        text(100, 709, 21, PAPER,
+             a->mode == 0   ? brief[i]
+             : a->mode == 1 ? "増援を迎撃。３波ごとに大型艦が出現。"
+             : a->mode == 2
+                 ? "大型艦を撃破し、次の作戦への強化を選ぶ。"
+                 : (const char *[]){"救命ポッドを順に回収して帰還する。", "航路の終点まで輸送船を護衛する。",
+                                    "中継点を無力化し要塞の中枢へ進入。"}[i]);
+        text(100, 751, 18, DIM,
+             a->p.freight ? "積荷あり　納品先の宙域に出撃します"
+                          : "難易度と継続契約は母港の傭兵ギルドで変更");
     }
-    if (p == HANGAR && i == 3) {
+    if (p == HANGAR)
+        box(578, 680, 438, 110, 0x06121fea);
+    if (p == HANGAR && i == 5) {
         snprintf(buf, sizeof buf, "発電量  %d EN / s    ・    全機共通", 5 + 2 * a->p.reactor);
-        text(100, 677, 24, ICE, buf);
+        text(600, 695, 24, ICE, buf);
         if (a->p.reactor < 3)
-            text(100, 723, 20, PAPER,
+            text(600, 742, 20, PAPER,
                  a->p.credits < upgrades[a->p.reactor] ? "クレジット不足"
                                                        : "強化すると毎秒の発電量が2増える。");
     }
-    if (p == HANGAR && i < 3) {
+    if (p == HANGAR && i < 5) {
         bool poor = !(a->p.owned & (1 << i)) && a->p.credits < price[i];
-        text(100, 677, 24, poor ? GOLD : ICE, poor ? "クレジット不足" : roles[i]);
-        text(100, 723, 20, PAPER,
+        text(600, 695, 24, poor ? GOLD : ICE, poor ? "クレジット不足" : roles[i]);
+        text(600, 742, 20, PAPER,
              (const char *[]){"扱いやすく、あらゆる作戦に対応。", "速度を生かして救助や追撃を行う。",
-                              "高い耐久力で母船の防衛を担う。"}[i]);
+                              "母船を守る防御ドームを展開。", "分身で敵の攻撃を引きつける。",
+                              "太陽嵐で周囲の敵に損害を与える。"}[i]);
     }
     box(1024, 690, 477, 100, 0x06121fce);
     box(1024, 690, 4, 100, ICE);
     snprintf(buf, sizeof buf, "SF  /  0%d     %s", model + 1, roles[model]);
     text(1050, 705, 17, DIM, buf);
     spaced(1049, 734, 35, 5, PAPER, models[model]);
-    for (int k = 0; k < 3; k++)
-        box(1380 + k * 32, 750, 25, 4, k == model ? GOLD : 0x91a9bf70);
+    for (int k = 0; k < 5; k++)
+        box(1360 + k * 26, 750, 19, 4, k == model ? GOLD : 0x91a9bf70);
     box(96, 817, 1408, 1, 0xc0def257);
     text(96, 838, 18, DIM,
          a->save_error ? "保存できません"

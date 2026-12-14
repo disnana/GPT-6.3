@@ -91,6 +91,17 @@ vec3 ocean(vec3 n) {
     return surface*(day+.075)+night+vec3(.04,.28,.62)*rim*(.4+.6*day);
 }
 
+vec3 giant(vec3 n) {
+    float lat=dot(n,normalize(vec3(.40,1.,.08)));
+    vec2 p=vec2(n.x+.6*n.z+pc.time*.002,lat);
+    float eddy=clouds(p*11.)-.5;
+    float band=lat+.024*eddy;
+    float strata=clouds(vec2(p.x*2.,band*17.))+.13*sin(band*116.)+.06*sin(band*490.);
+    vec3 amber=mix(vec3(.32,.074,.035),vec3(1.,.70,.35),smoothstep(.17,.75,strata));
+    return mix(amber,vec3(1.,.88,.70),smoothstep(.7,.9,strata))*
+           (.33+.67*smoothstep(-.1,.88,dot(n,vec3(-.4,-.85,-.37))))*(.95+eddy*.42);
+}
+
 vec3 moon(vec2 p) {
     vec3 n=vec3(p,sqrt(max(0.,1.-dot(p,p))));
     float sun=max(0.,dot(n,normalize(vec3(.94,.47,-.34))));
@@ -127,14 +138,25 @@ void main() {
     vec3 col;
     if(edge<0.) {
         vec3 n=vec3(world,sqrt(max(0.,1.-dot(world,world))));
-        col=ocean(n);
+        if(pc.scene>2.5) {
+            float terrain=clouds(n.xy*12.+n.z);
+            col=vec3(.034,.016,.09)+terrain*vec3(.054,.037,.10);
+        } else if(pc.scene>1.5) col=giant(n);
+        else col=ocean(n);
     } else if(dot(lunar,lunar)<1.) {
         col=moon(lunar);
     } else {
         col=galaxy(ray);
     }
     float height=abs(edge);
-    col+=vec3(.045,.31,.69)*exp(-height*36.);
+    if(pc.scene>2.5) {
+        col*=vec3(1.45,.86,1.18);
+        float rays=field(vec2(atan(world.y,world.x+.000001)*18.,height*2.));
+        col+=vec3(.51,.086,.92)*exp(-height*27.)*(1.+rays*rays);
+    } else if(pc.scene>1.5) {
+        if(edge>=0.) col=col.bgr*vec3(1.12,.81,.87);
+        col+=vec3(.95,.33,.064)*exp(-height*36.);
+    } else col+=vec3(.045,.31,.69)*exp(-height*36.);
     col+=vec3(.36,.76,1.)*exp(-height*253.);
     col+=vec3(.61,.85,1.)*exp(-height*810.);
     float dist=length(light);

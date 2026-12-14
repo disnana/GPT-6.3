@@ -27,8 +27,8 @@ const uint8_t *font_init(void) {
         FT_GlyphSlot g = font->glyph;
         int w = g->bitmap.width, h = g->bitmap.rows;
         if (x + w >= ATLAS) {
-            x = 1;
             y += EM + 12;
+            x = y < BLUR + 2 ? BLUR + 2 : 1;
         }
         if (y + h >= ATLAS || h > EM + 10) {
             fprintf(stderr, "Atlas overflow %d %d\n", y, h);

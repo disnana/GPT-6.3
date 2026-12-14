@@ -1,14 +1,14 @@
 #define _POSIX_C_SOURCE 200809L
-#include "app.h"
+#include "ops.h"
+#include "platform.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "platform.h"
 
-_Static_assert(sizeof(Game) == 3264 && sizeof(Input) == 32, "C/Rust ABI mismatch");
+_Static_assert(sizeof(Game) == 16668 && sizeof(Input) == 32, "C/Rust ABI mismatch");
 static const SDL_Keycode commands[] = {0,      SDLK_TAB,    SDLK_l, SDLK_t,      SDLK_h,
-                                       SDLK_y, SDLK_g,      SDLK_j, SDLK_i,      SDLK_v,
+                                       SDLK_y, SDLK_g,      SDLK_j, SDLK_c,      SDLK_v,
                                        SDLK_m, SDLK_ESCAPE, SDLK_f, SDLK_LSHIFT, SDLK_SPACE};
 static const char *buttons[] = {"",     "目標", "自動", "電力", "高速", "編隊", "転移", "給電",
                                 "慣性", "視点", "索敵", "停止", "射撃", "加速", "追尾"};
@@ -20,8 +20,24 @@ typedef struct {
 static Finger fingers[10];
 
 static void command(App *a, SDL_Keycode key) {
+    if (a->op) {
+        operations_key(a, key);
+        return;
+    }
     if (key == SDLK_ESCAPE) {
         back(a);
+        return;
+    }
+    if (a->page == HOME || a->page == HUB) {
+        int op = key == SDLK_k ? 1 : key == SDLK_l ? 2 : key == SDLK_m ? 3 : key == SDLK_e ? 4 : 0;
+        if (op) {
+            open_ops(a, op);
+            return;
+        }
+    }
+    if (a->page == CONTRACT && (key == SDLK_LEFT || key == SDLK_RIGHT)) {
+        a->mode = (a->mode + (key == SDLK_LEFT ? 3 : 1)) % 4;
+        audio_event(0);
         return;
     }
     if (a->page != FLIGHT) {
@@ -35,15 +51,41 @@ static void command(App *a, SDL_Keycode key) {
             choose(a, key == SDLK_LEFT ? -1 : 1);
         return;
     }
+    arsenal_key(a, key);
+    market_key(a, key);
+    if (key == SDLK_l || key == SDLK_c)
+        a->nav = 0;
+    int act = key == SDLK_u ? 9 : key == SDLK_z ? 10 : key == SDLK_x ? 11 : 0;
+    if (key == SDLK_a || key == SDLK_d) {
+        static SDL_Keycode last;
+        static float at;
+        if (last == key && a->time - at < .28f) {
+            act = key == SDLK_a ? 12 : 13;
+            last = 0;
+        } else {
+            last = key;
+            at = a->time;
+        }
+    }
+    if (act)
+        step_game(&a->g, (Input){.action = act}, 0);
     if (key == SDLK_v)
-        a->p.view ^= 1;
+        a->p.view = (a->p.view + 1) % 3;
     if (key == SDLK_m)
-        a->p.range = (a->p.range + 1) % 3;
+        a->p.range = (a->p.range + 1) % 4;
     for (int i = 1; i <= 8; i++)
         if (key == commands[i])
             step_game(&a->g, (Input){.action = i}, 0);
 }
 static void tap(App *a, float x, float y, bool press) {
+    if (a->op)
+        return;
+    if (a->page == CONTRACT && y >= 260 && y < 321 && x >= 80 && x < 540) {
+        if (press) {
+            command(a, x < 230 ? SDLK_LEFT : SDLK_RIGHT);
+        }
+        return;
+    }
     int row = pick(a, x, y);
     if (row < 0)
         return;
@@ -132,26 +174,36 @@ static Input sample(App *a, float mx, float my, float dt) {
     }
     return in;
 }
-static void pilot(Game *g) {
+static void pilot(App *a) {
+    Game *g = &a->g;
     Input in = {.fire = g->heat < 91 && g->target >= 0 && g->units[g->target].kind <= 1,
                 .action = !g->assist ? 2 : 0};
-    step_game(g, in, 1.f / 60);
+    simulate(a, in, 1.f / 60);
 }
 static bool frame(App *a, const char *path) {
     used = 0;
-    bool live = a->page == FLIGHT;
-    if (live) {
+    bool live = a->page == FLIGHT && !a->op;
+    if (a->op)
+        operation_screen(a);
+    else if (live) {
+        market_field(a);
         playfield(a);
+        instruments(a);
         if (a->touch)
             touch_bar();
     } else
         menu(a);
+    if (a->time < a->notice_until) {
+        float w = measure(22, a->notice);
+        box(777 - w / 2, 571, w + 46, 46, 0x021024ed);
+        text(800 - w / 2, 582, 22, 0xffc176ff, a->notice);
+    }
     float fade = 1 - (a->time - a->entered) * 5;
     if (fade > 0)
         box(0, 0, 1600, 900, 0x040a1400u + (unsigned)(fade * 145));
     if (used >= MAX_VERTS - 6)
         return false;
-    return gpu_frame(batch, used, (Sky){a->time, a->g.yaw, a->g.pitch, live}, path);
+    return gpu_frame(batch, used, (Sky){a->time, a->g.yaw, a->g.pitch, live ? 1 + a->mission : 0}, path);
 }
 static int capture(App *a) {
     a->time = 1;
@@ -163,7 +215,7 @@ static int capture(App *a) {
         return 1;
     command(a, SDLK_RETURN);
     for (int i = 0; i < 2400; i++) {
-        pilot(&a->g);
+        pilot(a);
         a->time += 1.f / 60;
         audio_update(&a->g, .5f);
         if (i == 55 && !frame(a, "pursuit.ppm"))
@@ -183,6 +235,17 @@ static int capture(App *a) {
     return a->page != REPORT || !a->reward || !frame(a, "report.ppm");
 }
 static int test(App *a) {
+#define CHECK(name)                                                                                          \
+    if (name##_test()) {                                                                                     \
+        fprintf(stderr, #name " failed\n");                                                                  \
+        return 1;                                                                                            \
+    }
+    CHECK(career)
+    CHECK(fleet)
+    CHECK(arsenal)
+    CHECK(market)
+    CHECK(battle)
+#undef CHECK
     for (int m = 0; m < 3; m++) {
         a->page = HOME;
         a->row = 0;
@@ -196,12 +259,15 @@ static int test(App *a) {
             return 1;
         command(a, SDLK_RETURN);
         for (int n = 0; n < 5400 && !a->g.status; n++)
-            pilot(&a->g);
+            pilot(a);
         finish(a);
         int paid = a->p.credits;
         finish(a);
-        if (a->page != REPORT || !a->reward || paid != a->p.credits)
+        if (a->page != REPORT || a->g.status != 1 || !a->reward || paid != a->p.credits) {
+            fprintf(stderr, "mission %d status %d pods %d kills %d time %.1f\n", m, a->g.status, a->g.rescued,
+                    a->g.kills, a->g.time);
             return 1;
+        }
         printf("Mission %d / %.1fs / %d CR\n", m, a->g.time, a->reward);
         choose(a, 1);
         move_row(a, 1);
@@ -211,11 +277,11 @@ static int test(App *a) {
         if (a->p.model != (m + 1) % 3)
             return 1;
     }
-    a->row = 3;
+    a->row = 5;
     choose(a, 1);
     App restored = {.preview = true, .dir = a->dir};
     load_profile(&restored);
-    if (restored.p.owned != 7 || restored.p.credits != 800 || restored.p.reactor != 1 ||
+    if (restored.p.owned != 7 || restored.p.credits != a->p.credits || restored.p.reactor != 1 ||
         restored.p.missions != 3)
         return 1;
     tap(&restored, 220, 390, true);
@@ -238,7 +304,7 @@ int main(int argc, char **argv) {
         load_profile(&a);
         if (!strcmp(argv[1], "--test")) {
             char dir[80];
-            if (!test_folder(dir,sizeof dir))
+            if (!test_folder(dir, sizeof dir))
                 return 1;
             char prefix[128], path[160];
             snprintf(prefix, sizeof prefix, "%s/", dir);
@@ -292,7 +358,7 @@ int main(int argc, char **argv) {
                 a.end = true;
                 break;
             case SDL_WINDOWEVENT:
-                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && a.page == FLIGHT)
+                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && a.page == FLIGHT && !a.op)
                     back(&a);
                 break;
             case SDL_KEYDOWN:
@@ -314,7 +380,7 @@ int main(int argc, char **argv) {
                 break;
             case SDL_MOUSEBUTTONDOWN:
                 if (e.button.button == SDL_BUTTON_RIGHT)
-                    back(&a);
+                    command(&a, SDLK_ESCAPE);
                 else if (a.page != FLIGHT && e.button.button == SDL_BUTTON_LEFT)
                     tap(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale, true);
                 break;
@@ -336,11 +402,9 @@ int main(int argc, char **argv) {
             SDL_Delay(80);
             continue;
         }
-        if (a.page == FLIGHT) {
-            step_game(&a.g, sample(&a, mx, my, dt), dt);
-            finish(&a);
-        }
-        bool lock = a.page == FLIGHT && !a.touch;
+        if (a.page == FLIGHT && !a.op)
+            simulate(&a, sample(&a, mx, my, dt), dt);
+        bool lock = a.page == FLIGHT && !a.touch && !a.op;
         if (lock != (bool)SDL_GetRelativeMouseMode())
             SDL_SetRelativeMouseMode(lock ? SDL_TRUE : SDL_FALSE);
         audio_update(a.page == FLIGHT ? &a.g : NULL, a.p.volume * .1f);

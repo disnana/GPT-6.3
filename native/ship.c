@@ -110,6 +110,17 @@ static void wing(Hull *h, float side) {
     float back = h->model == 1 ? -48 : h->model == 3 ? 2 : -36;
     float front = back + (h->model == 2 ? 25 : 10);
     float w = side * 5, y = h->model == 3 ? 7 : 1;
+    if (h->model == 5) { // Mirage: high-mounted, forward-swept split fins.
+        back = 7;
+        front = 24;
+        y = 10;
+        x = side * 44;
+    } else if (h->model == 6) { // Helios: broad, cranked solar wings.
+        back = -51;
+        front = -24;
+        y = -5;
+        x = side * 55;
+    }
     float stations[] = {0, .31f, .56f, .78f, .81f, .9f, 1};
     Color paints[] = {dark, iron, white, dark, h->paint, white};
     for (int j = 0; j < 6; j++) {
@@ -134,6 +145,19 @@ static void wing(Hull *h, float side) {
             face(h, l, r, sub(r, v(0, 0, -4)), sub(l, v(0, 0, -6)), dark, 0);
         }
         flush(h);
+    }
+    if (h->model == 5 || h->model == 6) {
+        // Separate control surfaces leave a lit channel between the wings.
+        float z = h->model == 5 ? -50 : 32;
+        float extent = h->model == 5 ? 32 : 43;
+        Vec root = v(side * 9, 2, 0), tip = v(side * extent, -4, z);
+        Vec trailing = v(side * (extent + 2), -4, z - 6), base = v(side * 8, 0, -22);
+        face(h, root, tip, trailing, base, h->paint, 1);
+        face(h, root, tip, tip, v(side * (extent - 3), 6, z - 9), iron, 0);
+        flush(h);
+        Vec a = project_ship(h, tip), b = project_ship(h, trailing);
+        line(a.x, a.y, b.x, b.y, 1.8f * h->k, ice);
+        glow(a.x, a.y, 4 * h->k, 0x7beaffed);
     }
     // Swept vertical stabilizer and position light.
     float lean = x + side * 4;
@@ -163,6 +187,14 @@ static void turbine(Hull *h, float x, float z, float power, float t) {
 static void engine(Hull *h, float side, float power, float t) {
     float x = side * (h->model == 2 ? 24 : 19);
     float n = h->model == 1 ? 41 : h->model == 2 ? 22 : 16;
+    if (h->model == 5) {
+        x = side * 15;
+        n = 30;
+    }
+    if (h->model == 6) {
+        x = side * 24;
+        n = 38;
+    }
     Rib ribs[] = {{-43, 5, 4, 0, dark},     {-40, 6, 5, 0, iron},    {-37, 6, 5, 0, black},
                   {-35, 7, 6, 0, h->paint}, {-32, 7, 6, 0, white},   {-21, 7, 6, 0, dark},
                   {-19, 7, 6, 0, white},    {-6, 6, 5, 0, h->paint}, {-3, 6, 5, 0, white},
@@ -209,6 +241,13 @@ static void center_body(Hull *h, float thrust, float t) {
 }
 void ship(float x, float y, float span, float yaw, float pitch, float roll, int model, float thrust,
           float time) {
+    // IDs 7..11 are allied variants of the five flyable hulls.
+    // Bit 4 forces the projected silhouette for crowded battle scenes.
+    bool compact = (model & 16) != 0;
+    model &= 15;
+    bool ally = model >= 7;
+    if (ally)
+        model = model >= 10 ? model - 5 : model - 7;
     Hull h;
     h.x = x;
     h.y = y;
@@ -223,10 +262,32 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
     h.model = model;
     h.detail = span > 350;
     h.paint = model == 3 ? 0xff534aff : model == 4 ? 0x36cedfff : model == 2 ? 0xf76f38ff : 0xffa020ff;
+    if (model == 5)
+        h.paint = 0xbb8cffff;
+    if (model == 6)
+        h.paint = 0xffdb57ff;
+    if (ally)
+        h.paint = (Color[]){0x45cbefff, 0x68efe2ff, 0x4698ffff, 0, 0, 0x9890ffff, 0xa1eeaeff}[model];
+    if (span < 48 || compact) {
+        // A few projected facets without a depth sort or per-panel seams.
+        float aft = model == 3 || model == 5 ? 9 : model == 6 ? -51 : -32;
+        float width = model == 1 ? 39 : 49;
+        Vec nose = project_ship(&h, v(0, 0, 55)), stern = project_ship(&h, v(0, 1, -37));
+        Vec spine = project_ship(&h, v(0, 13, -4));
+        for (int i = -1; i <= 1; i += 2) {
+            Vec tip = project_ship(&h, v(i * width, 2, aft)), rib = project_ship(&h, v(i * 12, 0, -21));
+            tri(nose.x, nose.y, tip.x, tip.y, rib.x, rib.y, h.paint);
+            tri(nose.x, nose.y, rib.x, rib.y, spine.x, spine.y, i == 1 ? iron : white);
+            tri(stern.x, stern.y, rib.x, rib.y, spine.x, spine.y, dark);
+        }
+        if (h.cy > 0)
+            glow(stern.x, stern.y, h.k * 21, model == 3 ? 0xff5325ff : 0x4ceaffff);
+        return;
+    }
     if (span < 110) {
         // Distant contacts retain a faceted hull, silhouette and engine signature.
         for (int i = -1; i <= 1; i += 2) {
-            float aft = model == 3 ? 10 : -34;
+            float aft = model == 3 || model == 5 ? 10 : model == 6 ? -51 : -34;
             face(&h, v(0, 0, 27), v(i * 49, 3, aft + 9), v(i * 48, -2, aft), v(0, -4, -37), h.paint, 0);
             face(&h, v(0, 0, 20), v(i * 32, 3, aft + 2), v(i * 24, 11, aft - 4), v(0, 0, -30), iron, 0);
         }

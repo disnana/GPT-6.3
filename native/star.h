@@ -40,20 +40,29 @@ typedef struct {
     Vec pos, vel;
     float yaw, pitch, roll, hp, shield, heat, energy, boost, time, shot, hurt, hyper;
     int target, kills, rescued, status, unit_count, priority, assist, formation, model, mission, cold;
-    Unit units[64];
+    Unit units[256];
     Vec anchor, momentum;
     float anchor_yaw, anchor_pitch, warp_cd, drive_cd, fire_cd, quiet;
     int inertia, reactor, victim;
     float recharge_delay;
     Vec contact;
+    int difficulty, gear[6];
+    float skill_active, skill_cd;
+    int order, chip[256], part[256], frame[256];
+    float order_cd, order_active, pivot, pivot_cd, dash_cd;
+    Vec decoy, decoy_vel;
+    float stasis[256], overdrive;
+    int hull_hits;
 } Game; // hp,shield,energy,boost,heat 0..100, shot/hurt fraction 0..1. status 0 live 1 win 2 lost. forward +Z
         // right +X up +Y
 typedef struct {
     float turn, lift, throttle, strafe;
     int fire, boost, track, action;
-} Input; // axes -1..1; action 1 target 2 assist 3 power 4 hyper 5 formation 6 warp 7 transfer
+} Input; // axes -1..1; action 1 target 2 assist 3 power 4 hyper 5 formation 6 warp 7 transfer 8 drift 9 skill
+         // 10 order 11 pivot 12 dash left 13 right
 void start_game(Game *g, int model, int mission);
 void step_game(Game *g, Input input, float dt);
+void damage_unit(Game *g, int index, float amount);
 bool project(const Game *g, Vec p, float *x, float *y, float *depth); // false if behind
 void hud(const Game *g, int view, int range);                         // view 1 cockpit, range meters
 void audio_init(void);
