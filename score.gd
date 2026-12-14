@@ -22,7 +22,11 @@ const EVENTS := {
 	"roll":0.57, "drift":0.67, "lock":0.31, "gate":0.88,
 	"pad":3.2, "pluck":1.14, "lead":1.2, "bass":0.41,
 	"kick":0.45, "snare":0.31, "hat":0.1,
+	"nova":1.65, "lance":0.62, "stasis":1.34, "ascend":1.56,
+	"buy":0.29, "denied":0.32, "reward":0.86,
 }
+const ASCENT := [164.81, 246.94, 329.63, 493.88, 659.26, 739.99, 987.77]
+const REWARD := [659.26, 830.61, 987.77, 1318.51]
 var _engine := AudioStreamPlayer.new()
 var _rpm := 0.0
 var _silent := false
@@ -118,8 +122,10 @@ func play(event: String) -> void:
 			_voice("pad", _pitch(n - 57), 0.11 * effects_volume)
 	elif _samples.has(event) and event != "engine":
 		var gain: float = {"pulse":0.34, "impact":0.27, "enemy":0.21, "lock":0.24,
-			"drift":0.31, "kill":0.53, "burst":0.52}.get(event, 0.42)
-		var pitch := 1.0 if event in ["lock","gate"] else _rng.randf_range(0.935,1.065)
+			"drift":0.31, "kill":0.53, "burst":0.52, "nova":0.57, "lance":0.41,
+			"buy":0.31, "denied":0.31, "reward":0.37}.get(event, 0.42)
+		var tuned := event in ["lock","gate","ascend","reward","buy","denied","stasis"]
+		var pitch := 1.0 if tuned else _rng.randf_range(0.935,1.065)
 		_voice(event, pitch, gain * effects_volume)
 
 func _pitch(semitones: int) -> float:
@@ -199,6 +205,42 @@ func _synth(key: String, duration: float) -> AudioStreamWAV:
 				y = (sin(a+0.73*sin(2*a))+0.44*sin(a*1.05)+air)*exp(-16*t)
 			"burst":
 				y = (sin(w*89+35*(1-exp(-45*t))+1.5*sin(w*270))+2.8*slow+0.8*air)*exp(-6*t)
+			"nova":
+				# A brief implosion followed by a low expanding shockwave.
+				y = (sin(180*(1-exp(-24*t))) + air) * 0.55 * exp(-22*t)
+				var d := t - 0.094
+				if d > 0.0:
+					var a := TAU*43*d + 35*(1-exp(-39*d))
+					y += (sin(a) + 0.58*sin(2.02*a) + 4.4*slow + 1.1*air) * exp(-3.1*d)
+					y += 0.22*sin(TAU*329.63*d + 3*sin(16*d))*exp(-1.9*d)
+			"lance":
+				var a := w*247 + 134*(1-exp(-71*t))
+				y = (sin(a + 2.1*sin(3*a)*exp(-8*t)) + 0.62*sin(a*1.012) + air) * exp(-6*t)
+				y += sin(w*82)*exp(-13*t)
+			"stasis":
+				# Descending glass harmonics converge as the flutter slows.
+				var a := 329.63*w + 188*(1-exp(-6*t))
+				var tremolo := 0.65 + 0.35*cos(w*(15-7*u))
+				y = (sin(a)+sin(1.5*a)+0.46*sin(3*a)+0.49*air)*tremolo*exp(-2.3*t)
+			"ascend", "reward":
+				var rising := key == "ascend"
+				var tones := ASCENT if rising else REWARD
+				for j in tones.size():
+					var d := t - j*(0.105 if rising else 0.078)
+					if d <= 0:
+						break
+					var a: float = TAU*d*tones[j]
+					y += (sin(a)+0.24*sin(2.01*a))*0.65*exp(-d*(3.6 if rising else 6.5))
+				if rising:
+					y += (slow+0.31*sin(82.41*w))*sin(PI*u)
+			"buy":
+				y = sin(w*740)*exp(-34*t)
+				if t > 0.073:
+					y += sin((t-0.073)*TAU*1108.73)*exp(-18*(t-0.073))
+			"denied":
+				var d := fmod(t,0.16)
+				var a: float = TAU*d*(196 if t < 0.16 else 146.83)
+				y = (sin(a)+0.39*sin(3*a)+0.26*sin(5*a))*exp(-19*d)*smoothstep(0.0,0.004,d)
 			"impact", "hit", "kill":
 				var f := 52.0 if key == "kill" else (87.0 if key == "hit" else 139.0)
 				y = (sin(w*f + 19*(1-exp(-57*t))) + 3.1*slow + air + 0.34*high) * exp(-5*u)
