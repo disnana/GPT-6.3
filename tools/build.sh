@@ -5,4 +5,4 @@ mkdir -p build
 godot --headless --import
 godot --headless --script tools/notices.gd
 godot --headless --export-release "${1:-Linux}"
-cp README.md NOTICE.txt Benchmark.cmd build/
+cp README.md NOTICE.txt Benchmark.cmd FleetBenchmark.cmd build/

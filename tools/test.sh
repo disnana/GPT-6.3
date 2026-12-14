@@ -15,3 +15,4 @@ run_test CAREER_ --script tools/progression.gd
 for test in armada commerce contracts linked formation orbit market settings audio; do
     run_test "${test^^}_" --script "tools/$test.gd"
 done
+run_test BENCH_ --fixed-fps 30 -- --fleet-benchmark

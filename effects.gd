@@ -29,7 +29,7 @@ void fragment(){
 		if(mode==1) envelope *= smoothstep(0.,.95,UV.x);
 	}
 	ALBEDO = tint*(.54*h*h + 5.*hot)+vec3(1.)*hot*.83;
-	ALPHA = envelope;
+	ALPHA = envelope * smoothstep(.8, mode==0 ? 5. : 16., -VERTEX.z);
 }
 """
 const FIRE := """
@@ -53,7 +53,8 @@ void fragment(){
 	float edge = pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),2.);
 	ALBEDO = mix(tint*.19,tint*4.+vec3(.97,.67,.28)*ember,ember*ember) + tint*edge*.74
 		+ vec3(1.,.89,.65)*5.*(1.-smoothstep(.0,.21,age));
-	ALPHA = 1.-smoothstep(.22,1.,age);
+	// Near-camera plasma must not fill the cockpit with white.
+	ALPHA = (1.-smoothstep(.22,1.,age))*smoothstep(2.,24.,-VERTEX.z);
 }
 """
 const EXHAUST := """

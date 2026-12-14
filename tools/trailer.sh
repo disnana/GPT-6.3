@@ -10,5 +10,5 @@ video+=",drawtext=font='DejaVu Sans':text='S T A R F A L L':fontcolor=0xe9faff:f
 video+=",drawtext=font='DejaVu Sans':text='A R M A D A':fontcolor=0x75f5ec:fontsize=h*0.04:x=(w-text_w)/2:y=h*0.56:enable='gte(t,$card)'"
 video+=",fade=out:st=$fade:d=0.5"
 ffmpeg -loglevel error -y -i "$src" -vf "$video" -af "afade=in:d=0.2,afade=out:st=$audio:d=1.6" \
-    -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -c:a aac -b:a 192k \
+    -c:v libx264 -preset medium -crf 23 -pix_fmt yuv420p -c:a aac -b:a 192k \
     -movflags +faststart "${2:-Starfall.mp4}"

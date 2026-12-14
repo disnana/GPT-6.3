@@ -67,7 +67,8 @@ var rng := RandomNumberGenerator.new()
 var args := OS.get_cmdline_user_args()
 var testing := "--test" in args
 var filming := "--trailer" in args
-var bench := "--benchmark" in args
+var stress := "--fleet-benchmark" in args
+var bench := stress or "--benchmark" in args
 var auto := testing or filming or bench
 var frames := PackedFloat64Array()
 var last := 0
@@ -91,6 +92,7 @@ var save_error := false
 var hangar_return := "title"
 
 func _ready():
+	get_tree().auto_accept_quit = false
 	if not auto and not practice:
 		prefs.load("user://pilot.cfg")
 		career.read(prefs)
@@ -111,13 +113,21 @@ func _ready():
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	orbital.setup(self)
 	salvo.setup(self)
-	setup()
 	if auto:
 		if filming:
 			career.ranks[5] = 1
 			career.carrier = true
-		launch(false)
-	else: title()
+		if stress:
+			career.carrier = true
+			career.roster.clear()
+			for i in 120:
+				var member:Dictionary = career.wing(i%5)
+				member.chip = i%5
+				career.roster.append(member)
+		launch(false,stress)
+	else:
+		setup()
+		title()
 
 func setup():
 	# Geometry and lighting are immutable within a sector, even on retry.
@@ -202,6 +212,7 @@ func save_progress():
 		save_error = prefs.save("user://pilot.cfg")!=OK
 
 func _notification(what):
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and not quitting: finish(0)
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode=="play" and not auto:
 		change("pause")
 
@@ -854,6 +865,14 @@ func reel(dt:float):
 	if sector!=stage:
 		sector = stage
 		start()
+	if stress:
+		if encounter.boss.is_empty(): encounter.summon(self,sector)
+		var boss_pos:Vector3 = encounter.boss.node.position
+		var throttle := clampf((p.position.distance_to(boss_pos)-180.)/140.,-.98,.5)
+		p.step(dt,aim_at(boss_pos),Vector3(.3*sin(time),0,throttle),0,false,false)
+		hp = 100
+		if heat<.9: fire()
+		return
 	if bench:
 		bot(dt)
 		hp = 100
@@ -890,6 +909,9 @@ func reel(dt:float):
 
 func _process(_dt):
 	if quitting: return
+	if filming and total>=20.:
+		finish(0)
+		return
 	if testing:
 		if mode in ["clear","win","lost"] or time>98:
 			print("SECTOR ",sector," ",mode," t=",time," HP=",hp," kills=",kills," nav=",objective()," pos=",p.position," step=",step)
@@ -908,19 +930,34 @@ func _process(_dt):
 			frames.sort()
 			var sum := 0.
 			for t in frames: sum+=t
-			result = "%s  %s  %.1f FPS   P99 %.2f ms"%[RenderingServer.get_video_adapter_name(),get_viewport().get_texture().get_size(),1000*frames.size()/sum,frames[int(.99*frames.size())]]
-			var file = FileAccess.open("user://benchmark.txt",FileAccess.WRITE)
-			file.store_line(result)
+			var course := "FLEET 120" if stress else "CAMPAIGN"
+			var output := get_viewport().get_texture().get_size() if DisplayServer.get_name()!="headless" else Vector2.ZERO
+			var gpu := RenderingServer.get_video_adapter_name()
+			var p99 := frames[ceili(frames.size()*.99)-1]
+			result = "%s   %s   %s   %.1f FPS   P99 %.2f ms"%[course,gpu,output,1000*frames.size()/sum,p99]
+			if DisplayServer.get_name()=="headless":
+				print("STARFALL_BENCH_PASS ",course,"  simulation only")
+				finish(0)
+				return
+			var path := "user://fleet-benchmark.txt" if stress else "user://benchmark.txt"
+			var file := FileAccess.open(path,FileAccess.WRITE)
+			if file:
+				file.store_line(result)
+				file.store_line("Native 100%%  FXAA  Glow 100%%  VSync off  Uncapped  Samples %d"%frames.size())
+			else: push_warning("Cannot write "+path)
 			print(result)
 			bench = false
-			auto = false
 			change("pause")
+			auto = false
 			result += "   /   ESC EXIT"
 
 func finish(code:int):
 	quitting = true
 	score_audio.queue_free()
 	await get_tree().process_frame
-	OS.delay_msec(230)
+	if filming:
+		# Movie Maker mixes audio only as frames advance.
+		for i in 8: await get_tree().process_frame
+	else: OS.delay_msec(230)
 	await get_tree().process_frame
 	get_tree().quit(code)
