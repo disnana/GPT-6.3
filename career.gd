@@ -21,6 +21,7 @@ var earned := 0
 var feedback := ""
 
 func read(cfg:ConfigFile):
+	load_fleet(cfg)
 	cash = maxi(0,int(cfg.get_value("career","credits",0)))
 	level = clampi(int(cfg.get_value("career","difficulty",1)),0,4)
 	for i in ranks.size():
@@ -30,6 +31,7 @@ func read(cfg:ConfigFile):
 		records[i] = maxi(0,int(cfg.get_value("records",LEVELS[i],0)))
 
 func write(cfg:ConfigFile):
+	save_fleet(cfg)
 	cfg.set_value("career","credits",cash)
 	cfg.set_value("career","difficulty",level)
 	for i in ranks.size(): cfg.set_value("gear",GEAR[i],ranks[i])
@@ -49,8 +51,8 @@ func cleared()->int:
 
 func limit(i:int)->int: return 1 if i==5 else 3
 func cost(i:int)->int: return PRICE[i]*(1+int(ranks[i]))
-func max_shield()->float: return 60.+15.*ranks[2]
-func power()->float: return (1.+.12*ranks[0])*(1.25 if ranks[5] else 1.)
+func max_shield()->float: return SHIELD[frame]+15.*ranks[2]+20.*temp[1]
+func power()->float: return IMPACT[frame]*(1.+.15*temp[0])*(1.+.12*ranks[0])*(1.25 if ranks[5] else 1.)
 
 func buy()->bool:
 	var i := selected
@@ -74,7 +76,7 @@ func begin():
 	wave_kills = 0
 	last = {}
 
-func award(sector:int,kills:int,points:int,won:bool,wave:int=0)->int:
+func award(sector:int,kills:int,points:int,won:bool,wave:int=0,hunt:bool=false)->int:
 	if settled: return 0
 	var survival := wave>0
 	if survival and won and last.get("wave",0)>=wave: return 0
@@ -83,6 +85,11 @@ func award(sector:int,kills:int,points:int,won:bool,wave:int=0)->int:
 	var extra := 0
 	if survival:
 		if won: base = 70+mini(20,wave)*10
+	elif hunt and won:
+		base = [350,490,650][sector]
+		if not (trophies[level] & (1<<sector)):
+			extra = BONUS[level]+100
+			trophies[level] |= 1<<sector
 	elif won:
 		base = [220,300,380][sector]
 		if not (medals[level] & (1<<sector)):
@@ -97,3 +104,116 @@ func award(sector:int,kills:int,points:int,won:bool,wave:int=0)->int:
 	wave_kills = kills
 	settled = not survival or not won
 	return amount
+
+# Airframes are blueprints for the player. Each AI wingmate owns a separate hull.
+const FRAMES = ["SLIPSTREAM","SWIFT","BASTION","MIRAGE","HELIOS"]
+const COSTS = [0,520,780,1050,1600]
+const HULL = [100,76,160,85,110]
+const SHIELD = [60,42,90,54,50]
+const SPEED = [229,307,175,246,215]
+const TURN = [1.,1.28,.73,1.14,.91]
+const IMPACT = [1.,.90,1.05,.96,1.23]
+const SKILLS = ["REBOOT","PHASE DASH","AEGIS DOME","ECHO DECOY","SOLAR FLARE"]
+const EXPLAIN = ["Vent heat and refill boost instantly.","Surge forward and evade for 1 second.","Block damage to you and the convoy for 5 seconds.","Draw pursuit to a decoy for 6 seconds.","Burn hostiles within 320 m for 4 seconds."]
+const DELAY = [12.,8.,19.,16.,18.]
+const CHIPS = ["WING","HUNTER","GUARD","MEDIC","SALVAGER"]
+const CHIP_DESC = ["Stay in formation and provide covering fire.","Flank the marked enemy at close range.","Intercept incoming fire near allies.","Restore hull and repair the transport.","Recycle energy to cool and charge the player."]
+const CHIP_COST = [0,200,220,280,240]
+const PARTS = ["STOCK","TURBO","AMPLIFIER","RELAY"]
+const PART_COST = [0,140,220,180]
+const PART_DESC = ["Standard flight systems","Higher flight speed","Stronger role effects","Shorter action intervals"]
+var owned := 1
+var frame := 0
+var roster:Array = []
+var trophies := [0,0,0,0,0]
+var preview := 0
+var member := 0
+var row := 0
+var choice := 0
+var offset := 0
+var temp := [0,0,0]
+
+func _init():
+	for i in 2: roster.append(wing(0))
+
+func wing(model:int)->Dictionary:
+	return {"frame":model,"chip":0,"part":0,"chips":1,"parts":1,"active":true}
+
+func load_fleet(cfg:ConfigFile):
+	owned = (int(cfg.get_value("fleet","owned",1)) & 31) | 1
+	frame = clampi(int(cfg.get_value("fleet","frame",0)),0,4)
+	if not (owned & (1<<frame)): frame = 0
+	for i in 5: trophies[i] = int(cfg.get_value("hunt",LEVELS[i],0)) & 7
+	var data = cfg.get_value("fleet","wing",[])
+	if data is Array and data.size()>=2:
+		var restored := []
+		for item in data:
+			if not item is Dictionary: continue
+			var unit := wing(clampi(int(item.get("frame",0)),0,4))
+			for k in ["chip","part"]:
+				var mask:int = 31 if k=="chip" else 15
+				unit[k+"s"] = 1 | (int(item.get(k+"s",1)) & mask)
+				var idx:int = clampi(int(item.get(k,0)),0,4 if k=="chip" else 3)
+				if unit[k+"s"] & (1<<idx): unit[k] = idx
+			unit.active = bool(item.get("active",true))
+			restored.append(unit)
+		if restored.size()>=2: roster = restored
+
+func save_fleet(cfg:ConfigFile):
+	cfg.set_value("fleet","owned",owned)
+	cfg.set_value("fleet","frame",frame)
+	cfg.set_value("fleet","wing",roster)
+	for i in 5: cfg.set_value("hunt",LEVELS[i],trophies[i])
+
+func equip()->bool:
+	if not (owned & (1<<preview)):
+		if not spend(COSTS[preview]): return false
+		owned |= 1<<preview
+	frame = preview
+	feedback = FRAMES[frame]+"   /   READY"
+	return true
+
+func spend(amount:int)->bool:
+	if cash<amount:
+		feedback = "NEED %d MORE CR"%(amount-cash)
+		return false
+	cash -= amount
+	return true
+
+func active_count()->int:
+	var count := 0
+	for unit in roster:
+		if unit.active: count += 1
+	return count
+
+func select_member(idx:int):
+	member = posmod(idx,roster.size()+1)
+	row = 0
+	choice = 0 if member==roster.size() else roster[member].chip
+	offset = clampi(offset, maxi(0,member-7),member)
+	feedback = ""
+
+func wing_cost()->int:
+	if member==roster.size(): return 320+roundi(.5*COSTS[choice])
+	var u:Dictionary = roster[member]
+	if row==0: return 0 if u.chips&(1<<choice) else CHIP_COST[choice]
+	if row==1: return 0 if u.parts&(1<<choice) else PART_COST[choice]
+	return 0
+
+func outfit()->bool:
+	if not spend(wing_cost()): return false
+	if member==roster.size():
+		roster.append(wing(choice))
+		select_member(member)
+		feedback = "WINGMATE %03d   /   ONLINE"%(member+1)
+		return true
+	var u:Dictionary = roster[member]
+	if row==2:
+		u.active = not u.active
+		feedback = "DEPLOYED" if u.active else "STANDBY"
+	else:
+		var key := "chip" if row==0 else "part"
+		u[key+"s"] |= 1<<choice
+		u[key] = choice
+		feedback = "INSTALLED"
+	return true
