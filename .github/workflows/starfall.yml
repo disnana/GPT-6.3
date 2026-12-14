@@ -114,7 +114,6 @@ jobs:
           $manifest = Join-Path $env:RUNNER_TEMP starfall-swiftshader.json
           @{ file_format_version='1.0.0'; ICD=@{library_path=$driver.FullName; api_version='1.1.0'} } |
             ConvertTo-Json | Set-Content -Encoding utf8NoBOM $manifest
-          $env:PATH = "$env:RUNNER_TEMP\msys64\ucrt64\bin;$env:PATH"
           $env:SDL_AUDIODRIVER = 'dummy'
           $env:VK_LOADER_DEBUG = 'error,warn,driver'
           $env:VK_DRIVER_FILES = $manifest
@@ -123,8 +122,11 @@ jobs:
           if (!(Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
           New-ItemProperty -Path $key -Name $manifest -PropertyType DWord -Value 0 | Out-Null
           try {
-            & ./starfall.exe --capture
-            if ($LASTEXITCODE -ne 0 -or !(Test-Path report.ppm)) { throw "Windows capture failed ($LASTEXITCODE)" }
+            $process = Start-Process -FilePath "$PWD/starfall.exe" -ArgumentList '--capture' -Wait -PassThru -NoNewWindow
+            if ($process.ExitCode -ne 0) { throw "Windows capture failed ($($process.ExitCode))" }
+            foreach ($scene in 'home','contracts','pursuit','cockpit','battle','report') {
+              if (!(Test-Path "$scene.ppm")) { throw "Missing $scene.ppm" }
+            }
           } finally {
             Remove-ItemProperty -Path $key -Name $manifest
           }
