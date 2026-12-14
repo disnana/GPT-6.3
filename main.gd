@@ -546,6 +546,7 @@ func _process(_dt):
 			testing = false
 			state("title")
 			sound.queue_free()
+			OS.delay_msec(170)
 			await get_tree().create_timer(0.18).timeout
 			get_tree().quit(0 if ok else 1)
 	if bench:
