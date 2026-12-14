@@ -49,6 +49,7 @@ jobs:
             build/*.cmd
             build/*.txt
             build/README.md
+            build/docs/conductor.jpg
       - uses: actions/upload-artifact@v4
         with:
           name: Vesper-Linux-x64
@@ -56,3 +57,4 @@ jobs:
             build/Vesper.x86_64
             build/*.txt
             build/README.md
+            build/docs/conductor.jpg

@@ -23,6 +23,9 @@ var bell := 100.0
 var wave := 0
 var endless := false
 var score := 0
+const ORDERS = ["DAWN","GALE","BASTION"]
+const TRAITS = ["Balanced  /  100 HP","Fast dash recovery  /  75 HP","Heavy spells  /  135 HP  /  slow dash"]
+var order := 0
 var best := 0
 var hp := 100.0
 var maxhp := 100.0
@@ -72,7 +75,7 @@ func _ready():
 	hud.g = self
 	if not auto and not OS.get_cmdline_args().has("--script"):
 		settings.load("user://settings.cfg")
-		for k in ["best","sense","motion","volume","quality"]:
+		for k in ["best","sense","motion","volume","quality","order"]:
 			set(k,settings.get_value("player",k,get(k)))
 	apply_settings()
 	if auto:
@@ -86,14 +89,19 @@ func _ready():
 
 func snapshot():
 	for i in 6: await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png("/tmp/vesper.png")
+	get_viewport().get_texture().get_image().save_png("user://capture.png")
+	sound.queue_free()
+	set_physics_process(false)
+	await get_tree().process_frame
+	OS.delay_msec(250)
+	await get_tree().process_frame
 	get_tree().quit()
 
 func apply_settings():
 	AudioServer.set_bus_volume_db(0,linear_to_db(volume))
 	get_viewport().scaling_3d_scale = [0.65,0.82,1.0][quality]
 	if not auto and not OS.get_cmdline_args().has("--script"):
-		for k in ["best","sense","motion","volume","quality"]:
+		for k in ["best","sense","motion","volume","quality","order"]:
 			settings.set_value("player",k,get(k))
 		settings.save("user://settings.cfg")
 
@@ -142,6 +150,8 @@ func _unhandled_input(e):
 		match k:
 			KEY_MINUS: sense = maxf(0.0005,sense-0.00025)
 			KEY_EQUAL, KEY_PLUS: sense = minf(0.006,sense+0.00025)
+			KEY_TAB:
+				if mode=="title": order = (order+1)%3
 			KEY_M: volume = 0.0 if volume>=0.99 else minf(1,volume+0.25)
 			KEY_G: quality = (quality+1)%3
 			KEY_V: motion = 1.0-motion
@@ -195,16 +205,16 @@ func clear():
 
 func begin(survival:bool):
 	endless = survival
-	maxhp = 100
-	hp = 100
+	maxhp = [100,75,135][order]
+	hp = maxhp
 	score = 0
 	chain = 0
 	chain_time = 0
 	kind = 0
 	wave = 0
 	elapsed = 0
-	power = 1
-	recharge = 0.55
+	power = [1.0,0.95,1.16][order]
+	recharge = [0.55,0.94,0.34][order]
 	next()
 
 func next():
@@ -228,7 +238,7 @@ func next():
 		gate.position = Vector3(0,2,0)
 	var count := mini(4+wave*2,16)
 	for i in count:
-		var a = (i-(count-1)*0.5)*minf(0.57,TAU/count)
+		var a = (i-(count-1)*0.5)*minf(0.57,TAU/count) + (wave*0.83 if wave>4 else 0.0)
 		var pos := Vector3(sin(a)*15,3.2+sin(i*4.0)*1.7,-cos(a)*15)
 		var type := i%mini(wave+1,3)
 		if wave>=4 and i==0:
@@ -423,7 +433,18 @@ func enemies(dt:float):
 		var dest:Vector3 = p+b.vel*dt
 		b.node.position = dest
 		b.life -= dt
-		if b.altar and dest.distance_to(gate.position)<1.25:
+		if player.dash>0 and dest.distance_to(cam.global_position)<2.25 and not foes.is_empty():
+			var nearest = foes[0]
+			for defender in foes:
+				if defender.node.position.distance_squared_to(dest)<nearest.node.position.distance_squared_to(dest):
+					nearest = defender
+			fx.cast(dest,nearest.node.position,3)
+			sound.play("combo")
+			damage(nearest,50)
+			score += 120
+			say("PARRY   +120")
+			b.life = 0
+		elif b.altar and dest.distance_to(gate.position)<1.25:
 			bell -= 5
 			b.life = 0
 			fx.burst(dest,4,1.2)

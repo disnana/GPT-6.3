@@ -12,6 +12,8 @@ mkdir -p build
 "$engine" --headless --script tools/notices.gd
 "$engine" --headless --export-release "$preset"
 cp NOTICE.txt README.md build/
+mkdir -p build/docs
+cp docs/conductor.jpg build/docs/
 if [[ "$preset" == Windows ]]; then
   test -s build/Vesper.exe && test -s build/Vesper.pck || exit 1
   cp Benchmark.cmd build/

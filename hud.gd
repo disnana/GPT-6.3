@@ -70,7 +70,11 @@ func menu():
 	txt("G   Render %d%%       V   Motion %s       M   Audio %d%%"%[[65,82,100][g.quality],"on" if g.motion else "off",roundi(g.volume*100)],88,y+260,16,MIST)
 	txt("− / +   Aim %.2f       F11   Fullscreen       F12   Photo"%(g.sense*1000),88,y+292,16,MIST)
 	txt("BEST    %06d"%g.best,88,y+368,17,GOLD)
-	if not pause: txt("ESC    Quit",550,y+368,16,MIST,1)
+	if not pause:
+		txt("ESC    Quit",550,y+368,16,MIST,1)
+		draw_rect(Rect2(size.x-437,52,391,95),Color("081021de"))
+		txt("TAB    /    "+g.ORDERS[g.order],size.x-409,91,20,GOLD)
+		txt(g.TRAITS[g.order],size.x-409,124,16,PALE)
 
 func interlude():
 	var x := size.x*0.5

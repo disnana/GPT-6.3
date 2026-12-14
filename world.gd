@@ -265,18 +265,18 @@ void fragment() {
 func _cirque() -> void:
 	var pos := PackedVector3Array()
 	var cols := PackedColorArray()
-	var steps := 250 if software else 448
-	for j in range(0, 86, 2 if software else 1):
-		var r := 82.0 + j*2.2
+	var steps := 720 if software else 960
+	for j in range(128):
+		var r := 82.0 + j*1.47
 		for i in steps+1:
 			var a := TAU*i/steps
 			var p := Vector3(cos(a),0,sin(a))*r
-			var ridge := rock_noise.get_noise_2d(p.x*.17,p.z*.17)
-			var cut := absf(rock_noise.get_noise_2d(p.x,p.z))
-			var small := rock_noise.get_noise_2d(p.x*3.2,p.z*3.2)
+			var ridge := rock_noise.get_noise_2d(p.x*.098,p.z*.098)
+			var cut := absf(rock_noise.get_noise_2d(p.x*.42,p.z*.42))
+			var small := rock_noise.get_noise_2d(p.x*1.25,p.z*1.25)
 			var front := smoothstep(90,134,r+ridge*22)*(1.-smoothstep(136,162,r))
 			var back := smoothstep(146,215,r)*(1.-smoothstep(219,267,r))
-			p.y = -15. + (front*(37.+ridge*52.) + back*(94.+ridge*64.))*(1.-cut*.38) + small*4.
+			p.y = -15. + (front*(33.+ridge*42.) + back*(88.+ridge*77.))*(1.-cut*.36) + small*4.4 + sin(a*7.)*back*11.
 			pos.append(p)
 			cols.append(Color(.5+ridge*.4,.5+small*.4,cut))
 	var mountain := _surface(pos,cols,steps+1,_material("""
@@ -286,12 +286,13 @@ varying vec3 p;
 varying float slope;
 void vertex(){p=VERTEX;slope=NORMAL.y;}
 void fragment(){
-	vec2 uv = vec2(p.x+p.z,p.y+.25*p.z);
+	vec2 uv = vec2(p.x*.7+p.z*.48,p.y+.45*p.z);
 	float a=texture(grain,uv*vec2(.029,.008)).r;
 	float b=texture(grain,uv*vec2(.006,.073)).r;
-	float snow = smoothstep(48.,53.,p.y+slope*32.+a*24.+b*8.-35.);
+	float strata = texture(grain,uv*.11+vec2(b*.12,a*.18)).r;
+	float snow = smoothstep(42.,50.,p.y+slope*27.+a*21.+b*6.-27.+strata*12.)*smoothstep(-.03,.45,slope+.3*strata);
 	vec3 stone=mix(vec3(.048,.066,.089),vec3(.31,.28,.27),smoothstep(.18,.81,a*.63+b*.28+COLOR.r*.09));
-	stone*=1.-COLOR.b*.6;
+	stone*=(1.-COLOR.b*.6)*(.4+strata*1.25);
 	stone=mix(stone,vec3(.036,.084,.061),smoothstep(.48,.95,slope)*(1.-smoothstep(12.,36.,p.y)));
 	ALBEDO=mix(stone,vec3(.82,.88,.99),snow);
 	ROUGHNESS=.92;
