@@ -55,6 +55,11 @@ var auto := testing or filming or bench
 var frames := PackedFloat64Array()
 var last := 0
 var prefs := ConfigFile.new()
+var order := 0
+var active_order := 0.
+var order_cd := 0.
+var chain := 0
+var combo_time := 0.
 var wing_timer := 0.
 var spawn_timer := 0.
 var checkpoint := 0
@@ -93,6 +98,7 @@ func setup():
 
 func title():
 	change("title")
+	p.view_id = 0
 	points = 0
 	endless = false
 	p.reset()
@@ -143,13 +149,17 @@ func _unhandled_input(e):
 		"play":
 			match k:
 				KEY_TAB: cycle()
-				KEY_V: p.close = not p.close
+				KEY_Z: command()
+				KEY_V: p.view_id = (p.view_id+1)%3
 				KEY_R: discharge()
 				KEY_X: p.reverse()
 				KEY_ESCAPE: change("pause")
 		_:
 			if k==KEY_M: title()
 			if k==KEY_T:
+				if endless:
+					round_no = 1
+					checkpoint = 0
 				points = checkpoint
 				start()
 			if mode=="pause" and k==KEY_ESCAPE: change("play")
@@ -194,6 +204,11 @@ func start():
 	cd = 0
 	confirm = 0
 	notice = 0
+	order = 0
+	active_order = 0
+	order_cd = 0
+	chain = 0
+	combo_time = 0
 	wing_timer = .95
 	spawn_timer = 7.
 	checkpoint = points
@@ -220,6 +235,7 @@ func start():
 					station.scale *= 3
 					pods.append(station)
 	squad(5 if sector==0 else 7)
+	if not auto: note(["F   GUIDE TO SURVIVORS","PROTECT THE TRANSPORT","F + LMB    BREAK THREE RELAYS"][sector] if not endless else "SURVIVE THE WAVES")
 
 func big(kind:int,pos:Vector3):
 	var n = Fleet.new()
@@ -252,6 +268,14 @@ func squad(count:int):
 		var life := (102 if heavy else 58)+mini(100,(round_no-1)*6)
 		foes.append({"node":n,"hp":life,"max":life,"heavy":heavy,"phase":angle,"cool":1.15+i*.34,"run":0.,"evade":0.,"vel":-n.basis.z*61,"escort":i%2==0})
 	if target.is_empty(): cycle()
+
+func command():
+	if order_cd>0: return
+	order = 1-order
+	order_cd = 6
+	active_order = 4
+	score_audio.play("lock")
+	note("WING    /    FOCUS FIRE" if order else "WING    /    INTERCEPT")
 
 func cycle():
 	if foes.is_empty():
@@ -287,7 +311,14 @@ func controls(dt:float):
 	var steer:Vector2 = p.mouse*.0034/maxf(.001,dt*2.18)
 	var fraction := minf(1.,1./maxf(steer.length(),1.))
 	p.mouse = (p.mouse*(1.-fraction)).limit_length(75)
-	if Input.is_key_pressed(KEY_F) and objective()!=Vector3.INF: steer = aim_at(objective())
+	if Input.is_key_pressed(KEY_F) and objective()!=Vector3.INF:
+		var goal := objective()
+		if sector==1: goal+=Vector3(50,28,-65)
+		steer = aim_at(goal)
+		if axes.z==0 and not endless:
+			var d:float = p.position.distance_to(goal)
+			axes.z = clampf((d-140)/135,-.91,.65) if steer.length()<.7 else -.91
+			if sector==2 and step==2: axes.z = .5
 	elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not target.is_empty(): steer = aim_at(target.node.position)
 	var roll := int(Input.is_key_pressed(KEY_Q))-int(Input.is_key_pressed(KEY_E))
 	p.step(dt,steer,axes,roll,Input.is_key_pressed(KEY_SHIFT),Input.is_key_pressed(KEY_CTRL))
@@ -310,7 +341,9 @@ func hit(f:Dictionary,value:float):
 	if f.hp>0: return
 	fx.blast(f.node.position,13 if f.heavy else 8,2)
 	score_audio.play("kill")
-	points += 300 if f.heavy else 150
+	chain = mini(6,chain+1)
+	combo_time = 3.
+	points += (300 if f.heavy else 150)*chain
 	charge = minf(1.,charge+.09)
 	kills += 1
 	f.node.queue_free()
@@ -471,6 +504,18 @@ func combat(dt:float):
 		var side := 1 if i==1 else -1
 		var slot:Vector3 = p.position+p.basis*Vector3(side*(22+sin(time)*7),3+6*sin(time*1.3+side),-28-14*cos(time))
 		if convoy: slot = capital.position+Vector3(49*side,26*sin(time*.6+side),-70*cos(time*.3))
+		if active_order>0:
+			if order and not target.is_empty():
+				slot = target.node.position+Vector3(side*28,18,40)
+			elif not order:
+				var anchor:Vector3 = capital.position if convoy else p.position
+				slot = anchor+Vector3(side*30,6*sin(time*4),-18)
+				for shot in shots.duplicate():
+					if shot.pos.distance_to(anchor)<94:
+						fx.beam(ally.position,shot.pos,3)
+						fx.blast(shot.pos,2,3)
+						shots.erase(shot)
+						points+=20
 		var diff:Vector3 = slot-ally.position
 		ally.position += diff.limit_length(dt*183)
 		var tangent:Vector3 = (diff+p.v*.24).normalized()
@@ -478,10 +523,11 @@ func combat(dt:float):
 			ally.basis = ally.basis.slerp(Basis.looking_at(tangent),dt*3).orthonormalized()
 		if wing_timer<=0 and not foes.is_empty():
 			var foe:Dictionary = foes[i%foes.size()]
+			if active_order>0 and order and not target.is_empty(): foe = target
 			if foe.node.position.distance_to(ally.position)<360:
 				fx.beam(ally.position,foe.node.position,3)
 				hit(foe,7)
-	if wing_timer<=0: wing_timer = .93
+	if wing_timer<=0: wing_timer = .36 if active_order>0 and order else .93
 
 func mission(dt:float):
 	if hp<=0 or cargo<=0:
@@ -574,6 +620,10 @@ func _physics_process(dt):
 	time += dt
 	total += dt
 	cd -= dt
+	order_cd -= dt
+	active_order -= dt
+	combo_time -= dt
+	if combo_time<=0: chain=0
 	quiet -= dt
 	confirm -= dt
 	notice -= dt
@@ -606,12 +656,14 @@ func reel(dt:float):
 			cam.look_at(p.position-p.basis.z*2)
 		if time>1.3: fire()
 	if sector==1:
+		p.view_id = 1 if time>1.0 and time<3.4 else 0
 		if time<.1 and p.position.z> -15:
 			p.position = Vector3(28,-12,-24)
 			p.view(1)
 		bot(dt)
 		if time>2.6 and time<2.66 and p.pivot_cd<=0: p.reverse()
 	if sector==2:
+		p.view_id = 1 if time>2.4 and time<4.15 else 0
 		if pods.size():
 			for n in pods: n.hide()
 			pods.clear()

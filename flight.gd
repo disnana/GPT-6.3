@@ -14,7 +14,8 @@ var pitch := 0.0
 var yaw := 0.0
 var cam := Camera3D.new()
 var craft = preload("res://ship.gd").new()
-var close := false
+var view_id := 0
+var cockpit = preload("res://cockpit.gd").new()
 var g
 var shake := 0.0
 var mouse := Vector2.ZERO
@@ -24,6 +25,7 @@ func _ready():
 	g = get_parent()
 	add_child(craft)
 	g.add_child(cam)
+	cam.add_child(cockpit)
 	cam.near = 0.16
 	cam.far = 15000
 	reset()
@@ -108,5 +110,12 @@ func view(dt:float):
 	cam.basis = cam.basis.slerp(chase,1-exp(-dt*(22 if pivot<=0 else 15))).orthonormalized()
 	var fov := 69+clampf((v.length()-70)*.106,-3,17)
 	cam.fov = lerpf(cam.fov,fov,1-exp(-dt*6))
-	var boom := Vector3(0,3.9 if close else 5.2,10.3 if close else 15.8)
+	cockpit.visible = view_id==1
+	craft.visible = view_id!=1
+	if view_id==1:
+		cockpit.instruments(v.length(),g.shield,g.heat)
+		cam.basis = basis.rotated(basis.z,bank*.48)
+		cam.position = position+basis*Vector3(0,1.25,-1.5)
+		return
+	var boom := Vector3(0,3.9 if view_id==2 else 5.2,10.3 if view_id==2 else 15.8)
 	cam.position = position+cam.basis*(boom+Vector3(sin(g.time*93),cos(g.time*105),0)*shake*g.motion)

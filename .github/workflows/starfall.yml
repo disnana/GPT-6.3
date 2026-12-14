@@ -1,0 +1,61 @@
+name: Starfall
+on:
+  push:
+    branches: [starfall]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VER: 4.7.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and export templates
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/$VER-stable"
+          bin="Godot_v$VER-stable_linux.x86_64"
+          tpl="Godot_v$VER-stable_export_templates.tpz"
+          for f in "$bin.zip" "$tpl" SHA512-SUMS.txt; do curl -fsSL --retry 3 "$base/$f" -o "$RUNNER_TEMP/$f"; done
+          cd "$RUNNER_TEMP"
+          sha512sum --ignore-missing -c SHA512-SUMS.txt
+          unzip -q "$bin.zip"
+          mv "$bin" godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          unzip -q "$tpl"
+          mkdir -p ~/.local/share/godot/export_templates
+          mv templates ~/.local/share/godot/export_templates/$VER.stable
+      - name: Import, simulate and export
+        run: |
+          set -eo pipefail
+          mkdir -p build
+          godot --headless --import 2>&1 | tee import.log
+          timeout 90 godot --headless --fixed-fps 30 -- --test 2>&1 | tee test.log
+          grep -q STARFALL_PASS test.log
+          timeout 60 godot --headless --script tools/check.gd 2>&1 | tee input.log
+          grep -q STARFALL_INPUT_PASS input.log
+          bash tools/build.sh Windows 2>&1 | tee win.log
+          bash tools/build.sh Linux 2>&1 | tee linux.log
+          test -s build/Starfall.exe && test -s build/Starfall.pck
+          timeout 90 build/Starfall.x86_64 --headless --fixed-fps 30 -- --test 2>&1 | tee packaged.log
+          grep -q STARFALL_PASS packaged.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' *.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Starfall-Windows-x64
+          path: |
+            build/*.exe
+            build/*.pck
+            build/*.dll
+            build/*.cmd
+            build/*.txt
+            build/README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Starfall-Linux-x64
+          path: |
+            build/Starfall.x86_64
+            build/*.txt
+            build/README.md

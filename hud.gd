@@ -94,6 +94,7 @@ func menu():
 			"F11   Fullscreen      − / +   Sensitivity    %.1f"%g.sense]
 		for i in controls.size():
 			label(controls[i],Vector2(54,y-48+i*39),16,ICE)
+		label("Z   Wing orders: focus fire / intercept",Vector2(54,y+190),16,AQUA)
 		label("ESC   Resume       T   Restart       M   Menu",Vector2(54,y+263),18,AQUA)
 
 func summary():
@@ -166,6 +167,11 @@ func play():
 	label(g.task(),Vector2(46,76),18)
 	label("%07d"%g.points,Vector2(size.x-36,52),26,ICE,1)
 	label("%d HOSTILES    /    %d FPS"%[g.foes.size(),Engine.get_frames_per_second()],Vector2(size.x-36,78),14,STEEL,1)
+	var next_order:String = "INTERCEPT" if g.order else "FOCUS FIRE"
+	var status:String = ("%.1f s"%g.order_cd) if g.order_cd>0 else next_order
+	label("Z    WING    /    "+status,Vector2(35,size.y-143),14,AQUA)
+	if g.chain>1: label("CHAIN    ×%d"%g.chain,Vector2(size.x-35,114),18,AMBER,1)
+	if g.p.pivot_cd>0: label("FLIP    %.1f"%g.p.pivot_cd,Vector2(size.x-35,size.y-143),14,STEEL,1)
 	var p := Vector2(35,size.y-108)
 	label("HULL    %03d"%ceili(g.hp),p,18,RED if g.hp<30 else ICE)
 	meter(p+Vector2(0,11),206,8,g.hp/100,RED if g.hp<30 else ICE,10)
