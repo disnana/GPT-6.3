@@ -10,6 +10,13 @@ const DETAILS = ["+12% impact per rank","Cooling +20% per rank","Shield +15 per 
 const PRICE = [180,150,170,140,130,1800]
 const GRADES = ["F","E","D","C","B","A","S"]
 const THRESHOLDS = [0,100,260,520,950,1550,2400]
+const MISSION_PAY = [220,300,380]
+const HUNT_PAY = [350,490,650]
+const DEAL_PERCENT = [0,40,60,30,85,100]
+const DEAL_GRADE = [0,0,0,0,2,4]
+const DEAL_REP = 25
+var deal := 0
+var fulfilled := [0,0,0,0,0,0]
 var reputation := 0
 var carrier := false
 var cash := 0
@@ -40,6 +47,10 @@ var feedback := ""
 func read(cfg:ConfigFile):
 	load_fleet(cfg)
 	reputation = maxi(0,int(cfg.get_value("career","rep",0)))
+	deal = int(cfg.get_value("contracts","active",0))
+	if not unlocked(deal): deal = 0
+	for i in range(1,fulfilled.size()):
+		fulfilled[i] = maxi(0,int(cfg.get_value("contracts",str(i),0)))
 	carrier = cfg.get_value("career","carrier",false)==true
 	cash = maxi(0,int(cfg.get_value("career","credits",0)))
 	level = clampi(int(cfg.get_value("career","difficulty",1)),0,4)
@@ -51,6 +62,9 @@ func read(cfg:ConfigFile):
 
 func write(cfg:ConfigFile):
 	save_fleet(cfg)
+	cfg.set_value("contracts","active",deal)
+	for i in range(1,fulfilled.size()):
+		cfg.set_value("contracts",str(i),fulfilled[i])
 	cfg.set_value("career","rep",reputation)
 	cfg.set_value("career","carrier",carrier)
 	cfg.set_value("career","credits",cash)
@@ -91,6 +105,34 @@ func buy()->bool:
 	feedback = GEAR[i]+"    /    INSTALLED"
 	return true
 
+func unlocked(id:int)->bool:
+	return id>=0 and id<DEAL_GRADE.size() and grade()>=DEAL_GRADE[id]
+
+func first_bonus(sector:int,hunt:bool)->int:
+	var history:int = trophies[level] if hunt else medals[level]
+	return 0 if history & (1<<sector) else BONUS[level]+(100 if hunt else 0)
+
+func premium(id:int,pay:int)->int:
+	return roundi(pay*DEAL_PERCENT[id]/100.)
+
+# A successful sortie with no kills or salvage, including any first-clear bonus.
+func quote(id:int,sector:int,hunt:bool)->int:
+	var base := roundi((HUNT_PAY if hunt else MISSION_PAY)[sector]*MULT[level])
+	return base+first_bonus(sector,hunt)+premium(id,base)
+
+# Caller checks the flight objective. Only the first settlement may add a premium.
+func pay_deal(id:int)->int:
+	if not settled or id==0 or not unlocked(id) or last.has("deal"): return 0
+	if last.wave!=0 or last.base<=0: return 0
+	var bonus := premium(id,last.amount-last.extra)
+	last.deal = bonus
+	last.rep += DEAL_REP
+	reputation += DEAL_REP
+	cash += bonus
+	earned += bonus
+	fulfilled[id] += 1
+	return bonus
+
 func begin():
 	settled = false
 	earned = 0
@@ -106,16 +148,11 @@ func award(sector:int,kills:int,points:int,won:bool,wave:int=0,hunt:bool=false)-
 	var extra := 0
 	if survival:
 		if won: base = 70+mini(20,wave)*10
-	elif hunt and won:
-		base = [350,490,650][sector]
-		if not (trophies[level] & (1<<sector)):
-			extra = BONUS[level]+100
-			trophies[level] |= 1<<sector
 	elif won:
-		base = [220,300,380][sector]
-		if not (medals[level] & (1<<sector)):
-			extra = BONUS[level]
-			medals[level] |= 1<<sector
+		base = (HUNT_PAY if hunt else MISSION_PAY)[sector]
+		extra = first_bonus(sector,hunt)
+		if hunt: trophies[level] |= 1<<sector
+		else: medals[level] |= 1<<sector
 	var bounty := mini(defeated,20)*(12 if won else 4)
 	var amount := roundi((base+bounty)*MULT[level])+extra
 	cash += amount
@@ -200,6 +237,7 @@ func equip()->bool:
 	return true
 
 func spend(amount:int)->bool:
+	if amount<0: return false
 	if cash<amount:
 		feedback = "NEED %d MORE CR"%(amount-cash)
 		return false
