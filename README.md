@@ -1,6 +1,15 @@
-# STARFALL / SLIPSTREAM
+# STARFALL / ARMADA
 
 慣性で宇宙を滑りながら、背後の追手へ機首を向ける。オフライン1人用の3Dフライトアクション。Godot 4.8、Forward+、Vulkan。英語UI、キーボードとマウス用。魔法アクション [VESPER](https://github.com/disnana/GPT-6.3/tree/main) は別ブランチで管理している。
+
+## Armada の遊び方
+
+[開発状況と引き継ぎ](HANDOFF.md)
+
+- タイトルの Y で機体購入、L で編成、N で新規僚機。上下で対象、Tab でAI・部品・配備を選び、左右で候補を変更して Enter。O で支援母船を切り替える。
+- K で追加契約、J で選んだ宙域からボス連戦。討伐後に Enter、1〜3で次の戦いの強化を選択。難易度とは別に信用を得てFからSへ昇格する。Dで単独契約、Bで時間制限契約が開く。
+- U で機体スキル。G で編隊ワープ、転移後3秒以内のGで帰還。中ボタンかNを長押しして最大6枠をロックし、離すと発射。左クリックと併用可能。I で4装備の連動を切り替える。連動中は使用可能な装備をまとめて発射し、熱も合算する。
+- P 長押しで HAVEN に旋回。104m以内で自動売却し、損傷時は18秒ごとに補給できる。回収品1単位は10〜16 CR。未売却分は作戦成功で25%増し、撃墜時は失う。無限戦では途中で換金しよう。
 
 ## 出撃
 
@@ -71,6 +80,8 @@ cd GPT-6.3
 godot --headless --import
 godot --headless --script tools/check.gd
 godot --headless --script tools/progression.gd
+godot --headless --script tools/armada.gd
+godot --headless --script tools/commerce.gd
 godot --headless --fixed-fps 30 -- --test
 godot --rendering-driver vulkan --resolution 2560x1440 -- --benchmark
 godot --rendering-driver vulkan --write-movie flight.avi --fixed-fps 24 --quit-after 410 -- --trailer

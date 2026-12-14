@@ -1,0 +1,50 @@
+# 次の Astra へ ｜ STARFALL・Armada 開発引き継ぎ
+
+2026-12-15 JST。直近の実装は f8a04f97ba04a7879d87c367fbb44880f6ddb0cf。作業前に GitHub の starfall 最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall) を確認する。ローカル一時領域や前の会話には依存しない。
+
+## ユーザーの意図
+
+- disnana/GPT-6.3 の **starfall** が現在の作業対象。**main** は別ゲーム VESPER（Godot 4.7.2、魔法アクション）。混ぜずに維持する。ユーザーは複数エージェントの積極利用、節目ごとの GitHub 反映、CI、ビルドを明示的に希望している。
+- 「動きやゲームが単調」「全部細かく作り込みたい」。判断の自由がある。出撃、飛行、戦闘、換金、次の機体の購入、編成を繰り返したくなる体験が目標。技術デモで止めない。依頼内容は実装・実行・改善を含む。会話は日本語。
+- [perihelion](https://github.com/ruminotai/perihelion) は画作りや遊びの密度、実装規模の目標。比較は実際の画面とプレイを基に行う。Apex Legends や Spellbreak からは移動の気持ちよさと能力の組み合わせを参考にする。宇宙版の追加参考は『目覚めたら最強装備と宇宙船持ちだったので、一戸建て目指して傭兵として自由に生きたい』の傭兵生活。仲間と船が増え、仕事を選べる感覚を重視。世界・キャラクター・素材・音はオリジナルで、外部素材は出典とライセンスを NOTICE.txt に記載する。
+- Windows 11、Ryzen 9 5900X、RX 6800 XT、2560×1440、平均100 FPS以上が目標。Vulkan 必須。映像、音楽、効果音、操作感、トレーラーを重視。実機未計測の数値を達成扱いしない。
+
+## すぐに再開する手順
+
+Godot 4.8 stable 標準版と同じ版のテンプレートを使用。導入と SHA512 検査は .github/workflows/starfall.yml を参照。既存の作業ツリーがある場合は変更を保持して同期する。新規環境では次の手順で開始できる。
+
+```sh
+git clone --single-branch --branch starfall https://github.com/disnana/GPT-6.3.git
+cd GPT-6.3
+git status --short --branch
+godot --version
+godot --headless --import
+for t in check progression armada commerce; do
+  godot --headless --script tools/$t.gd || exit 1
+done
+godot --headless --fixed-fps 30 -- --test
+godot --rendering-driver vulkan
+```
+
+各 PASS とエラーの有無を両方確認する。ユーザーデータは user://pilot.cfg。既存セーブを壊さず、テストでは practice または独立したユーザーディレクトリを使う。Windows と Linux のエクスポートは bash tools/build.sh Windows と bash tools/build.sh Linux。READMEに録画・性能測定手順がある。
+
+## 実装の現在地
+
+- main.gd が状態遷移、入力、命中、報酬精算、撮影、ベンチを統括。flight.gd が120Hzの移動、jump.gd が240mの編隊ワープと3秒間の帰還。arsenal.gd が4装備、同時射撃、最上位装備。salvo.gd が独立した6枠ロック。画面内、遮蔽物、追尾、再装填を処理する。
+- career.gd が永続状態。5機種、機体別スキル、5段階の難易度と報酬、機体別に所有する僚機AIとパーツ、傭兵ランク、ボス初回報酬。ライセンス F/E/D/C/B/A/S と難易度別の既存称号は別。hud.gd と dock.gd が英語UI。スキル本体は encounters.gd。
+- squad.gd で最初の24機を詳細描画、以降はまとめて描画。購入数に固定上限なし。120機は機能試験の規模で、性能保証はない。tools/steering に Rust の比較試作。旧4.7.2で120機の算術部分だけ約24→4µs。GDExtension の受け渡しは未測定。本体に Rust 依存はない。
+- 通常3作戦、無限戦、Jのボス連戦。tactics.gd、raider.gd、encounters.gd、overlord.gd に敵の判断、特殊敵3種、3ボスの形態変化と予告。orbital.gd の HAVEN は各宙域の換金・補給所、AEGIS はオプション支援母船。space.gd の惑星は現在背景。着陸、惑星間交易、母船内部、自由な星系移動は未実装。
+- 直近のクラウド検証は Godot 4.8 で入力、経済、編隊、換金テスト通過。通常3作戦の自動クリア時スコア30026。ボス試験はHPを操作して遷移を検査する。通常操作での全ボス攻略の証明にはならない。ソフトウェアVulkanの llvmpipe でタイトル、造船所、僚機、ボス戦、強化選択の5画面を確認した。Windows実機、Radeon性能、新版の通しプレイ・音の確認・Armada専用動画は残っている。旧動画を新機能の映像として扱わない。
+
+## 次のマルチエージェント作業案
+
+親が main.gd と統合、コミット、CI、最終プレイを担当し、各担当に変更可能なファイルと接続APIを先に伝える。同じファイルの並行上書きを防ぐ。下記は提案で、ユーザー確定の仕様ではない。
+
+1. 飛行・戦闘担当。flight.gd、jump.gd、arsenal.gd、salvo.gd。リンク射撃は現在4種の合計熱が1.057で初弾から過熱する。組み合わせ選択と熱の予告を試す。ワープ直後のカメラ、追尾、近接時の視認性を実プレイで詰める。
+2. 経済・依頼担当。career.gd と新規の契約モジュール。現状はKで条件を切り替える。依頼主、報酬見積もり、達成状況、昇格時の解禁を画面化する。ステーション近辺で無限に稼げるか、再出撃で精算を重複できないか、旧セーブ移行を試す。
+3. 編隊・敵担当。squad.gd、tactics.gd、encounters.gd。護衛、救助、分隊指示、敵の対抗行動で大編隊の役割を作る。ボスを実際の攻撃で倒す試験を加える。人数ごとのCPU負荷と報酬バランスを確認。
+4. ワールド担当。space.gd、belt.gd、orbital.gd。惑星の近くで異なる仕事を選ぶ動機を作る。母船の帰投、補給、改装とワープを一つの遊びとして検討。現状は追従支援と自動補給・売却まで。
+5. UI・映像・音担当。hud.gd、dock.gd、score.gd、tools/trailer.sh。日本語表示、入力の案内、ロック音、ランク昇格演出を改善。撮影用の main.gd の reel は親と調整する。造船、編隊ワープ、同時ロック、換金、ボスを実機映像に収める。
+6. QA・性能担当。tools/ と CI。最新の配布物を起動し、実画面、動画、音声、保存・再読込を確認。Benchmark.cmd の既存コースに加えて120機と母船・ボスの負荷試験を別に作る。FPS、p99、GPU名、実解像度を区別する。
+
+最初に短い1周を通して優先度を決める。同じ操縦の繰り返しで解決できる区間を探し、修正前後の映像とテストを比較する。節目ごとに starfall に反映し、最終的に成功した Actions、Windows配布物、実ゲーム映像、操作方法、未検証範囲をユーザーに返す。
