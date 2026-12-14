@@ -42,15 +42,24 @@ func step(g,dt:float):
 				if f.node.position.distance_to(well.pos)<85:
 					g.hit(f,12.*well.power)
 		for f in g.foes:
-			if f.node.position.distance_to(well.pos)<85:
+			if f.type<3 and f.node.position.distance_to(well.pos)<85:
 				f.node.position = f.node.position.move_toward(well.pos,dt*54)
 		if well.life<=0: fields.erase(well)
 
 func damage(g)->float:
 	return g.career.power()*(1.55 if overdrive>0 else 1.)
 
-func trigger(g):
-	if g.cd>0 or g.jammed or timers[index]>0: return
+func volley(g):
+	if g.cd>0 or g.jammed: return
+	var primary := index
+	for offset in 4:
+		index = (primary+offset)%4
+		if timers[index]>0: continue
+		trigger(g,true)
+	index = primary
+
+func trigger(g,linked:=false):
+	if (g.cd>0 and not linked) or g.jammed or timers[index]>0: return
 	timers[index] = PERIOD[index]
 	g.cd = .055 if overdrive>0 else .105
 	g.heat += 0. if overdrive>0 else HEAT[index]

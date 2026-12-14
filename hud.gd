@@ -9,6 +9,7 @@ const STEEL = Color("a0b9ce")
 const FAINT = Color("9fc7de70")
 
 var g
+var dock = preload("res://dock.gd").new()
 var clock := 0.0
 var shade := GradientTexture1D.new()
 
@@ -97,6 +98,18 @@ func menu():
 		label("H    HANGAR    /    Upgrade equipment",Vector2(54,y+207),17,AMBER)
 		label("ESC   Quit      /      F11   Fullscreen      /      ESC   In-flight help",Vector2(54,y+242),14,STEEL)
 		label("HIGH SCORE      %07d"%g.best,Vector2(54,y+290),15,AMBER)
+		var panel := Vector2(size.x-430,size.y-252)
+		draw_rect(Rect2(panel,Vector2(394,222)),INK)
+		draw_rect(Rect2(panel,Vector2(3,222)),AQUA)
+		var entries := [a.standing()+"    /    %d CR per unit"%a.rate(),
+			"Y    Shipyard   /   "+a.FRAMES[a.frame]+"     L    Squad   ×%d"%a.active_count(),
+			"O    Carrier    "+("AEGIS" if a.carrier else "OFF")+"      J    Boss hunt",
+			"K    "+g.DEALS[g.contract],
+			"D unlocks Solo    /    B unlocks Express",
+			"P    Fly to HAVEN to sell and repair",
+			"U    Skill     G    Warp     N    Lock     I    Link fire"]
+		for i in entries.size():
+			label(entries[i],panel+Vector2(16,28+i*29),14,[AMBER,ICE,AQUA,AMBER,STEEL,ICE,AQUA][i])
 	else:
 		label("PAUSED    /    "+g.NAMES[g.sector],Vector2(54,y-104),19,AQUA)
 		var controls := [
@@ -109,7 +122,8 @@ func menu():
 		for i in controls.size():
 			label(controls[i],Vector2(54,y-48+i*39),16,ICE)
 		label("1–4   Abilities      B   Ascension      H   Hangar at title",Vector2(54,y+151),16,AQUA)
-		label("Z   Wing orders: focus fire / intercept",Vector2(54,y+190),16,AQUA)
+		label("Z   Wing orders     G   Warp / return     U   Frame skill",Vector2(54,y+190),16,AQUA)
+		label("Hold N / MMB then release    I   Link fire    P   Haven",Vector2(54,y+224),16,AQUA)
 		label("ESC   Resume       T   Restart       M   Menu",Vector2(54,y+263),18,AQUA)
 
 func hangar():
@@ -153,6 +167,9 @@ func summary():
 		label("%s     /     ×%.2f     /     +%d CR"%[a.LEVELS[a.level],a.MULT[a.level],a.earned],p+Vector2.DOWN*95,22,AMBER,.5)
 		var data := "BASE %d    +    KILLS %d    /    FIRST CLEAR +%d"%[r.base,r.bounty,r.extra]
 		if g.endless: data = "WAVES CLEARED   %d    /    FINAL BOUNTY   %d"%( [g.round_no-1,r.amount] )
+		if r.get("deal",0)>0: data += "    /    CONTRACT +%d"%r.deal
+		label("SOLD %d CR     /     EXTRACTED %d CR     /     LOST %d units"%[g.banked,r.get("cargo",0),r.get("lost",0)],p+Vector2.UP*173,16,STEEL,.5)
+		label(("PROMOTED    " if a.grade()>g.start_grade else "")+a.standing(),p+Vector2.UP*212,21,AMBER,.5)
 		label(data,p+Vector2.DOWN*130,15,STEEL,.5)
 		label("WALLET    %d CR      /      %s"%[a.cash,a.title()],p+Vector2.DOWN*166,16,AQUA,.5)
 	label("ENTER    Next sector      H    Hangar      M    Menu" if g.mode=="clear" else "T    Replay          M    Menu",p+Vector2(0,230),18,color,0.5)
@@ -196,7 +213,23 @@ func play():
 	for foe in g.foes:
 		if is_instance_valid(foe.node): beacon(foe.node.position,foe)
 	var dest:Vector3 = g.objective()
-	if dest.is_finite(): beacon(dest)
+	if dest.is_finite() and not g.hunt: beacon(dest)
+	g.orbital.draw(self)
+	g.salvo.draw(self)
+	var e = g.encounter
+	if not e.boss.is_empty():
+		label(e.boss.intent+"    /    PHASE %d"%e.phase,Vector2(c.x,44),17,RED,.5)
+		meter(Vector2(c.x-165,56),330,8,float(e.boss.hp)/e.boss.max,RED,3)
+		if e.warning!="": label(e.warning+"   %.1f"%e.warning_time,Vector2(c.x,95),17,AMBER,.5)
+	var warp := "READY"
+	if g.jump.windup>0: warp = "SPOOLING"
+	elif g.jump.window>0: warp = "RETURN   %.1fs"%g.jump.window
+	elif g.jump.cooldown>0: warp = "%.1fs"%g.jump.cooldown
+	label("G    WARP    /    "+warp,Vector2(35,size.y-196),14,AQUA)
+	label("U    "+g.career.SKILLS[g.career.frame]+("   %.1fs"%e.skill_cd if e.skill_cd>0 else "   READY"),Vector2(35,size.y-169),14,ICE)
+	label("P    HAVEN    /    %d m    /    SELL %d CR"%[g.p.position.distance_to(g.orbital.station.position),g.salvage*g.career.rate()],Vector2(46,131),14,AMBER)
+	if g.contract and not g.endless:
+		label(g.DEALS[g.contract],Vector2(46,157),13,AQUA if g.contract_met() else STEEL)
 	var loadout = g.arsenal
 	for i in 4:
 		var o := Vector2(c.x-212+i*107,size.y-121)
@@ -212,7 +245,7 @@ func play():
 		if loadout.overdrive>0: action = "ASCENSION    %.1fs"%loadout.overdrive
 		label(action,Vector2(size.x-35,size.y-174),16,AMBER,1)
 	if not g.target.is_empty():
-		label(g.career.LEVELS[g.career.level]+"    /    "+g.target.intent,Vector2(46,104),13,STEEL)
+		label(g.career.LEVELS[g.career.level]+"    /    "+(e.SPECIAL[g.target.type]+"   " if g.target.type in [0,1,2] else "")+g.target.intent,Vector2(46,104),13,STEEL)
 	var roll := atan2(g.cam.basis.x.y,g.cam.basis.y.y)
 	for i in [-1,1]:
 		var a:Vector2 = Vector2.RIGHT.rotated(roll)*i
@@ -235,16 +268,16 @@ func play():
 	label("%d HOSTILES    /    %d FPS"%[g.foes.size(),Engine.get_frames_per_second()],Vector2(size.x-36,78),14,STEEL,1)
 	var next_order:String = "INTERCEPT" if g.order else "FOCUS FIRE"
 	var status:String = ("%.1f s"%g.order_cd) if g.order_cd>0 else next_order
-	label("Z    WING    /    "+status,Vector2(35,size.y-143),14,AQUA)
+	label("Z    WING ×%d   /   "%g.friends.size()+status,Vector2(35,size.y-143),14,AQUA)
 	if g.chain>1: label("CHAIN    ×%d"%g.chain,Vector2(size.x-35,114),18,AMBER,1)
 	if g.p.pivot_cd>0: label("FLIP    %.1f"%g.p.pivot_cd,Vector2(size.x-35,size.y-143),14,STEEL,1)
 	var p := Vector2(35,size.y-108)
 	label("HULL    %03d"%ceili(g.hp),p,18,RED if g.hp<30 else ICE)
-	meter(p+Vector2(0,11),206,8,g.hp/100,RED if g.hp<30 else ICE,10)
+	meter(p+Vector2(0,11),206,8,g.hp/g.career.HULL[g.career.frame],RED if g.hp<30 else ICE,10)
 	meter(p+Vector2(0,26),206,5,g.shield/g.career.max_shield(),AQUA,6)
 	label("SHIELD    %02d"%ceili(g.shield),p+Vector2.DOWN*56,14,AQUA)
 	p.x = size.x-240
-	label("OVERHEAT" if g.jammed else g.arsenal.NAMES[g.arsenal.index]+"   /   LMB",p,16,RED if g.jammed else ICE)
+	label("OVERHEAT" if g.jammed else ("I    LINKED    /    LMB" if g.linked else g.arsenal.NAMES[g.arsenal.index]+"   /   LMB"),p,16,RED if g.jammed else ICE)
 	meter(p+Vector2.DOWN*11,206,7,g.heat,RED if g.heat>0.8 else AMBER,16)
 	meter(p+Vector2.DOWN*26,206,5,g.charge,AQUA)
 	label("R    DISCHARGE    %d%%"%int(g.charge*100),p+Vector2.DOWN*56,14,AQUA)
@@ -258,6 +291,14 @@ func _draw():
 	if not g or g.filming: return
 	match g.mode:
 		"title","pause": menu()
+		"yard": dock.yard(self)
+		"roster": dock.roster(self)
+		"draft":
+			draw_rect(Rect2(Vector2.ZERO,size),INK)
+			label("CHOOSE A HUNT UPGRADE",size/2-Vector2(0,110),30,AQUA,.5)
+			for i in 3:
+				label("[%d]    "%(i+1)+g.encounter.perks[i],size/2+Vector2(0,i*46-36),20,ICE,.5)
+			label("Lasts until you leave the hunt     /     M   Menu",size/2+Vector2(0,135),16,AMBER,.5)
 		"hangar": hangar()
 		"play": play()
 		_: summary()

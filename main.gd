@@ -21,6 +21,21 @@ var capital
 var gate
 var mode := "title"
 var sector := 0
+var hunt := false
+var orbital = preload("res://orbital.gd").new()
+var salvo = preload("res://salvo.gd").new()
+var salvage := 0
+var banked := 0
+var linked := false
+var start_grade := 0
+var squadron = preload("res://squad.gd").new()
+var encounter = preload("res://encounters.gd").new()
+var jump = preload("res://jump.gd").new()
+var summons := []
+var contract := 0
+const DEALS = ["FREE FLIGHT","SMALL CREW    +40%    /    2 WINGMEN MAX","UNSCATHED    +60%    /    NO HULL DAMAGE","WARP ACE    +30%    /    JUMP TWICE","D   /   SOLO    +85%    /    NO ALLIES","B   /   EXPRESS    +100%    /    UNDER 45s"]
+var intact := true
+var jumps := 0
 var endless := false
 var round_no := 1
 var points := 0
@@ -60,7 +75,6 @@ var active_order := 0.
 var order_cd := 0.
 var chain := 0
 var combo_time := 0.
-var wing_timer := 0.
 var spawn_timer := 0.
 var checkpoint := 0
 var quitting := false
@@ -90,6 +104,8 @@ func _ready():
 	layer.add_child(hud)
 	hud.g = self
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	orbital.setup(self)
+	salvo.setup(self)
 	setup()
 	if auto:
 		if filming: career.ranks[5] = 1
@@ -112,7 +128,11 @@ func setup():
 	for node in [sky,belt,fx,fleet]: add_child(node)
 
 func title():
+	orbital.hide_all()
+	career.temp.fill(0)
 	change("title")
+	hunt = false
+	p.equip(career.frame)
 	p.view_id = 0
 	points = 0
 	endless = false
@@ -131,10 +151,33 @@ func change(s:String):
 	fleet.process_mode = Node.PROCESS_MODE_INHERIT if s=="play" else Node.PROCESS_MODE_DISABLED
 	fx.process_mode = fleet.process_mode
 	if s in ["clear","lost","win"] and not career.settled:
-		career.award(sector,kills,points,s!="lost",round_no if endless else 0)
+		var carried := salvage
+		var extracted := roundi(salvage*career.rate()*1.25) if s!="lost" else 0
+		salvage = 0
+		var award:int = career.award(sector,kills,points,s!="lost",round_no if endless else 0,hunt)
+		career.last.cargo = extracted
+		career.last.lost = carried if s=="lost" else 0
+		career.cash += extracted
+		career.earned += banked+extracted
+		if not endless and s!="lost" and contract_met():
+			var bonus := roundi((award-career.last.extra)*[0.,.4,.6,.3,.85,1.][contract])
+			career.cash += bonus
+			career.earned += bonus
+			career.last.deal = bonus
+			career.reputation += 25
+			career.last.rep += 25
 		best = maxi(best,points)
 		score_audio.play("lose" if s=="lost" else "win")
 	save_progress()
+
+func contract_met()->bool:
+	match contract:
+		1: return friends.size()<=2
+		2: return intact
+		3: return jumps>=2
+		4: return friends.is_empty() and not career.carrier
+		5: return time<45.
+	return false
 
 func save_progress():
 	if not auto and not practice:
@@ -165,6 +208,41 @@ func _unhandled_input(e):
 	if k==KEY_EQUAL or k==KEY_PLUS: sense = minf(3,sense+.1)
 	if k==KEY_MINUS: sense = maxf(.2,sense-.1)
 	match mode:
+		"yard":
+			if k in [KEY_Y,KEY_ESCAPE]: title()
+			if k in [KEY_UP,KEY_DOWN]:
+				career.preview = posmod(career.preview+(1 if k==KEY_DOWN else -1),5)
+				p.equip(career.preview)
+				career.feedback = ""
+			if k==KEY_ENTER:
+				if career.equip():
+					score_audio.play("buy")
+					save_progress()
+				else: score_audio.play("denied")
+		"roster":
+			if k in [KEY_L,KEY_ESCAPE]: title()
+			elif k==KEY_N: career.select_member(career.roster.size())
+			elif k in [KEY_UP,KEY_DOWN]: career.select_member(career.member+(1 if k==KEY_DOWN else -1))
+			elif k==KEY_TAB and career.member<career.roster.size():
+				career.row = (career.row+1)%3
+				var unit:Dictionary = career.roster[career.member]
+				career.choice = [unit.chip,unit.part,int(unit.active)][career.row]
+				career.feedback = ""
+			elif k in [KEY_LEFT,KEY_RIGHT]:
+				career.feedback = ""
+				var count:int = 5 if career.member==career.roster.size() else [5,4,2][career.row]
+				career.choice = posmod(career.choice+(1 if k==KEY_RIGHT else -1),count)
+			elif k==KEY_ENTER:
+				if career.outfit():
+					score_audio.play("buy")
+					save_progress()
+				else: score_audio.play("denied")
+		"draft":
+			if k in [KEY_1,KEY_2,KEY_3]:
+				career.temp[k-KEY_1]+=1
+				sector += 1
+				start()
+			if k==KEY_M: title()
 		"hangar":
 			if k in [KEY_H,KEY_ESCAPE]:
 				if hangar_return=="clear": change("clear")
@@ -178,6 +256,18 @@ func _unhandled_input(e):
 					score_audio.play("buy")
 				else: score_audio.play("denied")
 		"title":
+			if k==KEY_Y:
+				career.preview = career.frame
+				career.feedback = ""
+				change("yard")
+			if k==KEY_L:
+				career.select_member(0)
+				change("roster")
+			if k==KEY_K: contract = (contract+1)%(6 if career.grade()>=4 else (5 if career.grade()>=2 else 4))
+			if k==KEY_O:
+				career.carrier = not career.carrier
+				save_progress()
+			if k==KEY_J: launch(false,true)
 			if k==KEY_H:
 				hangar_return = "title"
 				career.feedback = ""
@@ -196,6 +286,9 @@ func _unhandled_input(e):
 			match k:
 				KEY_1,KEY_2,KEY_3,KEY_4: arsenal.index = k-KEY_1
 				KEY_B: arsenal.evolve(self)
+				KEY_G: jump.press(self)
+				KEY_U: encounter.skill(self)
+				KEY_I: linked = not linked
 				KEY_TAB: cycle()
 				KEY_Z: command()
 				KEY_V: p.view_id = (p.view_id+1)%3
@@ -216,6 +309,9 @@ func _unhandled_input(e):
 				start()
 			if mode=="pause" and k==KEY_ESCAPE: change("play")
 			if mode=="clear" and k==KEY_ENTER:
+				if hunt:
+					change("draft")
+					return
 				sector += 1
 				start()
 
@@ -223,7 +319,9 @@ func note(s:String):
 	banner = s
 	notice = 1.65
 
-func launch(survival:bool):
+func launch(survival:bool,boss_run:=false):
+	hunt = boss_run
+	career.temp.fill(0)
 	result = ""
 	endless = survival
 	round_no = 1
@@ -233,6 +331,16 @@ func launch(survival:bool):
 
 func start():
 	career.begin()
+	encounter.reset()
+	jump.reset()
+	salvo.reset()
+	salvage = 0
+	banked = 0
+	start_grade = career.grade()
+	summons.clear()
+	intact = true
+	jumps = 0
+	p.equip(career.frame)
 	arsenal.reset()
 	setup()
 	rng.seed = 837+sector*29+round_no
@@ -250,7 +358,7 @@ func start():
 	kills = 0
 	heat = 0
 	jammed = false
-	hp = 100
+	hp = career.HULL[career.frame]
 	shield = career.max_shield()
 	cargo = 100
 	charge = .45
@@ -264,16 +372,18 @@ func start():
 	order_cd = 0
 	chain = 0
 	combo_time = 0
-	wing_timer = .95
 	spawn_timer = 7.
 	checkpoint = points
 	change("play")
 	if not p.craft.has_meta("wake"):
 		for i in [-1,1]: fx.trail(p.craft,Vector3(1.4*i,0,4.5),0)
 		p.craft.set_meta("wake",true)
-	for i in [-1,1]:
-		var friend = craft(1,Vector3(24*i,4,-18))
-		friends.append(friend)
+	orbital.reset(career.carrier)
+	squadron.spawn(self)
+	if hunt:
+		encounter.summon(self,sector)
+		for i in sector+1: extra(i)
+		return
 	if not endless:
 		match sector:
 			0:
@@ -307,6 +417,20 @@ func craft(kind:int,pos:Vector3):
 	fx.trail(n,Vector3(0,0,4.3),3 if kind==1 else 1)
 	return n
 
+func extra(kind:int):
+	var n := Node3D.new()
+	fleet.add_child(n)
+	var angle := time+foes.size()*2.4
+	n.position = p.position+p.basis*Vector3(sin(angle)*127,cos(angle)*66,-205)
+	var model = preload("res://raider.gd").new()
+	model.model = kind
+	n.add_child(model)
+	n.look_at(p.position)
+	var life:int = [58,98,48][kind]
+	foes.append({"node":n,"hp":life,"max":life,"heavy":false,"phase":angle,"cool":2.,"run":0.,"evade":0.,"vel":-n.basis.z*60,"escort":false,"type":kind,"aux":.35})
+	brain.seed_pilot(foes.back(),kind)
+	if target.is_empty(): cycle()
+
 func squad(count:int):
 	for i in count:
 		var angle := TAU*i/count+time
@@ -321,8 +445,11 @@ func squad(count:int):
 		n.look_at(p.position)
 		hull.scale = Vector3.ONE*(1.65 if heavy else 1.22)
 		var life := (102 if heavy else 58)+mini(100,(round_no-1)*6)
-		foes.append({"node":n,"hp":life,"max":life,"heavy":heavy,"phase":angle,"cool":1.15+i*.34,"run":0.,"evade":0.,"vel":-n.basis.z*61,"escort":i%2==0})
+		foes.append({"node":n,"type":-1,"hp":life,"max":life,"heavy":heavy,"phase":angle,"cool":1.15+i*.34,"run":0.,"evade":0.,"vel":-n.basis.z*61,"escort":i%2==0})
 		brain.seed_pilot(foes.back(),i)
+	if endless or time>1:
+		extra((round_no-1+sector)%3)
+	elif sector!=2: extra(sector)
 	if target.is_empty(): cycle()
 
 func command():
@@ -341,6 +468,7 @@ func cycle():
 	score_audio.play("lock")
 
 func objective()->Vector3:
+	if hunt: return encounter.boss.node.position if not encounter.boss.is_empty() else Vector3.INF
 	if endless: return Vector3.INF
 	if sector==0: return pods[0].position if not pods.is_empty() else gate.position
 	if sector==1: return capital.position
@@ -351,6 +479,7 @@ func objective()->Vector3:
 	return gate.position
 
 func task()->String:
+	if hunt: return "HUNT    /    "+encounter.BOSS[sector]
 	if endless: return "WAVE %02d    /    %d HOSTILES"%[round_no,foes.size()]
 	if sector==0: return "RESCUE    %d / 4    •    F   HOME IN"%[4-pods.size()] if pods.size() else "EXTRACT    /    GOLD GATE"
 	if sector==1: return "ESCORT    %d%%    /    %d m"%[ceili(cargo),maxi(0,int(capital.position.z+950))]
@@ -367,9 +496,12 @@ func controls(dt:float):
 	var steer:Vector2 = p.mouse*.0034/maxf(.001,dt*2.18)
 	var fraction := minf(1.,1./maxf(steer.length(),1.))
 	p.mouse = (p.mouse*(1.-fraction)).limit_length(75)
-	if Input.is_key_pressed(KEY_F) and objective()!=Vector3.INF:
+	if Input.is_key_pressed(KEY_P):
+		steer = aim_at(orbital.station.position)
+		if axes.z==0: axes.z = .8 if steer.length()<.6 and p.position.distance_to(orbital.station.position)>110 else -.96
+	elif Input.is_key_pressed(KEY_F) and objective()!=Vector3.INF:
 		var goal := objective()
-		if sector==1: goal+=Vector3(50,28,-65)
+		if not hunt and sector==1: goal+=Vector3(50,28,-65)
 		steer = aim_at(goal)
 		if axes.z==0 and not endless:
 			var d:float = p.position.distance_to(goal)
@@ -382,7 +514,8 @@ func controls(dt:float):
 	click = false
 
 func hurt_player(value:float):
-	if hurt>0 or p.pivot>0: return
+	if hurt>0 or p.pivot>0 or (career.frame in [1,2] and encounter.buff>0): return
+	if value>shield: intact = false
 	hp -= maxf(0,value-shield)
 	shield = maxf(0,shield-value)
 	quiet = 3.7
@@ -391,16 +524,22 @@ func hurt_player(value:float):
 	score_audio.play("hit")
 
 func hit(f:Dictionary,value:float):
-	f.hp -= value
+	f.hp -= value*encounter.protect(self,f)
 	f.evade = .65
 	confirm = .15
 	if f.hp>0: return
-	fx.blast(f.node.position,13 if f.heavy else 8,2)
+	if f.type>=3:
+		encounter.boss = {}
+		encounter.warning = ""
+		points += 2500
+		fx.blast(f.node.position,59,2)
+	else: fx.blast(f.node.position,13 if f.heavy else 8,2)
 	score_audio.play("kill")
 	chain = mini(6,chain+1)
 	combo_time = 3.
 	points += (300 if f.heavy else 150)*chain
 	charge = minf(1.,charge+.09)
+	salvage += 6 if f.type>=3 else (2 if f.heavy or f.type>=0 else 1)
 	kills += 1
 	f.node.queue_free()
 	foes.erase(f)
@@ -424,7 +563,18 @@ func discharge():
 	note("ARC CASCADE")
 
 func fire():
-	arsenal.trigger(self)
+	if linked: arsenal.volley(self)
+	else: arsenal.trigger(self)
+
+func trade():
+	if hp<=0 or salvage<=0 or p.position.distance_to(orbital.station.position)>=orbital.RANGE: return
+	var sale:int = salvage*career.rate()
+	banked += sale
+	salvage = 0
+	career.cash += sale
+	save_progress()
+	note("HAVEN    /    SALVAGE SOLD    +%d CR"%sale)
+	score_audio.play("buy")
 
 func skim(id:int,dist:float):
 	if dist<24 and p.v.length()>56 and graze.get(id,-10.)+4.<time:
@@ -461,11 +611,15 @@ func collide():
 				note("CORE BLOCKED" if pods.size() else "MISSED ENTRY   /   REALIGN")
 
 func combat(dt:float):
-	var convoy := sector==1 and not endless
+	var convoy := sector==1 and not endless and not hunt
 	for f in foes:
 		var n:Node3D = f.node
+		if f.type>=3:
+			encounter.step_boss(self,f,dt)
+			continue
 		var bomber:bool = convoy and f.escort
 		var dest:Vector3 = capital.position if bomber else p.position
+		if not bomber and career.frame==3 and encounter.buff>0: dest = encounter.decoy.position
 		var rel := dest-n.position
 		var d := rel.length()
 		var dir := rel.normalized()
@@ -477,13 +631,14 @@ func combat(dt:float):
 		f.break_cd -= dt
 		if f.think<=0:
 			brain.think(self,f,dest,Vector3.FORWARD*27 if bomber else p.v,bomber)
+		if f.type>=0: encounter.special(self,f,dt,dir,d)
 		var course:Vector3 = f.course
 		var up := n.basis.y if absf(course.dot(n.basis.y))<.95 else n.basis.x
 		n.basis = n.basis.slerp(Basis.looking_at(course,up),dt*(1.45 if f.heavy else 2.2)).orthonormalized()
-		f.vel = -n.basis.z*(49 if f.heavy else 78)*(.17 if f.slow>0 else 1.)
+		f.vel = -n.basis.z*(158 if f.type==2 else (49 if f.heavy else 78))*(.17 if f.slow>0 else 1.)
 		n.position += f.vel*dt
 		skim(n.get_instance_id(),n.position.distance_to(p.position))
-		if f.cool<=0 and f.slow<=0 and d<465 and -n.basis.z.dot(dir)>.72:
+		if f.type!=2 and f.cool<=0 and f.slow<=0 and d<465 and -n.basis.z.dot(dir)>.72:
 			if not brain.can_fire(self,f):
 				f.cool = .16
 				continue
@@ -506,44 +661,20 @@ func combat(dt:float):
 			hurt_player(17 if b.heavy else 10)
 			b.life = -1
 		elif convoy and b.bomb and b.pos.distance_to(capital.position)<18:
-			cargo -= 3.6
+			if not (career.frame==2 and encounter.buff>0): cargo -= 3.6
 			fx.blast(b.pos,6,2)
 			b.life = -1
 		if b.life<0: shots.erase(b)
-	wing_timer -= dt
-	for i in friends.size():
-		var ally = friends[i]
-		var side := 1 if i==1 else -1
-		var slot:Vector3 = p.position+p.basis*Vector3(side*(22+sin(time)*7),3+6*sin(time*1.3+side),-28-14*cos(time))
-		if convoy: slot = capital.position+Vector3(49*side,26*sin(time*.6+side),-70*cos(time*.3))
-		if active_order>0:
-			if order and not target.is_empty():
-				slot = target.node.position+Vector3(side*28,18,40)
-			elif not order:
-				var anchor:Vector3 = capital.position if convoy else p.position
-				slot = anchor+Vector3(side*30,6*sin(time*4),-18)
-				for shot in shots.duplicate():
-					if shot.pos.distance_to(anchor)<94:
-						fx.beam(ally.position,shot.pos,3)
-						fx.blast(shot.pos,2,3)
-						shots.erase(shot)
-						points+=20
-		var diff:Vector3 = slot-ally.position
-		ally.position += diff.limit_length(dt*183)
-		var tangent:Vector3 = (diff+p.v*.24).normalized()
-		if tangent.length()>.9 and absf(tangent.y)<.99:
-			ally.basis = ally.basis.slerp(Basis.looking_at(tangent),dt*3).orthonormalized()
-		if wing_timer<=0 and not foes.is_empty():
-			var foe:Dictionary = foes[i%foes.size()]
-			if active_order>0 and order and not target.is_empty(): foe = target
-			if foe.node.position.distance_to(ally.position)<360:
-				fx.beam(ally.position,foe.node.position,3)
-				hit(foe,7*(1.+.35*career.ranks[4]))
-	if wing_timer<=0: wing_timer = .36 if active_order>0 and order else .93
+	for kind in summons: extra(kind)
+	summons.clear()
+	squadron.tick(self,dt)
 
 func mission(dt:float):
 	if hp<=0 or cargo<=0:
 		change("lost")
+		return
+	if hunt:
+		if encounter.boss.is_empty(): complete()
 		return
 	if endless:
 		if foes.is_empty():
@@ -552,7 +683,8 @@ func mission(dt:float):
 			score_audio.play("reward")
 			round_no += 1
 			squad(mini(4+round_no*2,20))
-			hp = minf(100,hp+20)
+			if round_no%3==0: encounter.summon(self,(floori(round_no/3.)-1)%3)
+			hp = minf(career.HULL[career.frame],hp+20)
 			note("WAVE CLEAR    +%d CR"%credits)
 		return
 	var distance:float = p.position.distance_to(objective())
@@ -628,9 +760,9 @@ func bot(dt:float):
 func _physics_process(dt):
 	if quitting: return
 	crown.energize(dt,1. if arsenal.overdrive>0 else charge,career.ranks[5]>0)
-	if mode in ["title","hangar"]:
-		if mode=="title" or hangar_return=="title": p.craft.rotate_y(dt*.18)
-		p.craft.fly(dt,.45,0,false)
+	if mode in ["title","hangar","yard","roster"]:
+		if mode in ["title","yard"] or hangar_return=="title": p.craft.rotate_y(dt*.18)
+		p.skin.fly(dt,.45,0,false)
 		return
 	if mode!="play": return
 	time += dt
@@ -651,6 +783,11 @@ func _physics_process(dt):
 	if filming or bench: reel(dt)
 	elif testing: bot(dt)
 	else: controls(dt)
+	jump.tick(self,dt)
+	encounter.update(self,dt)
+	salvo.tick(dt,(time>.4 and time<1.55) if filming else (not auto and (Input.is_key_pressed(KEY_N) or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE))))
+	orbital.tick(dt)
+	trade()
 	collide()
 	combat(dt)
 	score_audio.drive(dt,p.engine/157.,p.boosting,minf(1,.24+foes.size()*.067+heat*.31))

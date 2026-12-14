@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      VER: 4.7.2
+      VER: "4.8"
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot and export templates
@@ -38,6 +38,10 @@ jobs:
           grep -q STARFALL_INPUT_PASS input.log
           timeout 60 godot --headless --script tools/progression.gd 2>&1 | tee career.log
           grep -q STARFALL_CAREER_PASS career.log
+          timeout 90 godot --headless --script tools/armada.gd 2>&1 | tee armada.log
+          grep -q STARFALL_ARMADA_PASS armada.log
+          timeout 60 godot --headless --script tools/commerce.gd 2>&1 | tee commerce.log
+          grep -q STARFALL_COMMERCE_PASS commerce.log
           bash tools/build.sh Windows 2>&1 | tee win.log
           bash tools/build.sh Linux 2>&1 | tee linux.log
           test -s build/Starfall.exe && test -s build/Starfall.pck

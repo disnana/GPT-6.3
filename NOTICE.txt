@@ -2,9 +2,9 @@ STARFALL / Slipstream
 Original procedural ships, sky, rock formations, music and effects.
 No external game assets are used.
 
-This game uses Godot Engine 4.7.2 under the MIT license.
+This game uses Godot Engine 4.8 under the MIT license.
 https://godotengine.org/license/
-https://github.com/godotengine/godot/blob/4.7.2-stable/AUTHORS.md
+https://github.com/godotengine/godot/blob/4.8-stable/AUTHORS.md
 
 Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
 Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
@@ -30,4 +30,4 @@ SOFTWARE.
 Third-party libraries and fonts bundled with Godot
 See GODOT_COPYRIGHT.txt alongside the executable for attributions and terms.
 Upstream notices for this version
-https://github.com/godotengine/godot/blob/4.7.2-stable/COPYRIGHT.txt
+https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt

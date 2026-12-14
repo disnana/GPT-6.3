@@ -13,7 +13,21 @@ var spin := 0.0
 var pitch := 0.0
 var yaw := 0.0
 var cam := Camera3D.new()
-var craft = preload("res://ship.gd").new()
+var craft := Node3D.new()
+var skin
+var shown := -1
+func equip(id:int):
+	if id==shown: return
+	shown = id
+	if skin:
+		skin.hide()
+		skin.queue_free()
+	if id==0: skin = preload("res://ship.gd").new()
+	else:
+		skin = preload("res://frames.gd").new()
+		skin.model = id
+	craft.add_child(skin)
+
 var view_id := 0
 var cockpit = preload("res://cockpit.gd").new()
 var g
@@ -24,6 +38,7 @@ var turn := Vector2.ZERO
 func _ready():
 	g = get_parent()
 	add_child(craft)
+	equip(g.career.frame)
 	g.add_child(cam)
 	cam.add_child(cockpit)
 	cam.near = 0.16
@@ -68,9 +83,10 @@ func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
 	reserve = clampf(reserve+dt*(-0.36 if boosting else 0.20*(1.+.25*g.career.ranks[3])),0,1)
 	if reserve<=0: locked = true
 	var goal := 72.0+axes.z*(58 if axes.z>0 else 63)
-	engine = move_toward(engine,229 if boosting else goal,dt*(280 if boosting else 151))
+	engine = move_toward(engine,g.career.SPEED[g.career.frame] if boosting else goal,dt*(280 if boosting else 151))
 	var agility := 2.18-clampf((engine-65)*.007,-.48,1.18)
 	if coasting: agility = 3.2
+	agility *= g.career.TURN[g.career.frame]
 	turn = turn.lerp(steer.limit_length(),1.-exp(-16*dt))
 	if pivot>0:
 		var part := minf(dt,pivot)
@@ -93,7 +109,7 @@ func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
 	if not coasting:
 		v = v.lerp(wish,1.-exp(-dt*(5.8 if boosting else 4.2)))
 	else:
-		v = (v+basis*Vector3(axes.x,axes.y,0)*dt*43).limit_length(238)
+		v = (v+basis*Vector3(axes.x,axes.y,0)*dt*43).limit_length(g.career.SPEED[g.career.frame]+9)
 	position += v*dt
 	if position.length()>1400:
 		var n := position.normalized()
@@ -101,7 +117,7 @@ func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
 		v = v.bounce(n)*.74
 		basis = Basis.looking_at(-n,basis.y if absf(n.dot(basis.y))<.98 else basis.x)
 		g.note("RETURN TO FLIGHT ZONE")
-	craft.fly(dt,clampf(engine/130,0,1),bank,boosting)
+	skin.fly(dt,clampf(engine/130,0,1),bank,boosting)
 	view(dt)
 
 func view(dt:float):
@@ -113,7 +129,7 @@ func view(dt:float):
 	cockpit.visible = view_id==1
 	craft.visible = view_id!=1
 	if view_id==1:
-		cockpit.instruments(v.length(),g.shield,g.heat)
+		cockpit.instruments(v.length(),60.*g.shield/g.career.max_shield(),g.heat)
 		cam.basis = basis.rotated(basis.z,bank*.48)
 		cam.position = position+basis*Vector3(0,1.25,-1.5)
 		return

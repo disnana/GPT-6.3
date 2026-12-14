@@ -1,6 +1,6 @@
 # STARFALL / SLIPSTREAM
 
-慣性で宇宙を滑りながら、背後の追手へ機首を向ける。オフライン1人用の3Dフライトアクション。Godot 4.7.2、Forward+、Vulkan。英語UI、キーボードとマウス用。魔法アクション [VESPER](https://github.com/disnana/GPT-6.3/tree/main) は別ブランチで管理している。
+慣性で宇宙を滑りながら、背後の追手へ機首を向ける。オフライン1人用の3Dフライトアクション。Godot 4.8、Forward+、Vulkan。英語UI、キーボードとマウス用。魔法アクション [VESPER](https://github.com/disnana/GPT-6.3/tree/main) は別ブランチで管理している。
 
 ## 出撃
 
@@ -63,7 +63,7 @@
 
 ## 開発と計測
 
-Godot Standard 4.7.2 と同版のエクスポートテンプレートを用意し、godot を PATH に追加。Windows は build.cmd、Linux は bash tools/build.sh。出力先は build/。
+Godot Standard 4.8 と同版のエクスポートテンプレートを用意し、godot を PATH に追加。Windows は build.cmd、Linux は bash tools/build.sh。出力先は build/。
 
 ```sh
 git clone --single-branch -b starfall https://github.com/disnana/GPT-6.3.git

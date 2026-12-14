@@ -8,7 +8,24 @@ const INFO = ["Slow pursuit, little lead","Lead and break away","Flankers and ev
 const GEAR = ["FLUX ARRAY","HEAT SINK","AEGIS","VECTOR DRIVE","WING LINK","SERAPH CORE"]
 const DETAILS = ["+12% impact per rank","Cooling +20% per rank","Shield +15 per rank","Boost recharge +25% per rank","Wing damage +35% per rank","Gold wings, +25% impact, B ascension"]
 const PRICE = [180,150,170,140,130,1800]
+const GRADES = ["F","E","D","C","B","A","S"]
+const THRESHOLDS = [0,100,260,520,950,1550,2400]
+var reputation := 0
+var carrier := false
 var cash := 0
+
+func grade()->int:
+	for i in range(6,0,-1):
+		if reputation>=THRESHOLDS[i]: return i
+	return 0
+
+func rate()->int:
+	return 10+grade()
+
+func standing()->String:
+	var i := grade()
+	return "LICENSE "+GRADES[i]+"    /    "+str(reputation)+(" / %d"%THRESHOLDS[i+1] if i<6 else "")+" REP"
+
 var level := 1
 var ranks := [0,0,0,0,0,0]
 var medals := [0,0,0,0,0]
@@ -22,6 +39,8 @@ var feedback := ""
 
 func read(cfg:ConfigFile):
 	load_fleet(cfg)
+	reputation = maxi(0,int(cfg.get_value("career","rep",0)))
+	carrier = cfg.get_value("career","carrier",false)==true
 	cash = maxi(0,int(cfg.get_value("career","credits",0)))
 	level = clampi(int(cfg.get_value("career","difficulty",1)),0,4)
 	for i in ranks.size():
@@ -32,6 +51,8 @@ func read(cfg:ConfigFile):
 
 func write(cfg:ConfigFile):
 	save_fleet(cfg)
+	cfg.set_value("career","rep",reputation)
+	cfg.set_value("career","carrier",carrier)
 	cfg.set_value("career","credits",cash)
 	cfg.set_value("career","difficulty",level)
 	for i in ranks.size(): cfg.set_value("gear",GEAR[i],ranks[i])
@@ -101,6 +122,11 @@ func award(sector:int,kills:int,points:int,won:bool,wave:int=0,hunt:bool=false)-
 	earned += amount
 	records[level] = maxi(points,records[level])
 	last = {"base":base,"bounty":bounty,"extra":extra,"amount":amount,"wave":wave}
+	var rep := 0
+	if won:
+		rep = roundi((20 if survival else (120 if hunt else 70))*MULT[level])
+		reputation += rep
+	last.rep = rep
 	wave_kills = kills
 	settled = not survival or not won
 	return amount
