@@ -1,0 +1,112 @@
+extends Node3D
+
+var v := Vector3.FORWARD*68
+var engine := 68.0
+var reserve := 1.0
+var locked := false
+var boosting := false
+var coasting := false
+var pivot := 0.0
+var pivot_cd := 0.0
+var bank := 0.0
+var spin := 0.0
+var pitch := 0.0
+var yaw := 0.0
+var cam := Camera3D.new()
+var craft = preload("res://ship.gd").new()
+var close := false
+var g
+var shake := 0.0
+var mouse := Vector2.ZERO
+var turn := Vector2.ZERO
+
+func _ready():
+	g = get_parent()
+	add_child(craft)
+	g.add_child(cam)
+	cam.near = 0.16
+	cam.far = 15000
+	reset()
+
+func reset():
+	transform = Transform3D.IDENTITY
+	v = Vector3.FORWARD*68
+	engine = 68
+	reserve = 1
+	locked = false
+	coasting = false
+	boosting = false
+	pivot = 0
+	pivot_cd = 0
+	bank = 0
+	spin = 0
+	pitch = 0
+	yaw = 0
+	turn = Vector2.ZERO
+	mouse = Vector2.ZERO
+	shake = 0
+	craft.rotation = Vector3.ZERO
+	cam.fov = 70
+	view(1)
+
+func reverse():
+	if pivot_cd>0: return
+	pivot = 0.52
+	pivot_cd = 2.8
+	g.score_audio.play("roll")
+
+func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
+	pivot_cd -= dt
+	var old := boosting
+	if reserve>=0.32: locked = false
+	boosting = boost and not locked and pivot<=0
+	if boosting and not old: g.score_audio.play("boost")
+	if drift and not coasting: g.score_audio.play("drift")
+	coasting = drift or pivot>0
+	reserve = clampf(reserve+dt*(-0.36 if boosting else 0.20),0,1)
+	if reserve<=0: locked = true
+	var goal := 72.0+axes.z*(58 if axes.z>0 else 63)
+	engine = move_toward(engine,229 if boosting else goal,dt*(280 if boosting else 151))
+	var agility := 2.18-clampf((engine-65)*.007,-.48,1.18)
+	if coasting: agility = 3.2
+	turn = turn.lerp(steer.limit_length(),1.-exp(-16*dt))
+	if pivot>0:
+		var part := minf(dt,pivot)
+		var a := 1.-pivot/.52
+		pivot -= part
+		var b := 1.-pivot/.52
+		var phi := PI*(smoothstep(0.,1.,b)-smoothstep(0.,1.,a))
+		rotate_object_local(Vector3.UP,phi)
+		craft.rotation.z = TAU*smoothstep(0.,1.,b)
+		if pivot<=0: craft.rotation.z = 0
+	else:
+		rotate_object_local(Vector3.UP,-turn.x*agility*dt)
+		rotate_object_local(Vector3.RIGHT,-turn.y*agility*dt)
+		spin = lerpf(spin,roll*2.8,1-exp(-10*dt))
+		rotate_object_local(Vector3.BACK,spin*dt)
+		bank = lerpf(bank,-turn.x*.96-axes.x*.32,1-exp(-7*dt))
+		craft.rotation.z = bank
+	basis = basis.orthonormalized()
+	var wish := basis*Vector3(axes.x*48,axes.y*46,-engine)
+	if not coasting:
+		v = v.lerp(wish,1.-exp(-dt*(5.8 if boosting else 4.2)))
+	else:
+		v = (v+basis*Vector3(axes.x,axes.y,0)*dt*43).limit_length(238)
+	position += v*dt
+	if position.length()>1400:
+		var n := position.normalized()
+		position = n*1399
+		v = v.bounce(n)*.74
+		basis = Basis.looking_at(-n,basis.y if absf(n.dot(basis.y))<.98 else basis.x)
+		g.note("RETURN TO FLIGHT ZONE")
+	craft.fly(dt,clampf(engine/130,0,1),bank,boosting)
+	view(dt)
+
+func view(dt:float):
+	shake = move_toward(shake,0,dt*2)
+	var chase := basis.rotated(basis.z,bank*0.23)
+	cam.basis = cam.basis.slerp(chase,1-exp(-dt*(22 if pivot<=0 else 15))).orthonormalized()
+	var fov := 69+clampf((v.length()-70)*.106,-3,17)
+	cam.fov = lerpf(cam.fov,fov,1-exp(-dt*6))
+	var boom := Vector3(0,3.9 if close else 5.2,10.3 if close else 15.8)
+	cam.position = position+cam.basis*(boom+Vector3(sin(g.time*93),cos(g.time*105),0)*shake*g.motion)
