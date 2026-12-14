@@ -1,0 +1,662 @@
+extends Node3D
+const Ship = preload("res://ship.gd")
+const Fleet = preload("res://fleet.gd")
+const NAMES = ["BLUE MERIDIAN","RING RUNNER","UMBRA"]
+const ROUTE = [Vector3(0,0,-250),Vector3(265,90,-405),Vector3(400,-55,-75),Vector3(-130,-80,190)]
+const STATIONS = [Vector3(-164,68,-385),Vector3(129,-60,-520),Vector3(48,129,-655)]
+var p = preload("res://flight.gd").new()
+var score_audio = preload("res://score.gd").new()
+var hud = preload("res://hud.gd").new()
+var cam:Camera3D
+var sky
+var belt
+var fx
+var fleet:Node3D
+var friends := []
+var foes := []
+var shots := []
+var target := {}
+var pods := []
+var capital
+var gate
+var mode := "title"
+var sector := 0
+var endless := false
+var round_no := 1
+var points := 0
+var best := 0
+var time := 0.
+var total := 0.
+var hp := 100.
+var shield := 60.
+var cargo := 100.
+var heat := 0.
+var jammed := false
+var charge := 0.45
+var hurt := 0.
+var quiet := 0.
+var confirm := 0.
+var sense := 1.
+var motion := 1.
+var cd := 0.
+var notice := 0.
+var banner := ""
+var step := 0
+var kills := 0
+var result := ""
+var graze := {}
+var click := false
+var rng := RandomNumberGenerator.new()
+var args := OS.get_cmdline_user_args()
+var testing := "--test" in args
+var filming := "--trailer" in args
+var bench := "--benchmark" in args
+var auto := testing or filming or bench
+var frames := PackedFloat64Array()
+var last := 0
+var prefs := ConfigFile.new()
+var wing_timer := 0.
+var spawn_timer := 0.
+var checkpoint := 0
+var quitting := false
+var practice := OS.get_cmdline_args().has("--script")
+
+func _ready():
+	if not auto and not practice:
+		prefs.load("user://pilot.cfg")
+		best = prefs.get_value("game","best",0)
+		sense = prefs.get_value("game","sense",1.)
+	add_child(score_audio)
+	add_child(p)
+	cam = p.cam
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	layer.add_child(hud)
+	hud.g = self
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	setup()
+	if auto: launch(false)
+	else: title()
+
+func setup():
+	for node in [sky,belt,fx,fleet]:
+		if is_instance_valid(node):
+			remove_child(node)
+			node.queue_free()
+	sky = preload("res://space.gd").new()
+	belt = preload("res://belt.gd").new()
+	fx = preload("res://effects.gd").new()
+	fleet = Node3D.new()
+	sky.sector = sector
+	belt.sector = sector
+	for node in [sky,belt,fx,fleet]: add_child(node)
+
+func title():
+	change("title")
+	points = 0
+	endless = false
+	p.reset()
+	cam.position = Vector3(-9,4,-10)
+	cam.look_at(Vector3(3,0,-2))
+	fleet.visible = false
+	fx.visible = false
+	score_audio.drive(.1,0,false,0)
+
+func change(s:String):
+	mode = s
+	click = false
+	p.mouse = Vector2.ZERO
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mode=="play" and not auto else Input.MOUSE_MODE_VISIBLE
+	fleet.process_mode = Node.PROCESS_MODE_INHERIT if s=="play" else Node.PROCESS_MODE_DISABLED
+	fx.process_mode = fleet.process_mode
+	if s in ["clear","lost","win"]:
+		best = maxi(best,points)
+		score_audio.play("lose" if s=="lost" else "win")
+	if not auto and not practice:
+		prefs.set_value("game","best",best)
+		prefs.set_value("game","sense",sense)
+		prefs.save("user://pilot.cfg")
+
+func _notification(what):
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode=="play" and not auto:
+		change("pause")
+
+func _unhandled_input(e):
+	if auto or quitting: return
+	if e is InputEventMouseMotion and mode=="play":
+		p.mouse += e.screen_relative*sense
+	if e is InputEventMouseButton and e.pressed and mode=="play" and e.button_index==MOUSE_BUTTON_LEFT: click = true
+	if not e is InputEventKey or not e.pressed or e.echo: return
+	var k = e.keycode
+	if k==KEY_F11:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if k==KEY_EQUAL or k==KEY_PLUS: sense = minf(3,sense+.1)
+	if k==KEY_MINUS: sense = maxf(.2,sense-.1)
+	match mode:
+		"title":
+			if k in [KEY_1,KEY_2,KEY_3]:
+				sector = k-KEY_1
+				setup()
+				title()
+			if k in [KEY_ENTER,KEY_E]: launch(k==KEY_E)
+			if k==KEY_ESCAPE: finish(0)
+		"play":
+			match k:
+				KEY_TAB: cycle()
+				KEY_V: p.close = not p.close
+				KEY_R: discharge()
+				KEY_X: p.reverse()
+				KEY_ESCAPE: change("pause")
+		_:
+			if k==KEY_M: title()
+			if k==KEY_T:
+				points = checkpoint
+				start()
+			if mode=="pause" and k==KEY_ESCAPE: change("play")
+			if mode=="clear" and k==KEY_ENTER:
+				sector += 1
+				start()
+
+func note(s:String):
+	banner = s
+	notice = 1.65
+
+func launch(survival:bool):
+	endless = survival
+	round_no = 1
+	points = 0
+	total = 0.
+	start()
+
+func start():
+	setup()
+	rng.seed = 837+sector*29+round_no
+	foes.clear()
+	friends.clear()
+	shots.clear()
+	pods.clear()
+	graze.clear()
+	target = {}
+	capital = null
+	gate = null
+	p.reset()
+	time = 0.
+	step = 0
+	kills = 0
+	heat = 0
+	jammed = false
+	hp = 100
+	shield = 60
+	cargo = 100
+	charge = .45
+	hurt = 0
+	quiet = 0
+	cd = 0
+	confirm = 0
+	notice = 0
+	wing_timer = .95
+	spawn_timer = 7.
+	checkpoint = points
+	change("play")
+	if not p.craft.has_meta("wake"):
+		for i in [-1,1]: fx.trail(p.craft,Vector3(1.4*i,0,4.5),0)
+		p.craft.set_meta("wake",true)
+	for i in [-1,1]:
+		var friend = craft(1,Vector3(24*i,4,-18))
+		friends.append(friend)
+	if not endless:
+		match sector:
+			0:
+				for point in ROUTE: pods.append(big(3,point))
+				gate = big(2,Vector3(80,90,-300))
+			1:
+				capital = big(0,Vector3(0,-24,-94))
+				gate = big(2,Vector3(0,-24,-950))
+				gate.scale *= 2.5
+			2:
+				capital = big(1,Vector3(0,0,-520))
+				for point in STATIONS:
+					var station = big(3,point)
+					station.scale *= 3
+					pods.append(station)
+	squad(5 if sector==0 else 7)
+
+func big(kind:int,pos:Vector3):
+	var n = Fleet.new()
+	n.kind = kind
+	fleet.add_child(n)
+	n.position = pos
+	return n
+
+func craft(kind:int,pos:Vector3):
+	var n = Ship.new()
+	n.kind = kind
+	fleet.add_child(n)
+	n.position = pos
+	fx.trail(n,Vector3(0,0,4.3),3 if kind==1 else 1)
+	return n
+
+func squad(count:int):
+	for i in count:
+		var angle := TAU*i/count+time
+		var pos := Vector3(sin(angle)*135,cos(angle)*54,-285-i*30)
+		if time>1: pos = p.position+p.basis*Vector3(sin(angle)*180,cos(angle)*95,-330)
+		var heavy := i%4==3
+		var n := Node3D.new()
+		fleet.add_child(n)
+		n.position = pos
+		var hull = craft(3 if heavy else 2,pos)
+		hull.reparent(n)
+		n.look_at(p.position)
+		hull.scale = Vector3.ONE*(1.65 if heavy else 1.22)
+		var life := (102 if heavy else 58)+mini(100,(round_no-1)*6)
+		foes.append({"node":n,"hp":life,"max":life,"heavy":heavy,"phase":angle,"cool":1.15+i*.34,"run":0.,"evade":0.,"vel":-n.basis.z*61,"escort":i%2==0})
+	if target.is_empty(): cycle()
+
+func cycle():
+	if foes.is_empty():
+		target = {}
+		return
+	target = foes[(foes.find(target)+1)%foes.size()]
+	score_audio.play("lock")
+
+func objective()->Vector3:
+	if endless: return Vector3.INF
+	if sector==0: return pods[0].position if not pods.is_empty() else gate.position
+	if sector==1: return capital.position
+	if not pods.is_empty(): return pods[0].position
+	if step==0: return capital.position+Vector3.BACK*165
+	if step==1: return capital.position+Vector3.BACK*102
+	if step==2: return capital.position+Vector3.FORWARD*126
+	return gate.position
+
+func task()->String:
+	if endless: return "WAVE %02d    /    %d HOSTILES"%[round_no,foes.size()]
+	if sector==0: return "RESCUE    %d / 4    •    F   HOME IN"%[4-pods.size()] if pods.size() else "EXTRACT    /    GOLD GATE"
+	if sector==1: return "ESCORT    %d%%    /    %d m"%[ceili(cargo),maxi(0,int(capital.position.z+950))]
+	if pods.size(): return "FIRE ON RELAYS    %d / 3"%[3-pods.size()]
+	return ["LINE UP WITH THE TUNNEL","ENTER THE CORE","FLY THROUGH","ESCAPE THE BLAST"][step]
+
+func aim_at(pos:Vector3)->Vector2:
+	var d:Vector3 = p.to_local(pos).normalized()
+	var x := atan2(d.x,-d.z)
+	return (Vector2(x,-asin(clampf(d.y,-1,1)))*2.6).limit_length()
+
+func controls(dt:float):
+	var axes := Vector3(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_SPACE))-int(Input.is_key_pressed(KEY_C)),int(Input.is_key_pressed(KEY_W))-int(Input.is_key_pressed(KEY_S)))
+	var steer:Vector2 = p.mouse*.0034/maxf(.001,dt*2.18)
+	var fraction := minf(1.,1./maxf(steer.length(),1.))
+	p.mouse = (p.mouse*(1.-fraction)).limit_length(75)
+	if Input.is_key_pressed(KEY_F) and objective()!=Vector3.INF: steer = aim_at(objective())
+	elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not target.is_empty(): steer = aim_at(target.node.position)
+	var roll := int(Input.is_key_pressed(KEY_Q))-int(Input.is_key_pressed(KEY_E))
+	p.step(dt,steer,axes,roll,Input.is_key_pressed(KEY_SHIFT),Input.is_key_pressed(KEY_CTRL))
+	if click or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): fire()
+	click = false
+
+func hurt_player(value:float):
+	if hurt>0 or p.pivot>0: return
+	hp -= maxf(0,value-shield)
+	shield = maxf(0,shield-value)
+	quiet = 3.7
+	hurt = .42
+	p.shake = .48
+	score_audio.play("hit")
+
+func hit(f:Dictionary,value:float):
+	f.hp -= value
+	f.evade = .65
+	confirm = .15
+	if f.hp>0: return
+	fx.blast(f.node.position,13 if f.heavy else 8,2)
+	score_audio.play("kill")
+	points += 300 if f.heavy else 150
+	charge = minf(1.,charge+.09)
+	kills += 1
+	f.node.queue_free()
+	foes.erase(f)
+	if target==f: cycle()
+
+func discharge():
+	if charge<1:
+		note("SKIM ROCKS OR ENEMIES TO CHARGE")
+		return
+	charge = 0
+	shield = minf(60,shield+20)
+	fx.blast(p.position,12,3)
+	score_audio.play("burst")
+	var origin:Vector3 = p.position
+	for f in foes.duplicate():
+		if origin.distance_to(f.node.position)<285 or p.position.distance_to(f.node.position)<215:
+			fx.beam(origin,f.node.position,2)
+			origin = f.node.position
+			hit(f,95)
+	shots.clear()
+	note("ARC CASCADE")
+
+func fire():
+	if cd>0 or jammed: return
+	cd = .105
+	heat += .077
+	if heat>=1: jammed = true
+	var a:Vector3 = p.position
+	var forward:Vector3 = -p.basis.z
+	var b := a+forward*720
+	var victim := {}
+	var best_dot := .987
+	var relay = null
+	if sector==2 and not endless:
+		for n in pods:
+			var d:Vector3 = n.position-a
+			if d.length()<440 and d.normalized().dot(forward)>.985:
+				relay = n
+				b = n.position
+				break
+	if not relay:
+		for f in foes:
+			var d:Vector3 = f.node.position-a
+			var dot := forward.dot(d.normalized())
+			if d.length()<650 and dot>best_dot:
+				best_dot = dot
+				victim = f
+				b = f.node.position
+	for r in belt.rocks:
+		var c := Vector3(r.x,r.y,r.z)
+		var foot := Geometry3D.get_closest_point_to_segment(c,a,b)
+		if foot.distance_to(c)<r.w*.9:
+			b = foot
+			relay = null
+			victim = {}
+	for i in [-1,1]:
+		fx.beam(a+p.basis*Vector3(i*3.1,0,-2),b,0)
+	score_audio.play("pulse")
+	if relay:
+		var lives:int = relay.get_meta("hp",6)-1
+		relay.set_meta("hp",lives)
+		confirm = .13
+		if lives<=0:
+			pods.erase(relay)
+			fx.blast(b,24,2)
+			relay.queue_free()
+			points += 500
+			score_audio.play("kill")
+			if pods.is_empty(): note("SHIELD DOWN   /   ALIGN WITH CORE")
+	elif not victim.is_empty():
+		hit(victim,17)
+		score_audio.play("impact")
+
+func skim(id:int,dist:float):
+	if dist<24 and p.v.length()>56 and graze.get(id,-10.)+4.<time:
+		graze[id] = time
+		points += 90
+		charge = minf(1,charge+.36)
+		p.reserve = minf(1,p.reserve+.25)
+		score_audio.play("gate")
+		note("SLIPSTREAM    +90" if charge<1 else "ARC READY   /   R")
+
+func collide():
+	for r in belt.rocks:
+		var c := Vector3(r.x,r.y,r.z)
+		var dist:float = p.position.distance_to(c)-r.w
+		if dist<2:
+			var n:Vector3 = (p.position-c).normalized()
+			p.position = c+n*(r.w+2.1)
+			if n.dot(p.v)<0: p.v = p.v.bounce(n)*.68
+			hurt_player(19)
+		else: skim(hash(c),dist)
+	if capital:
+		var rel:Vector3 = p.position-capital.position
+		var radius := Vector2(rel.x,rel.y).length()
+		if sector==1 and radius<16 and absf(rel.z)<48:
+			p.position.y = capital.position.y+17
+			hurt_player(12)
+		if sector==2 and step!=3 and radius<39 and absf(rel.z)<108:
+			if radius>12 or pods.size():
+				hurt_player(28)
+				p.position = capital.position+Vector3(0,0,177)
+				p.v = Vector3.ZERO
+				p.basis = Basis.IDENTITY
+				step = 0
+				note("CORE BLOCKED" if pods.size() else "MISSED ENTRY   /   REALIGN")
+
+func combat(dt:float):
+	var convoy := sector==1 and not endless
+	for f in foes:
+		var n:Node3D = f.node
+		var bomber:bool = convoy and f.escort
+		var dest:Vector3 = capital.position if bomber else p.position
+		var rel := dest-n.position
+		var d := rel.length()
+		var dir := rel.normalized()
+		f.cool -= dt
+		f.run -= dt
+		f.evade -= dt
+		if d<52 and f.run<-.8: f.run = 1.8
+		var course := dir
+		if f.run>0:
+			course = (-n.basis.z+n.basis.x*0.14).normalized()
+		else:
+			course = (dir+n.basis.x*sin(time*1.8+f.phase)*(.77 if f.evade>0 else .15)+n.basis.y*.06*cos(time+f.phase)).normalized()
+		var up := n.basis.y if absf(course.dot(n.basis.y))<.95 else n.basis.x
+		n.basis = n.basis.slerp(Basis.looking_at(course,up),dt*(1.45 if f.heavy else 2.2)).orthonormalized()
+		f.vel = -n.basis.z*(49 if f.heavy else 78)
+		n.position += f.vel*dt
+		skim(n.get_instance_id(),n.position.distance_to(p.position))
+		if f.cool<=0 and d<465 and -n.basis.z.dot(dir)>.72:
+			var aim:Vector3 = dest+(Vector3.FORWARD*27 if bomber else p.v)*d/355.
+			var path := (aim-n.position).normalized()
+			shots.append({"pos":n.position,"v":path*325,"life":1.7,"bomb":bomber,"heavy":f.heavy,"tail":0.})
+			f.cool = rng.randf_range(1.7,3.3) if not bomber else rng.randf_range(2.4,4.2)
+			score_audio.play("enemy")
+	for b in shots.duplicate():
+		var a:Vector3 = b.pos
+		b.pos += b.v*dt
+		b.life -= dt
+		b.tail -= dt
+		if b.tail<=0:
+			b.tail = .055
+			fx.beam(a-b.v*.045,b.pos+b.v*.025,1)
+		var nearest := Geometry3D.get_closest_point_to_segment(p.position,a,b.pos)
+		if nearest.distance_to(p.position)<6:
+			hurt_player(17 if b.heavy else 10)
+			b.life = -1
+		elif convoy and b.bomb and b.pos.distance_to(capital.position)<18:
+			cargo -= 3.6
+			fx.blast(b.pos,6,2)
+			b.life = -1
+		if b.life<0: shots.erase(b)
+	wing_timer -= dt
+	for i in friends.size():
+		var ally = friends[i]
+		var side := 1 if i==1 else -1
+		var slot:Vector3 = p.position+p.basis*Vector3(side*(22+sin(time)*7),3+6*sin(time*1.3+side),-28-14*cos(time))
+		if convoy: slot = capital.position+Vector3(49*side,26*sin(time*.6+side),-70*cos(time*.3))
+		var diff:Vector3 = slot-ally.position
+		ally.position += diff.limit_length(dt*183)
+		var tangent:Vector3 = (diff+p.v*.24).normalized()
+		if tangent.length()>.9 and absf(tangent.y)<.99:
+			ally.basis = ally.basis.slerp(Basis.looking_at(tangent),dt*3).orthonormalized()
+		if wing_timer<=0 and not foes.is_empty():
+			var foe:Dictionary = foes[i%foes.size()]
+			if foe.node.position.distance_to(ally.position)<360:
+				fx.beam(ally.position,foe.node.position,3)
+				hit(foe,7)
+	if wing_timer<=0: wing_timer = .93
+
+func mission(dt:float):
+	if hp<=0 or cargo<=0:
+		change("lost")
+		return
+	if endless:
+		if foes.is_empty():
+			round_no += 1
+			squad(mini(4+round_no*2,20))
+			hp = minf(100,hp+20)
+			note("SECTOR REINFORCED")
+		return
+	var distance:float = p.position.distance_to(objective())
+	spawn_timer -= dt
+	if spawn_timer<=0 and foes.size()<=3:
+		spawn_timer = 8
+		squad(3)
+	match sector:
+		0:
+			if distance<28:
+				if pods.is_empty(): complete()
+				else:
+					var pod = pods.pop_front()
+					pod.queue_free()
+					score_audio.play("gate")
+					charge = minf(1,charge+.28)
+					shield = minf(60,shield+18)
+					points += 400
+					note("PILOT ABOARD    +400")
+		1:
+			capital.position.z -= dt*27
+			if capital.position.z<=-950: complete()
+		2:
+			if not pods.is_empty(): return
+			var side := Vector2(p.position.x,p.position.y).length()
+			if step==0 and distance<22: step = 1
+			if step==1 and side<12 and p.position.z<capital.position.z+108:
+				step = 2
+				score_audio.play("gate")
+				note("REACTOR BREACH")
+			if step==2 and p.position.z>capital.position.z+110: step = 0
+			if step==2 and p.position.z<capital.position.z-113:
+				step = 3
+				fx.blast(capital.position,134,2)
+				score_audio.play("kill")
+				capital.hide()
+				gate = big(2,Vector3(68,20,-940))
+				note("CORE DOWN    /    ESCAPE")
+			elif step==3 and distance<24: complete()
+
+func complete():
+	points += maxi(500,3000-int(time*24))+int(hp*4)
+	change("win" if sector==2 else "clear")
+
+func bot(dt:float):
+	var goal := objective()
+	var axes := Vector3.ZERO
+	var steering := Vector2.ZERO
+	var boost := false
+	var drift := false
+	if sector==1 or endless:
+		if not target.is_empty():
+			goal = target.node.position
+			steering = aim_at(goal)
+			axes.z = clampf((p.position.distance_to(goal)-140)/130,-.91,1)
+			axes.x = .38*sin(time*1.4)
+			drift = time>3 and fmod(time,7)<.75
+		else:
+			steering = aim_at(capital.position+Vector3(60,30,-40))
+			axes.z = -.65
+	elif goal.is_finite():
+		steering = aim_at(goal)
+		var d:float = goal.distance_to(p.position)
+		var angle:float = -p.basis.z.dot((goal-p.position).normalized())
+		axes.z = clampf((d-125)/125,-.97,.75) if angle>.80 else -.97
+		boost = d>380 and angle>.95
+		if sector==2 and pods.size(): axes.z = -.75
+		if sector==2 and step==2: axes.z = .6
+	p.step(dt,steering,axes,0,boost,drift)
+	if heat<.92: fire()
+	if charge>=1 and sector!=2: discharge()
+
+func _physics_process(dt):
+	if quitting: return
+	if mode=="title":
+		p.craft.rotate_y(dt*.18)
+		p.craft.fly(dt,.45,0,false)
+		return
+	if mode!="play": return
+	time += dt
+	total += dt
+	cd -= dt
+	quiet -= dt
+	confirm -= dt
+	notice -= dt
+	hurt -= dt
+	if quiet<=0: shield = minf(60,shield+dt*5)
+	heat = maxf(0,heat-dt*(.65 if jammed else .29))
+	if jammed and heat<.16: jammed = false
+	if filming or bench: reel(dt)
+	elif testing: bot(dt)
+	else: controls(dt)
+	collide()
+	combat(dt)
+	score_audio.drive(dt,p.engine/157.,p.boosting,minf(1,.24+foes.size()*.067+heat*.31))
+	if not filming and not bench: mission(dt)
+
+func reel(dt:float):
+	var stage := mini(2,int(total/(5. if filming else 12.)))
+	if sector!=stage:
+		sector = stage
+		start()
+	if bench:
+		bot(dt)
+		hp = 100
+		if int(time*2.)%4==0: fire()
+		return
+	if sector==0:
+		p.step(dt,Vector2(.16*sin(time*2.6),-.06*cos(time*3)),Vector3(0,0,.15),.14*sin(time*2),time>2 and time<2.8,false)
+		if time<2.2:
+			cam.position = p.position+p.basis*Vector3(-11+time*2,3, -7+time*8)
+			cam.look_at(p.position-p.basis.z*2)
+		if time>1.3: fire()
+	if sector==1:
+		if time<.1 and p.position.z> -15:
+			p.position = Vector3(28,-12,-24)
+			p.view(1)
+		bot(dt)
+		if time>2.6 and time<2.66 and p.pivot_cd<=0: p.reverse()
+	if sector==2:
+		if pods.size():
+			for n in pods: n.hide()
+			pods.clear()
+		p.step(dt,Vector2.ZERO,Vector3(0,0,.36),.14*sin(time*2),time>2.4,false)
+		if time<2: fire()
+		if p.position.z< -640 and capital.visible:
+			capital.hide()
+			fx.blast(capital.position,122,2)
+			score_audio.play("kill")
+		if time>4.2:
+			cam.position = p.position+Vector3(10,3,-14)
+			cam.look_at(p.position)
+
+func _process(_dt):
+	if quitting: return
+	if testing:
+		if mode in ["clear","win","lost"] or time>98:
+			print("SECTOR ",sector," ",mode," t=",time," HP=",hp," kills=",kills," nav=",objective()," pos=",p.position," step=",step)
+			if mode=="clear":
+				sector += 1
+				start()
+			elif mode=="win":
+				print("STARFALL_PASS ",points)
+				finish(0)
+			else: finish(1)
+	if bench:
+		var now := Time.get_ticks_usec()
+		if last and total>3: frames.append((now-last)*.001)
+		last = now
+		if total>=36:
+			frames.sort()
+			var sum := 0.
+			for t in frames: sum+=t
+			result = "%s  %s  %.1f FPS   P99 %.2f ms"%[RenderingServer.get_video_adapter_name(),get_viewport().get_texture().get_size(),1000*frames.size()/sum,frames[int(.99*frames.size())]]
+			var file = FileAccess.open("user://benchmark.txt",FileAccess.WRITE)
+			file.store_line(result)
+			print(result)
+			bench = false
+			auto = false
+			change("pause")
+
+func finish(code:int):
+	quitting = true
+	score_audio.queue_free()
+	await get_tree().process_frame
+	OS.delay_msec(230)
+	await get_tree().process_frame
+	get_tree().quit(code)
