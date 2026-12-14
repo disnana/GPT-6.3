@@ -33,6 +33,31 @@ func run():
 	var velocity:Vector3 = g.p.v
 	for i in 70: g.p.step(1./120.,Vector2.RIGHT,Vector3.ZERO,0.,false,false)
 	check(g.p.free_flight and g.p.v==velocity and absf(g.p.basis.z.x)>.8,"rotating without pulling velocity")
+	var r = g.reactor
+	g.p.priority = g.p.COOLING
+	r.energy = 50.
+	g.heat = .15
+	r.tick(g,2.)
+	check(not r.cold,"hot engine")
+	g.heat = 0.
+	r.tick(g,1.)
+	var energy:float = r.energy
+	var contact:Vector3 = g.p.position
+	g.p.position += Vector3.RIGHT*16.
+	r.tick(g,.3)
+	check(r.cold and r.last_contact==contact and r.energy==energy,"cold drift freezes contact and generation")
+	check(r.hidden_from(g.p.position+Vector3.UP*181.,g.p.position) and not r.hidden_from(g.p.position+Vector3.UP*179.,g.p.position),"sensor range")
+	# A ramming drone reaching stale coordinates cannot damage a distant ship.
+	g.p.position = contact+Vector3.RIGHT*260.
+	f.node.position = contact
+	f.type = 2
+	f.aux = 0.
+	f.think = 0.
+	var shield:float = g.shield
+	g.combat(1./120.)
+	check(g.shield==shield and f.aux==0. and f.node.basis.is_finite(),"no collision at stale contact")
+	g.arsenal.trigger(g)
+	check(not r.cold and r.settle==0.,"firing reveals ship")
 	g.touch_key(KEY_L)
 	check(not g.p.free_flight,"resume assist")
 	g.pods.pop_back()

@@ -4,7 +4,7 @@
 
 作業ブランチは disnana/GPT-6.3 の starfall のみ。main は VESPER。GitHubの最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall) を確認してから開始する。言語は日本語。ユーザーは積極的な並行開発、PCの画質と効率の両立、iPhoneの操作対応を希望。iOSビルドの依頼はない。参考作品の具体的な人物や機体名、固有の場面を移植せず、傭兵生活と機体操作をオリジナルとして設計する。
 
-- まず README.md と DESIGN.md、次に main.gd を読む。前回の基点は 9c98566。今回の主要な統合は eb2d53d（交易・陣形・母船）、4c7b087（録画・負荷計測）、dadfd94（タッチ・海賊・依頼主）、e740d6b（日本語・操縦席・電源系統・レーダー・高速航行）。以降の履歴には飛行補助の切替、シールド突破と無線がある。
+- まず README.md と DESIGN.md、次に main.gd を読む。前回の基点は 9c98566。今回の主要な統合は eb2d53d（交易・陣形・母船）、4c7b087（録画・負荷計測）、dadfd94（タッチ・海賊・依頼主）、e740d6b（日本語・操縦席・電源系統・レーダー・高速航行）。以降の履歴には飛行補助の切替、シールド突破、無線、冷却優先と慣性飛行を組み合わせた低出力潜航がある。
 - Godot 4.8 stable 標準版。godot --headless --import の後に bash tools/test.sh。通常3作戦の最終自動試験は30,536点。操縦試験と120機のボス撃破シミュレーションは別。headlessの負荷試験は機能確認だけで、FPSは報告しない。
 - テストは練習モードで実行し、通常の user://pilot.cfg を上書きしない。通常プレイ時に古いセーブを読み、新しい項目には既定値を適用する。市場の出撃費を先に引き、納品時に母港・現金を保存する。未納品分は再出撃で復元しない。
 - 入力は main.gd、touch_menu.gd、touch_flight.gd。タッチ描画確認は godot --rendering-method mobile --rendering-driver vulkan --resolution 1136x524 --script tools/touch.gd -- --capture で user://touch-*.png を確認。PC向けは通常のForward+も確認する。

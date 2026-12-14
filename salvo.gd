@@ -104,6 +104,7 @@ func _launch() -> void:
 		missiles.append({"node":dart,"target":locks[i],"dir":dir,"age":0.,"power":power})
 	locks.clear()
 	cooldown=RELOAD
+	g.reactor.reveal()
 	g.score_audio.play("burst")
 	g.p.shake=maxf(g.p.shake,.11)
 

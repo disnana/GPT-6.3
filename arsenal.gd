@@ -95,6 +95,7 @@ func trigger(g):
 	_emit(g)
 
 func _emit(g):
+	g.reactor.reveal()
 	timers[index] = PERIOD[index]
 	g.cd = .055 if overdrive>0 else .105
 	var a:Vector3 = g.p.position

@@ -93,6 +93,7 @@ func tick(g,dt:float):
 		g.note("G   /   RETURN TO ANCHOR")
 
 func transfer(g,pose:Transform3D,v:Vector3):
+	g.reactor.reveal()
 	g.fx.blast(g.p.position,20,3)
 	g.fx.beam(g.p.position,pose.origin,3)
 	g.p.transform = pose

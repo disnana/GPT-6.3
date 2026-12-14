@@ -391,7 +391,7 @@ func play():
 	label("%03d m/s"%g.p.v.length(),p,19,ICE,0.5)
 	meter(p+Vector2(-88,13),176,5,g.p.reserve,RED if g.p.locked else AQUA,8)
 	if g.p.coasting or g.p.boosting:
-		label("ASSIST OFF" if g.p.free_flight else ("DRIFT" if g.p.coasting else "BOOST"),p+Vector2.UP*28,14,AQUA,0.5)
+		label(inertia_label() if g.p.free_flight else ("DRIFT" if g.p.coasting else "BOOST"),p+Vector2.UP*28,14,AQUA,0.5)
 
 func mobile_instruments():
 	var bounds:Rect2 = g.safe_rect()
@@ -428,9 +428,14 @@ func mobile_instruments():
 		var bottom := minf(bounds.end.y,size.y-70) if g.p.view_id==1 else bounds.end.y
 		draw_rect(Rect2(c.x-151,bottom-65,302,36),Color(INK,.82))
 		label(system_name+"    /    %d%% HEAT"%roundi(100*g.heat),Vector2(c.x,bottom-40),18,RED if g.jammed else ICE,.5)
-		if g.p.free_flight: label("ASSIST OFF",Vector2(c.x,bottom-78),16,AMBER,.5)
+		if g.p.free_flight: label(inertia_label(),Vector2(c.x,bottom-78),16,AMBER,.5)
 		if g.salvo.scanning: g.salvo.draw(self)
 	g.pad.draw(self,bounds)
+
+func inertia_label()->String:
+	if g.reactor.cold: return "COLD RUN"
+	if g.reactor.settle>0: return "COOLING DOWN"
+	return "ASSIST OFF"
 
 func _draw():
 	if not g or g.filming: return

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Keep persistent identifiers and simulated actions independent of the UI language.
 const EXTRA = {
+	"COLD RUN":"低出力潜航","COOLING DOWN":"潜航準備",
 	"ASSIST":"飛行補助","ASSIST OFF":"飛行補助オフ","ASSIST OFF    /    INERTIA":"飛行補助オフ　慣性飛行",
 	"ASSIST ON    /    CRUISE":"飛行補助オン　巡航復帰","SHIELD DOWN    /    CLOSE TO 125 m":"敵シールド消失　125 m以内で追撃",
 	"BREACH x1.65":"追撃 ×1.65","BREACH    /    x1.65":"至近追撃　×1.65","DISENGAGE":"離脱",

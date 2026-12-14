@@ -751,6 +751,8 @@ func combat(dt:float):
 		var bomber:bool = convoy and f.escort
 		var dest:Vector3 = capital.position if bomber else p.position
 		if not bomber and career.frame==3 and encounter.buff>0: dest = encounter.decoy.position
+		var lost:bool = not bomber and dest==p.position and reactor.hidden_from(n.position,p.position)
+		if lost: dest = reactor.last_contact
 		var rel := dest-n.position
 		var d := rel.length()
 		var dir := rel.normalized()
@@ -762,15 +764,15 @@ func combat(dt:float):
 		barrier.step(f,dt)
 		f.break_cd -= dt
 		if f.think<=0:
-			brain.think(self,f,dest,Vector3.FORWARD*27 if bomber else p.v,bomber)
-		if f.type>=0: encounter.special(self,f,dt,dir,d)
+			brain.think(self,f,dest,Vector3.FORWARD*27 if bomber else (Vector3.ZERO if lost else p.v),bomber)
+		if f.type>=0 and not (lost and f.type==2): encounter.special(self,f,dt,dir,d)
 		var course:Vector3 = f.course
 		var up := n.basis.y if absf(course.dot(n.basis.y))<.95 else n.basis.x
 		n.basis = n.basis.slerp(Basis.looking_at(course,up),dt*(1.45 if f.heavy else 2.2)).orthonormalized()
 		f.vel = -n.basis.z*(158 if f.type==2 else (49 if f.heavy else 78))*(.17 if f.slow>0 else 1.)
 		n.position += f.vel*dt
 		skim(n.get_instance_id(),n.position.distance_to(p.position))
-		if f.type!=2 and f.cool<=0 and f.slow<=0 and d<465 and -n.basis.z.dot(dir)>.72:
+		if not lost and f.type!=2 and f.cool<=0 and f.slow<=0 and d<465 and -n.basis.z.dot(dir)>.72:
 			if not brain.can_fire(self,f):
 				f.cool = .16
 				continue
