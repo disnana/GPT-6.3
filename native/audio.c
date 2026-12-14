@@ -18,8 +18,9 @@ static struct {
     Voice voices[VOICES];
     uint32_t seed;
     int tick, remaining, echo_index;
-    float echo[DELAY][2], air, rumble, phase, gain, volume, drive, rpm, intensity, engine_gain;
-    bool flying, cold;
+    float echo[DELAY][2][2], level[2], target[2], air, rumble, phase, gain, volume, drive, rpm, intensity,
+        engine_gain;
+    bool flying, cold, scoring;
 } mix;
 
 static float clamp01(float x) { return x > 1 ? 1 : (x > 0 ? x : 0); }
@@ -29,8 +30,10 @@ static float hz(int note) { return 440.f * exp2f((note - 69) / 12.f); }
 // for voice stealing; unplayed arpeggio notes count at their full amplitude.
 static void tone(float freq, float sweep, float gain, float seconds, float air, float pan, float delay,
                  bool pad) {
-    Voice *v = mix.voices;
-    for (int i = 0; i < VOICES; ++i) {
+    // Independent pools prevent a busy firefight from dropping the melody.
+    int base = mix.scoring ? 0 : VOICES / 2;
+    Voice *v = &mix.voices[base];
+    for (int i = base; i < base + VOICES / 2; ++i) {
         Voice *a = &mix.voices[i];
         if (!a->length) {
             v = a;
@@ -89,8 +92,11 @@ static void SDLCALL render(void *unused, Uint8 *stream, int bytes) {
     (void)unused;
     float *out = (float *)stream;
     for (int frame = 0; frame < bytes / (int)(2 * sizeof(float)); ++frame) {
-        if (mix.remaining == 0)
+        if (mix.remaining == 0) {
+            mix.scoring = true;
             pulse();
+            mix.scoring = false;
+        }
         --mix.remaining;
         mix.gain += .002f * (mix.volume - mix.gain);
         mix.intensity += .00005f * ((mix.flying ? 1.f : 0.f) - mix.intensity);
@@ -105,7 +111,7 @@ static void SDLCALL render(void *unused, Uint8 *stream, int bytes) {
             mix.phase -= tau;
         float engine = (.025f + .048f * mix.rpm) * mix.intensity * mix.engine_gain *
                        (sinf(mix.phase) + .42f * sinf(2 * mix.phase) + 3 * mix.rumble + .25f * mix.air);
-        float l = 0, r = 0;
+        float stereo[2][2] = {{0}};
         for (int i = 0; i < VOICES; ++i) {
             Voice *v = &mix.voices[i];
             if (!v->length)
@@ -131,17 +137,27 @@ static void SDLCALL render(void *unused, Uint8 *stream, int bytes) {
             v->phase += v->freq + v->sweep;
             if (v->phase > tau)
                 v->phase -= tau;
-            l += y * (1 - v->pan);
-            r += y * (1 + v->pan);
+            int bus = i >= VOICES / 2;
+            stereo[bus][0] += y * (1 - v->pan);
+            stereo[bus][1] += y * (1 + v->pan);
             if (v->age >= v->length)
                 v->length = 0;
         }
         // Dotted eighth cross-delay. Saturate before the master fader so
         // even simultaneous impacts can never exceed the requested ceiling.
-        float *tap = mix.echo[mix.echo_index];
-        float left = l + .27f * tap[1], right = r + .27f * tap[0];
-        tap[0] = left;
-        tap[1] = right;
+        float left = 0, right = 0;
+        for (int bus = 0; bus < 2; bus++) {
+            float *tap = mix.echo[mix.echo_index][bus];
+            float l = stereo[bus][0] + .27f * tap[1];
+            float r = stereo[bus][1] + .27f * tap[0];
+            tap[0] = l;
+            tap[1] = r;
+            float diff = mix.target[bus] - mix.level[bus];
+            mix.level[bus] = fabsf(diff) < .00001f ? mix.target[bus] : mix.level[bus] + .003f * diff;
+            left += l * mix.level[bus];
+            right += r * mix.level[bus];
+        }
+        engine *= mix.level[1];
         mix.echo_index = (mix.echo_index + 1) % DELAY;
         *out++ = .82f * mix.gain * tanhf(left + engine);
         *out++ = .82f * mix.gain * tanhf(right + engine);
@@ -158,6 +174,7 @@ void audio_init(void) {
     }
     memset(&mix, 0, sizeof mix);
     mix.seed = 99;
+    mix.target[0] = mix.target[1] = 1;
     SDL_AudioSpec spec = {
         .freq = RATE, .format = AUDIO_F32SYS, .channels = 2, .samples = 512, .callback = render};
     device = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
@@ -167,6 +184,15 @@ void audio_init(void) {
         return;
     }
     SDL_PauseAudioDevice(device, 0);
+}
+
+void audio_mix(float music, float effects) {
+    if (!device)
+        return;
+    SDL_LockAudioDevice(device);
+    mix.target[0] = clamp01(music);
+    mix.target[1] = clamp01(effects);
+    SDL_UnlockAudioDevice(device);
 }
 
 void audio_close(void) {
@@ -183,6 +209,10 @@ void audio_event(int event) {
         return;
     SDL_LockAudioDevice(device);
     switch (event) {
+    case 5:
+        tone(622, -134, .068f, .096f, .66f, -.12f, 0, false);
+        tone(830, 0, .048f, .125f, .25f, .12f, .064f, false);
+        break;
     case 0:
         tone(740, 24, .085f, .10f, 0, 0, 0, false);
         break;

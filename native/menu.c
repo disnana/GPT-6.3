@@ -24,10 +24,8 @@ static const char *tag[] = {"", "CONTRACTS", "HANGAR",  "PREFERENCES",     "FLIG
                             "", "PAUSED",    "DEBRIEF", "ORBITAL SERVICES"};
 static const char *home[] = {"出撃する", "格納庫", "母港施設", "環境設定", "操縦ガイド", "終了"};
 static const char *sub[] = {"SORTIE", "HANGAR", "OPERATIONS", "SETTINGS", "FLIGHT MANUAL", "QUIT"};
-static const char *settings[] = {"音量", "視点", "レーダー", "旋回感度", "フレーム上限", "戻る"};
 static const char *pause_rows[] = {"飛行を再開", "再出撃", "作戦を離脱"};
 static const int upgrades[] = {260, 540, 900, 0};
-static const int ranges[] = {300, 600, 1200, 0};
 static void page(App *a, enum Page p) {
     a->page = p;
     a->row = p == HANGAR ? a->p.model : p == CONTRACT ? a->mission : 0;
@@ -68,6 +66,7 @@ void move_row(App *a, int delta) {
     audio_event(0);
 }
 void choose(App *a, int delta) {
+    (void)delta;
     int i = a->row;
     Profile *p = &a->p;
     audio_event(1);
@@ -111,21 +110,6 @@ void choose(App *a, int delta) {
             p->owned |= 1 << i;
         }
         p->model = i;
-        save_profile(a);
-        break;
-    case OPTIONS:
-        if (i == 0)
-            p->volume = (p->volume + delta + 11) % 11;
-        if (i == 1)
-            p->view = (p->view + delta + 3) % 3;
-        if (i == 2)
-            p->range = (p->range + delta + 4) % 4;
-        if (i == 3)
-            p->sensitivity = (p->sensitivity - 1 + delta + 10) % 10 + 1;
-        if (i == 4)
-            p->limit = (p->limit + delta + 3) % 3;
-        if (i == 5)
-            back(a);
         save_profile(a);
         break;
     case GUIDE:
@@ -222,17 +206,6 @@ static void item(const App *a, int i, const char *name, const char *info) {
     text(x + 65, y + 17, 26, fg, name);
     right(x + 410, y + 22, 16, active ? INK : DIM, info);
 }
-static void guide(void) {
-    const char *keys[] = {"W / S     A / D", "MOUSE",   "SPACE     TAB", "LMB     SHIFT", "V     M",
-                          "L     C",         "T     J", "G     H",       "Y     ESC"};
-    const char *names[] = {"加減速  ・  横移動",     "旋回  ・  上下操作",       "追尾  ・  目標切替",
-                           "射撃  ・  ブースト",     "視点  ・  レーダー距離",   "自動操縦  ・  慣性飛行",
-                           "電力配分  ・  緊急給電", "編隊ワープ  ・  高速航行", "陣形変更  ・  一時停止"};
-    for (int i = 0; i < 9; i++) {
-        text(102, 274 + 44 * i, 19, ICE, keys[i]);
-        text(319, 271 + 44 * i, 23, PAPER, names[i]);
-    }
-}
 void menu(App *a) {
     enum Page p = a->page;
     char buf[128];
@@ -260,8 +233,7 @@ void menu(App *a) {
         spaced(99, 146, 17, 5, GOLD, tag[p]);
         text(93, 184, 53, PAPER, head[p]);
     }
-    if (p == GUIDE)
-        guide();
+
     if (p == CONTRACT) {
         const char *modes[] = {"通常作戦", "無限迎撃", "ボス連戦", "軌道戦役"};
         snprintf(buf, sizeof buf, "◀    %s    ▶      %d / 4      左右で変更", modes[a->mode], a->mode + 1);
@@ -322,21 +294,6 @@ void menu(App *a) {
             else
                 snprintf(buf, sizeof buf, "%d CR", upgrades[a->p.reactor]);
         }
-        if (p == OPTIONS) {
-            name = settings[j];
-            if (j == 0)
-                snprintf(buf, sizeof buf, "%d %%", a->p.volume * 10);
-            if (j == 1)
-                strcpy(buf, (const char *[]){"追尾視点", "操縦席", "近接視点"}[a->p.view]);
-            if (j == 2)
-                snprintf(buf, sizeof buf, "%d m", ranges[a->p.range]);
-            if (j == 2 && a->p.range == 3)
-                strcpy(buf, "非表示");
-            if (j == 3)
-                snprintf(buf, sizeof buf, "%d / 10", a->p.sensitivity);
-            if (j == 4)
-                snprintf(buf, sizeof buf, "%d FPS", (int[]){60, 120, 240}[a->p.limit]);
-        }
         if (p == PAUSE)
             name = pause_rows[j];
         if (p == REPORT)
@@ -386,8 +343,8 @@ void menu(App *a) {
     box(96, 817, 1408, 1, 0xc0def257);
     text(96, 838, 18, DIM,
          a->save_error ? "保存できません"
-         : a->touch    ? "項目をタップして選択"
-                       : "↑ ↓   選択        ENTER   決定        ESC   戻る");
+
+                       : "↑ ↓   選択        ENTER   決定        ESC   戻る        F3   EN / 日本語");
     snprintf(buf, sizeof buf, "任務達成    %03d      /      ORBIT   07", a->p.missions);
     right(1501, 839, 17, DIM, buf);
 }

@@ -4,6 +4,7 @@
 #include "career_state.h"
 #include "fleet_state.h"
 #include "market_state.h"
+#include "radio_state.h"
 #include "star.h"
 enum Page { HOME, CONTRACT, HANGAR, OPTIONS, GUIDE, FLIGHT, PAUSE, REPORT, HUB };
 typedef struct {
@@ -14,14 +15,15 @@ typedef struct {
     int level, gear[6], deal, rep, fulfilled[6], medals[5], records[5], trophies[5], count, carrier;
     int port, prices[3], trips, freight, destination, mask, linked;
     Wing wing[120];
+    int music, effects, vsync, aa, quality, glow, motion, language;
 } Profile;
 typedef struct {
     enum Page page;
     Profile p;
     Game g;
     int row, mission, reward;
-    bool end, touch, preview, save_error;
-    float time, entered;
+    bool end, preview, save_error;
+    float time, entered, spool;
     char *dir;
     int op, cursor, column, option, mode, wave, deployed, nav;
     Vec waypoint;
@@ -32,6 +34,7 @@ typedef struct {
     fleetState fleet;
     marketState market;
     arsenalState arsenal;
+    radioState radio;
 } App;
 void menu(App *a);
 void choose(App *a, int delta);
@@ -42,3 +45,14 @@ void load_profile(App *a);
 void save_profile(App *a);
 void finish(App *a);
 void playfield(App *a);
+void options_draw(App *);
+void options_key(App *, SDL_Keycode);
+void options_tap(App *, float x, float y, bool press);
+void guide_draw(App *);
+void guide_key(App *, SDL_Keycode);
+void radio_start(App *);
+void radio_tick(App *, float dt);
+void radio_hud(App *);
+bool read_godot(Profile *, const char *);
+int import_profile(const char *);
+int import_test(void);

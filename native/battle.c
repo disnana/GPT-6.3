@@ -352,12 +352,12 @@ static void boss_overlay(const Game *g, const battleState *b) {
     char msg[96];
     snprintf(msg, sizeof msg, "%s     /     第 %d 形態     %d %%", names[b->type], b->phase,
              (int)ceilf(100 * u->hp / b->maximum));
-    box(465, 782, 516, 83, 0x071426e8);
-    center(723, 793, 20, tint, msg);
-    box(483, 827, 480, 9, 0x355165ffu);
-    box(483, 827, 480 * u->hp / b->maximum, 9, tint);
+    box(465, 764, 516, 61, 0x071426e8);
+    center(723, 771, 20, tint, msg);
+    box(483, 804, 480, 9, 0x355165ffu);
+    box(483, 804, 480 * u->hp / b->maximum, 9, tint);
     for (int j = 0; j < 2; j++)
-        box(483 + 480 * (j ? .68f : .32f), 824, 3, 15, INK);
+        box(483 + 480 * (j ? .68f : .32f), 802, 3, 15, INK);
     float x, y, z;
     bool seen = project(g, u->pos, &x, &y, &z);
     if (seen && z > 15) {

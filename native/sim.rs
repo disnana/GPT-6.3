@@ -23,6 +23,17 @@ pub struct Unit {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct EnemyBolt {
+    pos: Vec,
+    vel: Vec,
+    life: f32,
+    damage: f32,
+    heavy: i32,
+    guard: i32,
+}
+
+#[repr(C)]
 pub struct Game {
     pos: Vec,
     vel: Vec,
@@ -81,6 +92,10 @@ pub struct Game {
     stasis: [f32; 256],
     overdrive: f32,
     hull_hits: i32,
+    bolts: [EnemyBolt; 192],
+    bolt_count: i32,
+    guard_cd: [f32; 256],
+    bank: f32,
 }
 
 #[repr(C)]
@@ -94,6 +109,8 @@ pub struct Input {
     boost: i32,
     track: i32,
     action: i32,
+    climb: f32,
+    bank: f32,
 }
 
 fn v(x: f32, y: f32, z: f32) -> Vec {
@@ -141,6 +158,24 @@ const IMPACT: [f32; 5] = [1., 0.90, 1.05, 0.96, 1.23];
 const HULL: [f32; 5] = [100., 76., 160., 85., 110.];
 const SHIELD: [f32; 5] = [60., 42., 90., 54., 50.];
 
+// First intersection with a sphere in relative coordinates, including overlap.
+fn contact_time(offset: Vec, velocity: Vec, radius: f32) -> f32 {
+    let c = offset.dot(offset) - radius * radius;
+    if c <= 0. {
+        return 0.;
+    }
+    let b = offset.dot(velocity);
+    if b >= 0. {
+        return f32::INFINITY;
+    }
+    let disc = b * b - velocity.dot(velocity) * c;
+    if disc < 0. {
+        f32::INFINITY
+    } else {
+        c / (disc.sqrt() - b)
+    }
+}
+
 impl Game {
     fn power(&self) -> f32 {
         IMPACT[self.model as usize]
@@ -170,7 +205,9 @@ impl Game {
     fn basis(&self) -> (Vec, Vec, Vec) {
         let (s, c) = self.yaw.sin_cos();
         let (h, t) = self.pitch.sin_cos();
-        (v(c, 0., -s), v(-s * h, t, -c * h), v(s * t, h, c * t))
+        let (r, u) = (v(c, 0., -s), v(-s * h, t, -c * h));
+        let (b, a) = self.bank.sin_cos();
+        (r * a + u * b, u * a - r * b, v(s * t, h, c * t))
     }
 
     fn spawn(&mut self, kind: i32, pos: Vec) {
@@ -293,8 +330,10 @@ impl Game {
 
     fn fly(&mut self, input: Input, dt: f32) {
         let model = self.model as usize;
-        let mut turn = input.turn;
-        let mut lift = input.lift;
+        self.bank = (self.bank + input.bank * dt * 1.85) % std::f32::consts::TAU;
+        let (s, c) = self.bank.sin_cos();
+        let mut turn = c * input.turn - s * input.lift;
+        let mut lift = s * input.turn + c * input.lift;
         let mut cruise = 72. + input.throttle * 65.;
         let tracking = self.target >= 0 && (self.assist == 1 || input.track != 0);
         if tracking {
@@ -325,7 +364,7 @@ impl Game {
             self.pitch = (self.pitch + lift.clamp(-1., 1.) * dt * agility).clamp(-1.53, 1.53);
             self.roll += (-turn.clamp(-1., 1.) * 0.67 - input.strafe * 0.32 - self.roll) * dt * 7.;
         }
-        let (right, _, forward) = self.basis();
+        let (right, up, forward) = self.basis();
         let boosting = input.boost != 0 && self.boost > 0. && self.hyper == 0.;
         if self.hyper > 0. {
             cruise = 560.;
@@ -341,10 +380,12 @@ impl Game {
         } else if self.skill_active > 0. && model == 1 {
             forward * 330.
         } else if self.inertia != 0 && !boosting && self.hyper == 0. && !tracking {
-            (self.vel + (right * input.strafe + forward * input.throttle) * dt * 88.).limit(315.)
+            (self.vel
+                + (right * input.strafe + up * input.climb + forward * input.throttle) * dt * 88.)
+                .limit(315.)
         } else {
             self.vel.blend(
-                forward * cruise + right * input.strafe * 62.,
+                forward * cruise + (right * input.strafe + up * input.climb) * 62.,
                 1. - (-5.4 * dt).exp(),
             )
         };
@@ -423,6 +464,126 @@ impl Game {
         }
     }
 
+    fn launch_bolt(&mut self, shooter: Unit, goal: Vec, lead: Vec, damage: f32) {
+        let index = self.bolt_count as usize;
+        if index >= self.bolts.len() {
+            return;
+        }
+        let speed = if shooter.kind == 1 { 305. } else { 365. };
+        let delta = goal - shooter.pos;
+        // Two iterations estimate time of flight. Heading is fixed at launch.
+        let mut offset = delta;
+        for _ in 0..2 {
+            offset = delta + lead * (offset.len() / speed).min(1.65);
+        }
+        self.bolts[index] = EnemyBolt {
+            pos: shooter.pos,
+            vel: offset.norm() * speed,
+            life: 2.1,
+            damage,
+            heavy: shooter.kind,
+            guard: -1,
+        };
+        self.bolt_count += 1;
+    }
+
+    fn impact(&mut self, damage: f32) {
+        if self.pivot > 0. || self.skill_active > 0. && matches!(self.model, 1 | 2) {
+            return;
+        }
+        let model = self.model as usize;
+        let shield_scale = (SHIELD[model] + 15. * self.gear[2] as f32) / 60.;
+        let absorbed = (self.shield * shield_scale).min(damage);
+        self.shield = (self.shield - absorbed / shield_scale).max(0.);
+        if damage > absorbed {
+            self.hull_hits += 1;
+            self.hp = (self.hp - (damage - absorbed) * 100. / HULL[model]).max(0.);
+        }
+        self.hurt = 1.;
+        self.quiet = 3.7;
+    }
+
+    fn incoming(&mut self, previous: Vec, dt: f32) {
+        let protect = self.order_active > 0. && self.order == 0;
+        let screen = protect || self.formation == 1 && self.order_active <= 0.;
+        // Cache ready pilots once, then only scan on threatening trajectories.
+        let mut guards = [0usize; 256];
+        let mut ready = 0;
+        for i in 0..self.unit_count as usize {
+            if self.units[i].kind != 2 || self.units[i].hp <= 0. {
+                continue;
+            }
+            self.guard_cd[i] = (self.guard_cd[i] - dt).max(0.);
+            if self.guard_cd[i] <= 0. && (screen || self.chip[i] == 2) {
+                guards[ready] = i;
+                ready += 1;
+            }
+        }
+        let convoy = self.mission == 2 && self.units[0].kind == 4 && self.units[0].hp > 0.;
+        let mut keep = 0;
+        for j in 0..self.bolt_count as usize {
+            let mut b = self.bolts[j];
+            b.life -= dt;
+            if b.life <= 0. {
+                continue;
+            }
+            if b.guard < 0 {
+                // Sweep both moving bodies. Only the first contact takes damage.
+                let player = b.pos - previous;
+                let relative = b.vel - (self.pos - previous) * (1. / dt);
+                let ship = b.pos - self.units[0].pos;
+                let vs_ship = b.vel - self.units[0].vel;
+                let radius = if b.heavy != 0 { 10. } else { 8. };
+                let pilot_time = contact_time(player, relative, radius);
+                let carrier_time = if convoy {
+                    contact_time(ship, vs_ship, 24.)
+                } else {
+                    f32::INFINITY
+                };
+                let hit = pilot_time.min(carrier_time);
+                if ready > 0 && hit < 0.32 {
+                    let delta = if carrier_time < pilot_time {
+                        ship
+                    } else {
+                        player
+                    };
+                    let range = if protect { 125. } else { 92. };
+                    if delta.dot(delta) < range * range {
+                        let mut nearest = 300. * 300.;
+                        for &i in &guards[..ready] {
+                            let d = self.units[i].pos - b.pos;
+                            let distance = d.dot(d);
+                            if self.guard_cd[i] == 0. && distance < nearest {
+                                b.guard = i as i32;
+                                nearest = distance;
+                            }
+                        }
+                        if b.guard >= 0 {
+                            let i = b.guard as usize;
+                            self.guard_cd[i] = if self.chip[i] == 2 { 0.72 } else { 1.55 }
+                                * if self.part[i] == 3 { 0.72 } else { 1. };
+                            b.life = 0.16;
+                        }
+                    }
+                }
+                if b.guard < 0 {
+                    if hit <= dt {
+                        if carrier_time < pilot_time {
+                            self.hit(0, b.damage);
+                        } else {
+                            self.impact(b.damage * 0.30);
+                        }
+                        continue;
+                    }
+                    b.pos = b.pos + b.vel * dt;
+                }
+            }
+            self.bolts[keep] = b;
+            keep += 1;
+        }
+        self.bolt_count = keep as i32;
+    }
+
     fn fleet(&mut self, dt: f32) {
         let (right, up, forward) = self.basis();
         let mut wing = 0;
@@ -430,20 +591,7 @@ impl Game {
         let focus = self.order_active > 0. && self.order == 1;
         let protect = self.order_active > 0. && self.order == 0;
         let screen = protect || self.formation == 1 && !focus;
-        let guard = self
-            .live()
-            .iter()
-            .enumerate()
-            .filter(|(j, u)| {
-                u.hp > 0.
-                    && u.kind == 2
-                    && (screen || self.chip[*j] == 2)
-                    && (u.pos - self.pos).len() < 250.
-            })
-            .count();
-        let cover = 1. / (1. + 0.28 * guard.min(6) as f32);
         let lure = self.model == 3 && self.skill_active > 0.;
-        let invulnerable = self.pivot > 0. || self.skill_active > 0. && matches!(self.model, 1 | 2);
         for i in 0..self.unit_count as usize {
             let u = self.units[i];
             self.units[i].flash = u.flash.signum() * (u.flash.abs() - dt * 4.).max(0.);
@@ -504,27 +652,21 @@ impl Game {
                             self.units[i].flash = -1.;
                             self.units[i].victim = if bomber { 0 } else { -1 };
                         }
-                        let amount = (if heavy { 14. } else { 7. })
-                            * [0.75, 1., 1.12, 1.2, 1.3][level]
-                            * cover;
-                        if bomber {
-                            self.hit(0, amount);
-                        } else if !lure && !invulnerable {
-                            let transverse = (self.vel - radial * radial.dot(self.vel)).len();
-                            let evasion = (transverse / (165. + level as f32 * 12.)).min(0.78);
-                            let damage = amount * 0.275 * (1. - evasion);
-                            let model = self.model as usize;
-                            let shield_scale = (SHIELD[model] + 15. * self.gear[2] as f32) / 60.;
-                            let absorbed = (self.shield * shield_scale).min(damage);
-                            self.shield = (self.shield - absorbed / shield_scale).max(0.);
-                            if damage > absorbed {
-                                self.hull_hits += 1;
-                                self.hp =
-                                    (self.hp - (damage - absorbed) * 100. / HULL[model]).max(0.);
-                            }
-                            self.hurt = 1.;
-                            self.quiet = 3.7;
-                        }
+                        let amount =
+                            (if heavy { 14. } else { 7. }) * [0.75, 1., 1.12, 1.2, 1.3][level];
+                        let velocity = if bomber {
+                            self.units[0].vel
+                        } else if lure {
+                            self.decoy_vel
+                        } else {
+                            self.vel
+                        };
+                        let lead = if bomber {
+                            1.
+                        } else {
+                            [0.35, 0.80, 0.92, 0.98, 1.][level]
+                        };
+                        self.launch_bolt(u, goal, velocity * lead, amount);
                     }
                     let offset = if level == 4 && self.heat > 76. {
                         70.
@@ -677,7 +819,9 @@ impl Game {
         self.shot = (self.shot - 10. * dt).max(0.);
         self.hurt = (self.hurt - 3. * dt).max(0.);
         let priority = self.priority as usize;
+        let previous = self.pos;
         self.fly(input, dt);
+        self.incoming(previous, dt);
         if self.skill_active > 0. {
             let old = self.skill_active;
             self.skill_active = (old - dt).max(0.);
@@ -838,6 +982,23 @@ mod tests {
     }
 
     #[test]
+    fn rolled_view_and_strafe() {
+        let mut g = new_game(0, 0);
+        g.bank = std::f32::consts::FRAC_PI_2;
+        let (r, u, _) = g.basis();
+        assert!(r.y > 0.99 && u.x < -0.99);
+        step_game(
+            &mut g,
+            Input {
+                climb: 1.,
+                ..Default::default()
+            },
+            0.1,
+        );
+        assert!(g.vel.x < -10.);
+    }
+
+    #[test]
     fn sorties() {
         let mut failures = 0;
         for mission in 0..3 {
@@ -890,8 +1051,8 @@ mod tests {
 
     #[test]
     fn layout_projection_and_warp() {
-        assert_eq!(std::mem::size_of::<Game>(), 16668);
-        assert_eq!(std::mem::size_of::<Input>(), 32);
+        assert_eq!(std::mem::size_of::<Game>(), 25380);
+        assert_eq!(std::mem::size_of::<Input>(), 40);
         let mut g = new_game(0, 1);
         g.yaw = 1.2;
         g.pitch = 0.3;
@@ -964,8 +1125,11 @@ mod tests {
             g.time = 1.619;
             step_game(&mut g, Input::default(), 0.005);
             assert_eq!(g.cold, 1);
-            assert_eq!(g.shield < 100., distance < 215.);
+            assert_eq!(g.shield, 100.);
             assert_eq!(g.units[0].flash < 0., distance < 215.);
+            assert_eq!(g.bolt_count > 0, distance < 215.);
+            step_game(&mut g, Input::default(), 0.25);
+            assert_eq!(g.shield < 100., distance < 215.);
         }
     }
 
@@ -1024,5 +1188,51 @@ mod tests {
         damage_unit(&mut g, target, 1000.);
         damage_unit(&mut g, target, 1000.);
         assert_eq!(g.kills, kills + 1);
+    }
+
+    #[test]
+    fn defense_is_directional_and_has_a_reload() {
+        let mut g = new_game(0, 1);
+        let wing = g.unit_count as usize - 1;
+        g.chip[wing] = 2;
+        let mut shooter = g.units[0];
+        shooter.pos = v(0., 0., 85.);
+        for _ in 0..2 {
+            g.launch_bolt(shooter, g.pos, Vec::default(), 7.);
+        }
+        g.incoming(g.pos, 0.01);
+        assert_eq!(g.bolts[0].guard, wing as i32);
+        assert_eq!(g.bolts[1].guard, -1);
+        assert!(g.guard_cd[wing] > 0.);
+        assert_eq!(g.shield, 100.);
+        for _ in 0..28 {
+            g.incoming(g.pos, 0.01);
+        }
+        assert!(g.shield < 100.);
+        assert_eq!(g.bolt_count, 0);
+        g.guard_cd[wing] = 0.;
+        g.launch_bolt(shooter, v(220., 0., 85.), Vec::default(), 7.);
+        g.incoming(g.pos, 0.01);
+        assert_eq!(g.bolts[0].guard, -1);
+        assert_eq!(g.guard_cd[wing], 0.);
+    }
+
+    #[test]
+    fn straight_shots_can_be_dodged_and_do_not_tunnel() {
+        let mut g = new_game(0, 1);
+        let shooter = g.units[0];
+        g.launch_bolt(shooter, g.pos, Vec::default(), 7.);
+        for _ in 0..100 {
+            let old = g.pos;
+            g.pos.x += 0.65;
+            g.incoming(old, 0.01);
+        }
+        assert_eq!(g.shield, 100.);
+        assert!(g.bolts[0].pos.z < 0.);
+        g.incoming(g.pos, 1.);
+        assert_eq!(g.shield, 100.);
+        g.launch_bolt(shooter, g.pos, Vec::default(), 7.);
+        g.incoming(g.pos, 1.);
+        assert!(g.shield < 100.);
     }
 }

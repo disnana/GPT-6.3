@@ -1,31 +1,42 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ops.h"
 #include "platform.h"
+#include <SDL_vulkan.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-_Static_assert(sizeof(Game) == 16668 && sizeof(Input) == 32, "C/Rust ABI mismatch");
+_Static_assert(sizeof(Game) == 25380 && sizeof(Input) == 40, "C/Rust ABI mismatch");
 static const SDL_Keycode commands[] = {0,      SDLK_TAB,    SDLK_l, SDLK_t,      SDLK_h,
                                        SDLK_y, SDLK_g,      SDLK_j, SDLK_c,      SDLK_v,
                                        SDLK_m, SDLK_ESCAPE, SDLK_f, SDLK_LSHIFT, SDLK_SPACE};
-static const char *buttons[] = {"",     "目標", "自動", "電力", "高速", "編隊", "転移", "給電",
-                                "慣性", "視点", "索敵", "停止", "射撃", "加速", "追尾"};
-typedef struct {
-    SDL_FingerID id;
-    int action;
-    float x, y, u, v;
-} Finger;
-static Finger fingers[10];
-
 static void command(App *a, SDL_Keycode key) {
+    if (key == SDLK_F3) {
+        a->p.language ^= 1;
+        english = a->p.language;
+        save_profile(a);
+        return;
+    }
     if (a->op) {
         operations_key(a, key);
         return;
     }
     if (key == SDLK_ESCAPE) {
         back(a);
+        return;
+    }
+    if (a->page == OPTIONS) {
+        options_key(a, key);
+        return;
+    }
+    if (a->page == GUIDE) {
+        guide_key(a, key);
+        return;
+    }
+    if (a->page == HOME && key == SDLK_F2) {
+        a->page = OPTIONS;
+        a->row = 0;
         return;
     }
     if (a->page == HOME || a->page == HUB) {
@@ -47,10 +58,20 @@ static void command(App *a, SDL_Keycode key) {
             move_row(a, 1);
         if (key == SDLK_RETURN || key == SDLK_SPACE)
             choose(a, 1);
-        if (a->page == OPTIONS && a->row < 5 && (key == SDLK_LEFT || key == SDLK_RIGHT))
-            choose(a, key == SDLK_LEFT ? -1 : 1);
+
         return;
     }
+    if (key == SDLK_h && a->g.hyper <= 0) {
+        if (a->spool > 0)
+            a->spool = 0;
+        else if (a->g.drive_cd <= 0 && a->g.energy >= 35 && a->g.warp_cd <= 7)
+            a->spool = .7f;
+        else
+            notify(a, "H   /   WAIT   •   35 EN");
+        return;
+    }
+    if (key == SDLK_g)
+        a->spool = 0;
     arsenal_key(a, key);
     market_key(a, key);
     if (key == SDLK_l || key == SDLK_c)
@@ -78,8 +99,48 @@ static void command(App *a, SDL_Keycode key) {
             step_game(&a->g, (Input){.action = i}, 0);
 }
 static void tap(App *a, float x, float y, bool press) {
-    if (a->op)
+    if (a->page == OPTIONS) {
+        options_tap(a, x, y, press);
         return;
+    }
+    if (a->page == GUIDE) {
+        options_tap(a, x, y, press);
+        return;
+    }
+    if (a->op) {
+        if (!press)
+            return;
+        if ((a->op == 1 || a->op == 4) && x >= 105 && x <= 675 && y >= 220 && y < 736) {
+            a->cursor = (int)((y - 220) / 86);
+            command(a, SDLK_RETURN);
+        } else if (a->op == 1 && x < 580 && y > 150 && y < 210)
+            command(a, x < 330 ? SDLK_LEFT : SDLK_RIGHT);
+        else if (a->op == 5 && x > 345 && x < 1250 && y >= 322 && y < 637)
+            command(a, SDLK_1 + (int)((y - 322) / 105));
+        else if (a->op == 3) {
+            if (y > 743 && y < 810)
+                command(a, x > 800 ? SDLK_RETURN : a->p.freight ? SDLK_BACKSPACE : SDLK_ESCAPE);
+            else if (x > 805 && x < 1413 && y > 345 && y < 438 && !a->p.freight) {
+                a->column = SDL_max(0, (int)((x - 825) * (2 + grade(a) + 2 * a->p.carrier) / 588));
+            } else if (x < 755 && y > 210 && y < 680 && !a->p.freight) {
+                int id = x < 425 ? 0 : y < 460 ? 1 : 2;
+                if (id != a->p.port)
+                    a->cursor = (id + 2 - a->p.port) % 3;
+            }
+        } else if (a->op == 2 && x > 815 && y > 150 && y < 710)
+            command(a, y > 555 ? SDLK_RETURN : x < 1160 ? SDLK_LEFT : SDLK_RIGHT);
+        else if (a->op == 2 && x > 107 && x < 782 && y >= 227 && y < 699) {
+            int n = a->fleet.first + (int)((y - 227) / 59);
+            if (n < a->p.count + (a->p.count < 120)) {
+                a->cursor = n;
+                a->column = n == a->p.count ? 0 : x < 510 ? 0 : x < 656 ? 1 : 2;
+                a->option = 0;
+                if (a->column == 2)
+                    command(a, SDLK_SPACE);
+            }
+        }
+        return;
+    }
     if (a->page == CONTRACT && y >= 260 && y < 321 && x >= 80 && x < 540) {
         if (press) {
             command(a, x < 230 ? SDLK_LEFT : SDLK_RIGHT);
@@ -97,47 +158,6 @@ static void tap(App *a, float x, float y, bool press) {
         choose(a, 1);
 }
 static float axis(float x) { return SDL_clamp(x, -1.f, 1.f); }
-static void finger(App *a, SDL_TouchFingerEvent e, float x, float y) {
-    a->touch = true;
-    if (a->page != FLIGHT) {
-        if (e.type == SDL_FINGERDOWN)
-            tap(a, x, y, true);
-        return;
-    }
-    for (int i = 0; i < 10; i++) {
-        Finger *f = fingers + i;
-        if (e.type == SDL_FINGERDOWN && !f->action) {
-            int id = y < 770 ? (x < 800 ? -1 : -2) : 1 + (int)(x / 115);
-            if (id > 14 || x < 0 || x >= 1600)
-                return;
-            *f = (Finger){e.fingerId, id, x, y, x, y};
-            if (id > 0)
-                command(a, commands[id]);
-            return;
-        }
-        if (f->action && e.fingerId == f->id) {
-            if (e.type == SDL_FINGERUP)
-                f->action = 0;
-            f->u = x;
-            f->v = y;
-            return;
-        }
-    }
-}
-static void touch_bar(void) {
-    for (int i = 1; i <= 14; i++) {
-        float x = (i - 1) * 115;
-        box(x + 2, 774, 105, 101, i == 12 ? 0xbc5813ed : 0x0b2036ed);
-        text(x + 26, 809, 26, 0xffffffff, buttons[i]);
-    }
-    for (int i = 0; i < 10; i++) {
-        Finger f = fingers[i];
-        if (f.action < 0) {
-            ring(f.x, f.y, 73, 2, 0x67dcf9cc);
-            disk(f.u, f.v, 20, 0x93f8ffff);
-        }
-    }
-}
 static Input sample(App *a, float mx, float my, float dt) {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
     float factor = .0021f * a->p.sensitivity / fmaxf(.002f, dt);
@@ -148,30 +168,9 @@ static Input sample(App *a, float mx, float my, float dt) {
                 k[SDL_SCANCODE_F] || (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK),
                 k[SDL_SCANCODE_LSHIFT],
                 k[SDL_SCANCODE_SPACE],
-                0};
-    for (int i = 0; i < 10; i++) {
-        Finger f = fingers[i];
-        float dx = axis((f.u - f.x) / 80), dy = axis((f.y - f.v) / 80);
-        switch (f.action) {
-        case -1:
-            in.strafe = dx;
-            in.throttle = dy;
-            break;
-        case -2:
-            in.turn = dx;
-            in.lift = dy;
-            break;
-        case 12:
-            in.fire = 1;
-            break;
-        case 13:
-            in.boost = 1;
-            break;
-        case 14:
-            in.track = 1;
-            break;
-        }
-    }
+                0,
+                k[SDL_SCANCODE_PAGEUP] - k[SDL_SCANCODE_PAGEDOWN],
+                k[SDL_SCANCODE_Q] - k[SDL_SCANCODE_E]};
     return in;
 }
 static void pilot(App *a) {
@@ -182,15 +181,21 @@ static void pilot(App *a) {
 }
 static bool frame(App *a, const char *path) {
     used = 0;
+    english = a->p.language;
+    draw_glow(a->p.glow * .25f);
+    gpu_settings(a->p.vsync, a->p.aa);
     bool live = a->page == FLIGHT && !a->op;
     if (a->op)
         operation_screen(a);
+    else if (a->page == OPTIONS)
+        options_draw(a);
+    else if (a->page == GUIDE)
+        guide_draw(a);
     else if (live) {
         market_field(a);
         playfield(a);
         instruments(a);
-        if (a->touch)
-            touch_bar();
+
     } else
         menu(a);
     if (a->time < a->notice_until) {
@@ -203,8 +208,140 @@ static bool frame(App *a, const char *path) {
         box(0, 0, 1600, 900, 0x040a1400u + (unsigned)(fade * 145));
     if (used >= MAX_VERTS - 6)
         return false;
-    return gpu_frame(batch, used, (Sky){a->time, a->g.yaw, a->g.pitch, live ? 1 + a->mission : 0}, path);
+    float yaw = a->g.yaw, pitch = a->g.pitch;
+    if (live && a->p.motion) {
+        float strength = (a->g.hurt * 4.f + a->g.shot * .38f) * a->p.motion * .1f;
+        float dx = cosf(a->time * 93) * strength, dy = sinf(a->time * 78) * strength;
+        yaw -= dx / 730;
+        pitch += dy / 730;
+        for (int i = 0; i < used; i++) {
+            batch[i].x += dx;
+            batch[i].y += dy;
+        }
+    }
+    return gpu_frame(
+        batch, used,
+        (Sky){a->time, yaw, pitch, live ? 1 + a->mission : 0, a->p.quality, a->p.glow * .25f, a->g.bank},
+        path);
 }
+// Exercise the same C inputs, settlement code and Rust AI used in live sorties.
+// Each scenario owns disposable coordinates, money and progression.
+static int drive_test(void) {
+    App run = {.preview = true};
+    load_profile(&run);
+    start_sortie(&run, 0);
+    command(&run, SDLK_h);
+    if (run.spool <= 0 || run.g.hyper > 0)
+        return 1;
+    command(&run, SDLK_h);
+    if (run.spool > 0)
+        return 1;
+    command(&run, SDLK_h);
+    run.g.energy = 20;
+    simulate(&run, (Input){0}, 1.f / 60);
+    if (run.spool > 0 || run.g.hyper > 0)
+        return 1;
+    run.g.energy = 100;
+    command(&run, SDLK_h);
+    for (int i = 0; i < 44; i++)
+        simulate(&run, (Input){0}, 1.f / 60);
+    return run.g.hyper <= 0 || run.spool > 0;
+}
+static int campaign_test(void) {
+    for (int mode = 1; mode <= 3; mode++) {
+        int count = mode == 3 ? 3 : 1;
+        for (int id = 0; id < count; id++) {
+            App run = {.preview = true};
+            load_profile(&run);
+            run.p.model = 2;
+            run.p.owned = 7;
+            run.p.level = 0;
+            command(&run, SDLK_RETURN);
+            for (int n = 0; n < mode; n++)
+                command(&run, SDLK_RIGHT);
+            for (int n = 0; n < id; n++)
+                command(&run, SDLK_DOWN);
+            command(&run, SDLK_RETURN);
+            int choices = 0;
+            for (int i = 0; i < 12000 && run.page == FLIGHT; i++) {
+                if (run.op == 5) {
+                    choices++;
+                    command(&run, SDLK_2);
+                }
+                pilot(&run);
+                if (mode == 1 && run.wave >= 4)
+                    break;
+            }
+            printf("Mode %d sector %d wave %d status %d choices %d earned %d CR\n", mode, id, run.wave,
+                   run.g.status, choices, run.p.credits);
+            if (!run.p.credits)
+                return 1;
+            if (mode == 1) {
+                if (run.wave < 4 || run.career.wave_paid != 3)
+                    return 1;
+            } else if (run.g.status != 1 || run.page != REPORT)
+                return 1;
+            if (mode == 2 && (choices != 2 || run.p.missions != 3 || run.p.trophies[0] != 7))
+                return 1;
+        }
+    }
+    App run = {.preview = true};
+    load_profile(&run);
+    run.p.credits = 1000;
+    command(&run, SDLK_m);
+    command(&run, SDLK_RETURN);
+    if (run.p.freight != 1 || run.op || run.p.credits >= 1000)
+        return 1;
+    command(&run, SDLK_RETURN);
+    command(&run, SDLK_RETURN);
+    command(&run, SDLK_p);
+    for (int i = 0; i < 1800 && !run.p.trips && run.page == FLIGHT; i++)
+        simulate(&run, (Input){0}, 1.f / 60);
+    printf("Freight delivery: %d trips / %d CR\n", run.p.trips, run.p.credits);
+    return run.p.trips != 1 || run.p.port != 1 || run.p.credits <= 1000;
+}
+
+static bool gallery(App *a) {
+    const char *screens[] = {"", "guild.ppm", "fleet.ppm", "market.ppm", "gear.ppm"};
+    command(a, SDLK_RETURN);
+    a->time += 1;
+    for (int i = 1; i <= 4; i++) {
+        open_ops(a, i);
+        if (!frame(a, screens[i]))
+            return false;
+        command(a, SDLK_ESCAPE);
+    }
+    command(a, SDLK_F2);
+    a->time++;
+    if (!frame(a, "settings.ppm"))
+        return false;
+    command(a, SDLK_ESCAPE);
+    command(a, SDLK_F3);
+    a->time++;
+    if (!frame(a, "english.ppm"))
+        return false;
+    command(a, SDLK_F3);
+    a->mode = 2;
+    a->wave = 1;
+    start_sortie(a, 0);
+    for (int i = 0; i < 150; i++)
+        pilot(a);
+    a->time += 2.5f;
+    if (!frame(a, "hunt.ppm"))
+        return false;
+    a->mode = 1;
+    a->p.count = 120;
+    for (int i = 0; i < 120; i++)
+        a->p.wing[i] =
+            (Wing){.active = 1, .model = i % 5, .chip = i % 5, .part = i % 4, .chips = 31, .parts = 15};
+    start_sortie(a, 1);
+    a->p.view = 0;
+    for (int i = 0; i < 60; i++)
+        pilot(a);
+    a->time += 1;
+    return a->deployed == 120 && frame(a, "armada.ppm");
+}
+
 static int capture(App *a) {
     a->time = 1;
     if (!frame(a, "home.ppm"))
@@ -232,7 +369,7 @@ static int capture(App *a) {
     }
     finish(a);
     a->time += 1;
-    return a->page != REPORT || !a->reward || !frame(a, "report.ppm");
+    return a->page != REPORT || !a->reward || !frame(a, "report.ppm") || !gallery(a);
 }
 static int test(App *a) {
 #define CHECK(name)                                                                                          \
@@ -240,11 +377,14 @@ static int test(App *a) {
         fprintf(stderr, #name " failed\n");                                                                  \
         return 1;                                                                                            \
     }
+    CHECK(import)
     CHECK(career)
     CHECK(fleet)
     CHECK(arsenal)
     CHECK(market)
     CHECK(battle)
+    CHECK(drive)
+    CHECK(campaign)
 #undef CHECK
     for (int m = 0; m < 3; m++) {
         a->page = HOME;
@@ -288,16 +428,91 @@ static int test(App *a) {
     tap(&restored, 210, 350, true);
     if (restored.page != FLIGHT || restored.g.reactor != 1)
         return 1;
-    finger(&restored, (SDL_TouchFingerEvent){.type = SDL_FINGERDOWN, .fingerId = 42}, 855, 810);
+    command(&restored, SDLK_c);
     if (!restored.g.inertia)
+        return 1;
+    restored.p.language = 1;
+    restored.p.glow = 2;
+    restored.p.motion = 0;
+    save_profile(&restored);
+    App verify = {.preview = true, .dir = a->dir};
+    load_profile(&verify);
+    if (verify.p.language != 1 || verify.p.glow != 2 || verify.p.motion != 0 || verify.save_error)
+        return 1;
+    char filename[256];
+    snprintf(filename, sizeof filename, "%spilot.dat", a->dir);
+    FILE *old = profile_file(filename, 1);
+    if (!old)
+        return 1;
+    fputs("SF1 956 7 2 6 8 0 1 5 2 1\n", old);
+    fclose(old);
+    load_profile(&verify);
+    if (verify.p.credits != 956 || verify.p.model != 2 || verify.p.count != 2 || verify.p.level != 1)
         return 1;
     puts("STARFALL_NATIVE_PASS");
     return 0;
 }
+static int cmp_ms(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+static int benchmark(App *a, SDL_Window *window, bool armada, int count) {
+    int w, h;
+    SDL_Vulkan_GetDrawableSize(window, &w, &h);
+    if (w != 2560 || h != 1440) {
+        SDL_Log("WQHD required, drawable is %dx%d", w, h);
+        return 1;
+    }
+    a->p.count = armada ? 120 : 2;
+    for (int i = 0; i < a->p.count; i++)
+        a->p.wing[i] =
+            (Wing){.active = 1, .model = i % 5, .chip = i % 5, .part = i % 4, .chips = 31, .parts = 15};
+    a->mode = 1;
+    a->wave = 3;
+    start_sortie(a, 1);
+    double ms[1200], total = 0;
+    int warm = SDL_min(60, count);
+    const double scale = 1000. / SDL_GetPerformanceFrequency();
+    for (int i = -warm; i < count; i++) {
+        Uint64 begin = SDL_GetPerformanceCounter();
+        SDL_Event e;
+        while (SDL_PollEvent(&e))
+            if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE))
+                return 2;
+        a->time += 1.f / 120;
+        if (a->page != FLIGHT)
+            return 1;
+        simulate(a, (Input){.fire = 1, .action = !a->g.assist ? 2 : 0}, 1.f / 120);
+        audio_update(&a->g, .5f);
+        if (!frame(a, NULL))
+            return 1;
+        if (i >= 0) {
+            ms[i] = (SDL_GetPerformanceCounter() - begin) * scale;
+            total += ms[i];
+        }
+    }
+    qsort(ms, count, sizeof(double), cmp_ms);
+    SDL_Log("WQHD 2560x1440 | pilots %d | frames %d | avg %.1f FPS | p99 %.2f ms", a->deployed, count,
+            1000. * count / total, ms[(count * 99 - 1) / 100]);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     App a = {0};
     SDL_SetMainReady();
-    a.preview = argc == 2 && (!strcmp(argv[1], "--capture") || !strcmp(argv[1], "--test"));
+    if (argc == 3 && !strcmp(argv[1], "--import-godot"))
+        return import_profile(argv[2]);
+    bool bench =
+        (argc == 2 || argc == 3) && (!strcmp(argv[1], "--bench") || !strcmp(argv[1], "--fleet-bench"));
+    int count = 1200;
+    if (bench && argc == 3) {
+        char *tail = NULL;
+        long n = strtol(argv[2], &tail, 10);
+        if (*tail || n < 1 || n > 1200)
+            return 2;
+        count = (int)n;
+    }
+    a.preview = bench || (argc == 2 && (!strcmp(argv[1], "--capture") || !strcmp(argv[1], "--test")));
     if (argc > 1 && !a.preview)
         return 2;
     if (a.preview) {
@@ -316,17 +531,17 @@ int main(int argc, char **argv) {
             return status;
         }
     }
-    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
-    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         SDL_Log("%s", SDL_GetError());
         return 1;
     }
     if (!a.preview)
         load_profile(&a);
-    SDL_Window *w =
-        SDL_CreateWindow("STARFALL   /   ARMADA", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720,
-                         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    SDL_Window *w = SDL_CreateWindow("STARFALL   /   ARMADA", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                     bench ? 2560 : 1280, bench ? 1440 : 720,
+                                     SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+    gpu_settings(a.p.vsync, a.p.aa);
     const uint8_t *pixels = font_init();
     int result = 1;
     if (!w || !pixels || !gpu_init(w, pixels)) {
@@ -335,7 +550,7 @@ int main(int argc, char **argv) {
     }
     audio_init();
     if (a.preview) {
-        result = capture(&a);
+        result = bench ? benchmark(&a, w, !strcmp(argv[1], "--fleet-bench"), count) : capture(&a);
         goto done;
     }
     result = 0;
@@ -371,6 +586,10 @@ int main(int argc, char **argv) {
                 else
                     command(&a, e.key.keysym.sym);
                 break;
+            case SDL_MOUSEWHEEL:
+                if (a.page != FLIGHT || a.op)
+                    command(&a, e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
+                break;
             case SDL_MOUSEMOTION:
                 if (a.page == FLIGHT) {
                     mx += e.motion.xrel;
@@ -381,18 +600,12 @@ int main(int argc, char **argv) {
             case SDL_MOUSEBUTTONDOWN:
                 if (e.button.button == SDL_BUTTON_RIGHT)
                     command(&a, SDLK_ESCAPE);
-                else if (a.page != FLIGHT && e.button.button == SDL_BUTTON_LEFT)
+                else if ((a.page != FLIGHT || a.op) && e.button.button == SDL_BUTTON_LEFT)
                     tap(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale, true);
-                break;
-            case SDL_FINGERDOWN:
-            case SDL_FINGERUP:
-            case SDL_FINGERMOTION:
-                finger(&a, e.tfinger, (e.tfinger.x * width - ox) / scale,
-                       (e.tfinger.y * height - oy) / scale);
                 break;
             }
             if (before != a.page) {
-                memset(fingers, 0, sizeof fingers);
+
                 mx = my = 0;
             }
         }
@@ -404,15 +617,17 @@ int main(int argc, char **argv) {
         }
         if (a.page == FLIGHT && !a.op)
             simulate(&a, sample(&a, mx, my, dt), dt);
-        bool lock = a.page == FLIGHT && !a.touch && !a.op;
+        bool lock = a.page == FLIGHT && !a.op;
         if (lock != (bool)SDL_GetRelativeMouseMode())
             SDL_SetRelativeMouseMode(lock ? SDL_TRUE : SDL_FALSE);
+        audio_mix(a.p.music * .1f, a.p.effects * .1f);
         audio_update(a.page == FLIGHT ? &a.g : NULL, a.p.volume * .1f);
         if (!frame(&a, NULL)) {
             result = 1;
             break;
         }
-        double ms = 1000. / (60 << a.p.limit) - 1000. * (SDL_GetPerformanceCounter() - begin) / freq;
+        int hz = (int[]){60, 120, 240, 0, 30, 90, 100, 144, 165}[a.p.limit];
+        double ms = (hz ? 1000. / hz : 0) - 1000. * (SDL_GetPerformanceCounter() - begin) / freq;
         if (ms > 1)
             SDL_Delay((Uint32)ms);
     }

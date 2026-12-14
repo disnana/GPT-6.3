@@ -1,7 +1,6 @@
 #include "ops.h"
 #include <math.h>
 #include <stdio.h>
-extern bool market_blocked(Vec from, Vec to);
 
 static const float period[] = {.105f, 1.35f, 3.8f, 5.f};
 static const float cost[] = {7.7f, 40, 34, 24};
@@ -457,20 +456,20 @@ void arsenal_hud(App *a) {
             snprintf(buf, sizeof buf, "B   覚醒可能");
         text(238, 850, 17, amber, buf);
     }
-    box(674, 766, 252, 56, 0x031123ce);
+    box(574, 826, 300, 48, 0x031123ce);
     if (s->reload > 0)
         snprintf(buf, sizeof buf, "再装填  %.1fs", s->reload);
     else if (s->scanning)
         snprintf(buf, sizeof buf, "捕捉 %d / 6   離して発射", s->count);
     else
         snprintf(buf, sizeof buf, "N / 中ボタン長押しで捕捉");
-    text(800 - measure(16, buf) * .5f, 776, 16, s->scanning ? amber : white, buf);
+    text(724 - measure(16, buf) * .5f, 829, 16, s->scanning ? amber : white, buf);
     for (int i = 0; i < 6; i++) {
-        float x = 685 + i * 39;
-        box(x, 806, 35, 5, 0x49627aff);
+        float x = 609 + i * 39;
+        box(x, 855, 35, 5, 0x49627aff);
         float fill = s->reload > 0 ? 1 - s->reload / 4.6f : (s->scanning ? (i < s->count ? 1 : 0) : 1);
         if (fill > 0)
-            box(x, 806, 35 * fill, 5, s->scanning ? amber : cyan);
+            box(x, 855, 35 * fill, 5, s->scanning ? amber : cyan);
     }
 }
 

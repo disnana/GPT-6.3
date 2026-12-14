@@ -26,3 +26,4 @@ void operations_key(App *, SDL_Keycode);
 void operation_screen(App *);
 void simulate(App *, Input, float);
 void instruments(App *);
+bool market_blocked(Vec from, Vec to);

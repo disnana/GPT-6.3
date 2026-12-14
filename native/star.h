@@ -9,7 +9,7 @@ typedef struct {
 #define MAX_VERTS 524288
 #define ATLAS 2048
 typedef struct {
-    float time, yaw, pitch, scene;
+    float time, yaw, pitch, scene, quality, glow, bank;
 } Sky; // scene 0 menu, 1 flight
 bool gpu_init(SDL_Window *w, const uint8_t *atlas);
 bool gpu_frame(const Vertex *v, int count, Sky sky, const char *ppm); // optional screenshot
@@ -38,6 +38,11 @@ typedef struct {
 } Unit; // hp <=0 dead, kind 0 enemy,1 heavy,2 ally,3 rescue pod,4 carrier
 typedef struct {
     Vec pos, vel;
+    float life, damage;
+    int heavy, guard; // guard = -1 in flight, otherwise ally index during interception flash
+} EnemyBolt;
+typedef struct {
+    Vec pos, vel;
     float yaw, pitch, roll, hp, shield, heat, energy, boost, time, shot, hurt, hyper;
     int target, kills, rescued, status, unit_count, priority, assist, formation, model, mission, cold;
     Unit units[256];
@@ -53,11 +58,16 @@ typedef struct {
     Vec decoy, decoy_vel;
     float stasis[256], overdrive;
     int hull_hits;
+    EnemyBolt bolts[192];
+    int bolt_count;
+    float guard_cd[256];
+    float bank;
 } Game; // hp,shield,energy,boost,heat 0..100, shot/hurt fraction 0..1. status 0 live 1 win 2 lost. forward +Z
         // right +X up +Y
 typedef struct {
     float turn, lift, throttle, strafe;
     int fire, boost, track, action;
+    float climb, bank;
 } Input; // axes -1..1; action 1 target 2 assist 3 power 4 hyper 5 formation 6 warp 7 transfer 8 drift 9 skill
          // 10 order 11 pivot 12 dash left 13 right
 void start_game(Game *g, int model, int mission);
@@ -72,3 +82,9 @@ void audio_close(void);
 extern Vertex batch[MAX_VERTS];
 extern int used;
 const uint8_t *font_init(void);
+void draw_glow(float fraction);
+void gpu_settings(int vsync, int aa);
+void audio_mix(float music, float effects);
+
+extern bool english;
+const char *translated(const char *s);

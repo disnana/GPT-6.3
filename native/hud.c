@@ -44,7 +44,8 @@ static Vec relative(const Game *g, Vec p) {
     float x = p.x - g->pos.x, y = p.y - g->pos.y, z = p.z - g->pos.z;
     float s = sinf(g->yaw), c = cosf(g->yaw), a = sinf(g->pitch), b = cosf(g->pitch);
     float forward = x * s + z * c;
-    return (Vec){x * c - z * s, y * b - forward * a, forward * b + y * a};
+    float right = x * c - z * s, up = y * b - forward * a, cs = cosf(g->bank), sn = sinf(g->bank);
+    return (Vec){right * cs + up * sn, up * cs - right * sn, forward * b + y * a};
 }
 
 static void cockpit(void) {
@@ -86,6 +87,8 @@ static void plot(const Game *g, int range) {
         float a = i * PI_F / 16, c = cosf(a), s = sinf(a), inner = r - (i % 8 ? 4 : 9);
         line(x + c * inner, y + s * inner, x + c * r, y + s * r, i % 8 ? 1 : 2, i % 8 ? GRID : CYAN);
     }
+    // Collapse nearby allied contacts in a dense squadron. Keep objectives and hostiles distinct.
+    bool marked[16][16] = {0};
     for (int i = 0; i <= g->unit_count; i++) {
         // Render selection last so the brackets survive dense groups.
         int id = i == g->unit_count ? g->target : i;
@@ -101,6 +104,13 @@ static void plot(const Game *g, int range) {
             reach = r - 1;
         float dx = flat > .01f ? v.x / flat : 0, dy = flat > .01f ? -v.z / flat : (v.y > 0 ? -1.f : 1.f);
         float a = x + dx * reach, b = y + dy * reach;
+        if (u->kind == 2 && g->unit_count > 32) {
+            int col = SDL_clamp((int)((a - x + r) / 13), 0, 15),
+                row = SDL_clamp((int)((b - y + r) / 13), 0, 15);
+            if (marked[row][col])
+                continue;
+            marked[row][col] = true;
+        }
         Color c = color_of(u->kind);
         float stem = d > range ? 0 : clip(v.y * r / range, -12, 12);
         if (fabsf(stem) > 3) {

@@ -17,6 +17,7 @@ void open_ops(App *a, int op) {
 void start_sortie(App *a, int mission) {
     a->op = 0;
     a->nav = 0;
+    a->spool = 0;
     a->notice_until = 0;
     a->mission = mission;
     start_game(&a->g, a->p.model, mission);
@@ -31,6 +32,7 @@ void start_sortie(App *a, int mission) {
     career_start(a);
     arsenal_start(a);
     market_start(a);
+    radio_start(a);
     audio_event(2);
 }
 void operations_key(App *a, SDL_Keycode key) {
@@ -88,13 +90,33 @@ void simulate(App *a, Input in, float dt) {
         in.lift = SDL_clamp((atan2f(y, hypotf(x, z)) - g->pitch) * 3, -1.f, 1.f);
         in.throttle = hypotf(in.turn, in.lift) > .65f ? -1 : 1;
     }
+    if (a->nav) {
+        // Navigation computes world-space angles, manual thrust uses the rolled cockpit.
+        float cs = cosf(g->bank), sn = sinf(g->bank), t = in.turn;
+        in.turn = cs * t + sn * in.lift;
+        in.lift = cs * in.lift - sn * t;
+    }
+    float previous_hp = g->hp, previous_shield = g->shield;
+    if (g->hyper > 0) {
+        Vec ahead = {g->pos.x + g->vel.x * .31f, g->pos.y + g->vel.y * .31f, g->pos.z + g->vel.z * .31f};
+        if (market_blocked(g->pos, ahead) || hypotf(hypotf(ahead.x, ahead.z), ahead.y) > 1360)
+            step_game(g, (Input){.action = 4}, 0);
+    }
     arsenal_input(a, &in);
     step_game(g, in, dt);
     arsenal_tick(a, in, dt);
     fleet_tick(a, in, dt);
     battle_tick(a, in, dt);
     market_tick(a, in, dt);
+    if (a->spool > 0) {
+        if (g->hp < previous_hp || g->shield < previous_shield || g->energy < 35) {
+            a->spool = 0;
+            notify(a, "H   /   ABORT");
+        } else if ((a->spool -= dt) <= 0)
+            step_game(g, (Input){.action = 4}, 0);
+    }
     career_tick(a, in, dt);
+    radio_tick(a, dt);
     if (!a->op)
         finish(a);
 }
@@ -104,6 +126,13 @@ void instruments(App *a) {
     battle_hud(a);
     career_hud(a);
     arsenal_hud(a);
+    radio_hud(a);
+    if (a->spool > 0) {
+        char charge[32];
+        snprintf(charge, sizeof charge, "SPOOL    %.1f", a->spool);
+        box(1012, 700, 150, 36, 0x061422ff);
+        text(1022, 705, 18, 0xffbb54ff, charge);
+    }
     const char *skills[] = {"再起動", "位相突進", "防御ドーム", "分身", "太陽嵐"};
     char buf[128];
     snprintf(buf, sizeof buf, "U  %s   %.1f s     Z  %s", skills[a->g.model], a->g.skill_cd,

@@ -50,7 +50,7 @@ static struct {
     VkDescriptorSet set;
     VkPipelineLayout layout;
     VkRenderPass pass;
-    VkSampleCountFlagBits samples;
+    VkSampleCountFlagBits samples, requested;
     VkImage msaa;
     VkImageView msaa_view;
     VkDeviceMemory msaa_mem;
@@ -59,10 +59,23 @@ static struct {
     VkSurfaceFormatKHR format;
     VkExtent2D size;
     int dw, dh;
-    bool dirty, can_read;
+    bool dirty, can_read, vsync, force_single;
     Target *targets;
     uint32_t n;
 } r;
+
+// Compare requests, not realized sample counts. Unsupported modes may
+// fall back at resize without repeatedly invalidating the swapchain.
+void gpu_settings(int vsync, int aa) {
+    VkSampleCountFlagBits requested = aa >= 2   ? VK_SAMPLE_COUNT_4_BIT
+                                      : aa == 1 ? VK_SAMPLE_COUNT_2_BIT
+                                                : VK_SAMPLE_COUNT_1_BIT;
+    bool sync = vsync != 0;
+    if (r.vsync != sync || (!r.force_single && r.requested != requested))
+        r.dirty = true;
+    r.requested = requested;
+    r.vsync = sync;
+}
 
 static bool context(void) {
     unsigned n = 0;
@@ -340,18 +353,15 @@ static void drop_msaa(void) {
 
 // The queue fence ensures only one frame ever uses the shared sample buffer.
 // Check the actual presentation format, not just the GPU's global sample limit.
-static bool make_msaa(void) {
-    const char *setting = SDL_getenv("STARFALL_MSAA");
-    if (setting && strcmp(setting, "1") == 0)
-        return false;
+static bool make_msaa(VkSampleCountFlagBits samples) {
     VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
     VkImageFormatProperties support;
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(r.gpu, &props);
-    if (!(props.limits.framebufferColorSampleCounts & VK_SAMPLE_COUNT_4_BIT) ||
+    if (!(props.limits.framebufferColorSampleCounts & samples) ||
         vkGetPhysicalDeviceImageFormatProperties(r.gpu, r.format.format, VK_IMAGE_TYPE_2D,
                                                  VK_IMAGE_TILING_OPTIMAL, usage, 0, &support) != VK_SUCCESS ||
-        !(support.sampleCounts & VK_SAMPLE_COUNT_4_BIT) || r.size.width > support.maxExtent.width ||
+        !(support.sampleCounts & samples) || r.size.width > support.maxExtent.width ||
         r.size.height > support.maxExtent.height)
         return false;
     VkImageCreateInfo im = {INFO(IMAGE_CREATE_INFO),
@@ -360,7 +370,7 @@ static bool make_msaa(void) {
                             .extent = {r.size.width, r.size.height, 1},
                             .mipLevels = 1,
                             .arrayLayers = 1,
-                            .samples = VK_SAMPLE_COUNT_4_BIT,
+                            .samples = samples,
                             .usage = usage};
     VK_OK(vkCreateImage(r.dev, &im, NULL, &r.msaa));
     VkMemoryRequirements req;
@@ -464,10 +474,12 @@ static bool resize(int w, int h) {
         if (!r.format.format)
             return false;
     }
-    bool resolve = make_msaa();
-    if (!resolve)
+    VkSampleCountFlagBits samples = r.force_single ? VK_SAMPLE_COUNT_1_BIT : r.requested;
+    while (samples != VK_SAMPLE_COUNT_1_BIT && !make_msaa(samples)) {
         drop_msaa();
-    VkSampleCountFlagBits samples = resolve ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
+        samples = samples == VK_SAMPLE_COUNT_4_BIT ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
+    }
+    bool resolve = samples != VK_SAMPLE_COUNT_1_BIT;
     if (samples != r.samples) {
         drop_pass();
         r.samples = samples;
@@ -477,12 +489,14 @@ static bool resize(int w, int h) {
     VkPresentModeKHR modes[32], selected = VK_PRESENT_MODE_FIFO_KHR;
     uint32_t nm = 32;
     VK_OK(vkGetPhysicalDeviceSurfacePresentModesKHR(r.gpu, r.surface, &nm, modes));
-    for (uint32_t i = 0; i < nm; i++) {
-        if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+    // FIFO is required by Vulkan. Prefer unconstrained presentation
+    // when sync is disabled, with mailbox as a tear-free fallback.
+    for (uint32_t i = 0; !r.vsync && i < nm; i++) {
+        if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) {
             selected = modes[i];
             break;
         }
-        if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR)
+        if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR)
             selected = modes[i];
     }
     uint32_t count = cap.minImageCount + 1;
@@ -547,6 +561,10 @@ bool gpu_init(SDL_Window *w, const uint8_t *atlas) {
     if (!w || !atlas)
         return false;
     r.window = w;
+    const char *setting = SDL_getenv("STARFALL_MSAA");
+    r.force_single = setting && strcmp(setting, "1") == 0;
+    if (!r.requested)
+        r.requested = VK_SAMPLE_COUNT_4_BIT;
     int x, y;
     SDL_Vulkan_GetDrawableSize(w, &x, &y);
     if (context() && upload(atlas) && (x <= 0 || y <= 0 || resize(x, y)))

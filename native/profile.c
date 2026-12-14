@@ -2,15 +2,16 @@
 #include "app.h"
 #include "platform.h"
 #include <errno.h>
+#include <stddef.h>
 #include <string.h>
 
-// SF2 is a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
+// SF2/SF3 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
 _Static_assert(sizeof(int) == 4 && sizeof(Wing) == 24 && SDL_BYTEORDER == SDL_LIL_ENDIAN,
                "unsupported profile ABI");
-static uint32_t checksum(const Profile *p) {
+static uint32_t checksum(const Profile *p, size_t size) {
     const unsigned char *bytes = (const unsigned char *)p;
     uint32_t hash = 2166136261u;
-    for (size_t i = 0; i < sizeof(*p); i++)
+    for (size_t i = 0; i < size; i++)
         hash = (hash ^ bytes[i]) * 16777619u;
     return hash;
 }
@@ -22,8 +23,12 @@ static bool valid(const Profile *p) {
         (unsigned)p->carrier > 1 || (unsigned)p->freight > 99 || (unsigned)p->port > 2 ||
         (unsigned)p->destination > 2 || p->mask < 1 || p->mask > 15 || (unsigned)p->volume > 10 ||
         (unsigned)p->view > 2 || (unsigned)p->range > 3 || p->sensitivity < 1 || p->sensitivity > 10 ||
-        (unsigned)p->limit > 2 || (unsigned)p->missions > 999999 || (unsigned)p->credits > 9999999 ||
+        (unsigned)p->limit > 8 || (unsigned)p->missions > 999999 || (unsigned)p->credits > 9999999 ||
         (unsigned)p->rep > 9999999 || (unsigned)p->trips > 9999999 || (unsigned)p->linked > 1)
+        return false;
+    if ((unsigned)p->music > 10 || (unsigned)p->effects > 10 || (unsigned)p->vsync > 1 ||
+        (unsigned)p->aa > 2 || (unsigned)p->quality > 2 || (unsigned)p->glow > 6 ||
+        (unsigned)p->motion > 10 || (unsigned)p->language > 1)
         return false;
     for (int i = 0; i < 6; i++)
         if ((unsigned)p->gear[i] > (i == 5 ? 1u : 3u) || (unsigned)p->fulfilled[i] > 999999)
@@ -44,7 +49,13 @@ void load_profile(App *a) {
                  .limit = 1,
                  .level = 1,
                  .count = 2,
-                 .mask = 15};
+                 .mask = 15,
+                 .music = 8,
+                 .effects = 10,
+                 .quality = 2,
+                 .aa = 2,
+                 .glow = 4,
+                 .motion = 5};
     for (int i = 0; i < 2; i++)
         p.wing[i] = (Wing){.active = 1, .chips = 1, .parts = 1};
     a->p = p;
@@ -68,8 +79,9 @@ void load_profile(App *a) {
         ok = fscanf(f, "%9d %9d %9d %9d %9d %9d %9d %9d %9d %9d", &p.credits, &p.owned, &p.model, &p.missions,
                     &p.volume, &p.view, &p.range, &p.sensitivity, &p.limit, &p.reactor) == 10;
     } else {
-        ok = ok && !memcmp(magic, "SF2 ", 4) && fread(&p, sizeof p, 1, f) == 1 && fread(&sum, 4, 1, f) == 1 &&
-             checksum(&p) == sum && fgetc(f) == EOF;
+        size_t size = (ok && !memcmp(magic, "SF2 ", 4)) ? offsetof(Profile, music) : sizeof p;
+        ok = ok && (size < sizeof p || !memcmp(magic, "SF3 ", 4)) && fread(&p, size, 1, f) == 1 &&
+             fread(&sum, 4, 1, f) == 1 && checksum(&p, size) == sum && fgetc(f) == EOF;
     }
     fclose(f);
     if (ok && valid(&p)) {
@@ -94,9 +106,36 @@ void save_profile(App *a) {
     FILE *f = profile_file(tmp, 1);
     if (!f)
         return;
-    uint32_t sum = checksum(&a->p);
+    uint32_t sum = checksum(&a->p, sizeof a->p);
     bool ok =
-        fwrite("SF2 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+        fwrite("SF3 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) == 0 && ok && replace_file(tmp, path) == 0)
         a->save_error = false;
+}
+
+int import_profile(const char *filename) {
+    App a = {0};
+    load_profile(&a);
+    if (!a.dir || a.save_error) {
+        fprintf(stderr, "Profile folder unavailable or profile invalid.\n");
+        return 1;
+    }
+    char path[4096];
+    snprintf(path, sizeof path, "%spilot.dat", a.dir);
+    FILE *existing = profile_file(path, 0);
+    int result = 1;
+    if (existing || errno != ENOENT) {
+        if (existing)
+            fclose(existing);
+        fprintf(stderr, "An existing profile cannot be replaced by import.\n");
+    } else if (!read_godot(&a.p, filename) || !valid(&a.p)) {
+        fprintf(stderr, "Cannot read this Starfall pilot.cfg.\n");
+    } else {
+        save_profile(&a);
+        result = a.save_error;
+        if (!result)
+            printf("Imported %d CR, %d pilots, %d REP\n", a.p.credits, a.p.count, a.p.rep);
+    }
+    SDL_free(a.dir);
+    return result;
 }

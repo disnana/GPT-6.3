@@ -62,7 +62,20 @@ static void quad(float x, float y, float w, float h, float u, float v, float du,
     batch[used++] = b;
     batch[used++] = e;
 }
+static float glow_scale = 1.f;
+
+void draw_glow(float fraction) { glow_scale = fminf(1.5f, fmaxf(0.f, fraction)); }
+
 void glow(float x, float y, float r, Color c) {
+    unsigned alpha = (unsigned)((c & 255u) * glow_scale + .5f);
+    if (!alpha)
+        return;
+    // Above full opacity grow the halo rather than wrapping the alpha byte.
+    if (alpha > 255u) {
+        r *= sqrtf(alpha / 255.f);
+        alpha = 255u;
+    }
+    c = (c & 0xffffff00u) | alpha;
     quad(x - r, y - r, r * 2, r * 2, 0, 0, (float)BLUR / ATLAS, (float)BLUR / ATLAS, c);
 }
 void box(float x, float y, float w, float h, Color c) { quad(x, y, w, h, -1, 0, 0, 0, c); }
@@ -98,6 +111,8 @@ static void circle(float x, float y, float r, float w, Color c) {
 void disk(float x, float y, float r, Color c) { circle(x, y, r, 0, c); }
 void ring(float x, float y, float r, float w, Color c) { circle(x, y, r, w, c); }
 static float typeset(float x, float y, float size, Color color, const char *s) {
+    if (english)
+        s = translated(s);
     const unsigned char *p = (const unsigned char *)s;
     float scale = size / EM, pen = x;
     while (*p) {

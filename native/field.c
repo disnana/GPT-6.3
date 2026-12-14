@@ -77,13 +77,41 @@ static void bolt(float x, float y, float u, float v, float f, Color ink) {
     line(a, b, c, d, 1.7f, 0xffffffff);
     glow(c, d, 32, fade(ink, .97f));
 }
-// Unit indices remain stable throughout the sortie, including the death flash.
-static void tracer(const Game *g, Contact p, bool cockpit) {
-    const Unit *u = &g->units[p.id];
-    float x = 800, y = cockpit ? 850 : 635, z;
-    if (u->victim >= 0 && !project(g, g->units[u->victim].pos, &x, &y, &z))
-        return;
-    bolt(p.x, p.y, x, y, -u->flash, u->kind == 2 ? 0x62baff00 : 0xff442200);
+static void incoming(const Game *g) {
+    for (int i = 0; i < g->bolt_count; ++i) {
+        const EnemyBolt *b = g->bolts + i;
+        float x, y, z, tx, ty, tz;
+        if (!project(g, b->pos, &x, &y, &z) || x < -160 || x > 1760 || y < -160 || y > 1060)
+            continue;
+        if (b->guard >= 0) {
+            float f = b->life / .16f;
+            if (b->guard < g->unit_count && project(g, g->units[b->guard].pos, &tx, &ty, &tz) && tz > 6) {
+                line(x, y, tx, ty, 6, fade(0x17ccff00, f * .55f));
+                line(x, y, tx, ty, 1.8f, fade(0xeaffff00, f));
+            }
+            glow(x, y, 46, fade(0x29eeff00, f));
+            ring(x, y, 4 + (1 - f) * 24, 2, fade(0x98ffff00, f));
+            continue;
+        }
+        // Project the actual projectile and 55 ms of its flight path. A direct
+        // incoming shot can be head-on, so the bright core stays visible alone.
+        float r = fminf(13, 1.9f + (b->heavy ? 455 : 286) / z);
+        Color tint = b->heavy ? 0xff8b1600 : 0xff234600;
+        Vec tail = {b->pos.x - b->vel.x * .055f, b->pos.y - b->vel.y * .055f, b->pos.z - b->vel.z * .055f};
+        if (project(g, tail, &tx, &ty, &tz) && tz > 4) {
+            float length = hypotf(tx - x, ty - y);
+            if (length > 1) {
+                float k = fminf(1, 125 / length);
+                tx = x + (tx - x) * k;
+                ty = y + (ty - y) * k;
+                line(tx, ty, x, y, r * 2.2f, fade(tint, .28f));
+                line(tx, ty, x, y, r, fade(tint, .97f));
+            }
+        }
+        glow(x, y, 6 * r, fade(tint, .85f));
+        disk(x, y, r, fade(tint, .95f));
+        disk(x, y, r * .56f, 0xfff8cbff);
+    }
 }
 static int compare_depth(const void *a, const void *b) {
     float d = ((const Contact *)b)->z - ((const Contact *)a)->z;
@@ -142,12 +170,17 @@ void playfield(App *a) {
         }
         if (u->flash > 0)
             burst(p, u->flash, u->hp <= 0);
-        if (u->flash < 0 && (u->kind != 2 || traces < 8)) {
-            tracer(g, p, cockpit);
-            if (u->kind == 2)
+        if (u->flash < 0 && u->kind == 2 && traces < 8 && u->victim >= 0 && u->victim < g->unit_count) {
+            float x, y, z;
+            if (project(g, g->units[u->victim].pos, &x, &y, &z)) {
+                bolt(p.x, p.y, x, y, -u->flash, 0x62baff00);
                 traces++;
+            }
+        } else if (u->flash < 0 && u->kind <= 1) {
+            glow(p.x, p.y, fminf(50, p.w), fade(0xff632400, -u->flash * .8f));
         }
     }
+    incoming(g);
     float scale = a->p.view == 2 ? 350 : 270;
     if (g->shot > 0) {
         for (int j = -1; j <= 1; j += 2) {
