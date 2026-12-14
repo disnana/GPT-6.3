@@ -1,7 +1,6 @@
-VESPER / The Sunken Choir
-The game generates the environment, characters, spell effects, score and
-sound effects procedurally. No assets from the games cited in DESIGN.md
-are included.
+STARFALL / Slipstream
+Original procedural ships, sky, rock formations, music and effects.
+No external game assets are used.
 
 This game uses Godot Engine 4.7.2 under the MIT license.
 https://godotengine.org/license/
