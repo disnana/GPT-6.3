@@ -189,7 +189,7 @@ func view(dt:float):
 	cockpit.visible = view_id==1
 	craft.visible = view_id!=1
 	if view_id==1:
-		cockpit.instruments(v.length(),60.*g.shield/g.career.max_shield(),g.heat)
+		cockpit.instruments(self,pulse)
 		cam.basis = basis.rotated(basis.z,bank*.48)
 		cam.position = position+basis*Vector3(0,1.25,-1.5)
 		return

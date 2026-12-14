@@ -30,6 +30,10 @@ var linked := false
 var start_grade := 0
 var squadron = preload("res://squad.gd").new()
 var encounter = preload("res://encounters.gd").new()
+var lang = preload("res://localization.gd").new()
+var reactor = preload("res://reactor.gd").new()
+var drive = preload("res://drive.gd").new()
+var radar = preload("res://radar.gd").new()
 var jump = preload("res://jump.gd").new()
 var summons := []
 var settings = preload("res://settings.gd").new()
@@ -101,6 +105,10 @@ func _ready():
 		career.read(prefs)
 		contract = career.deal
 		market.read(prefs)
+		lang.japanese = prefs.get_value("game","language","ja")!="en"
+		p.preferred_view = clampi(int(prefs.get_value("game","view",0)),0,2)
+		radar.index = clampi(int(prefs.get_value("game","radar",0)),0,3)
+		reactor.rank = clampi(int(prefs.get_value("gear","generator",0)),0,3)
 		arsenal.link_mask = clampi(int(prefs.get_value("game","links",15)),1,15)
 		best = prefs.get_value("game","best",0)
 		sense = prefs.get_value("game","sense",1.)
@@ -215,6 +223,10 @@ func save_progress():
 	if not auto and not practice:
 		career.write(prefs)
 		market.write(prefs)
+		prefs.set_value("game","language","ja" if lang.japanese else "en")
+		prefs.set_value("game","view",p.preferred_view)
+		prefs.set_value("game","radar",radar.index)
+		prefs.set_value("gear","generator",reactor.rank)
 		settings.write(prefs)
 		prefs.set_value("game","links",arsenal.link_mask)
 		prefs.set_value("game","best",best)
@@ -265,6 +277,10 @@ func _unhandled_input(e):
 		if e.button_index==MOUSE_BUTTON_WHEEL_DOWN: arsenal.index = (arsenal.index+3)%4
 	if not e is InputEventKey or not e.pressed or e.echo: return
 	var k = e.keycode
+	if k==KEY_F3 and mode in ["settings","title","pause"]:
+		lang.japanese = not lang.japanese
+		save_progress()
+		return
 	if k==KEY_F11:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if k==KEY_EQUAL or k==KEY_PLUS: sense = minf(3,sense+.1)
@@ -323,10 +339,10 @@ func _unhandled_input(e):
 				if hangar_return=="clear": change("clear")
 				else: title()
 			if k in [KEY_UP,KEY_DOWN]:
-				career.selected = posmod(career.selected+(1 if k==KEY_DOWN else -1),6)
+				career.selected = posmod(career.selected+(1 if k==KEY_DOWN else -1),7)
 				career.feedback = ""
 			if k==KEY_ENTER:
-				if career.buy():
+				if (reactor.upgrade(career) if career.selected==6 else career.buy()):
 					save_progress()
 					score_audio.play("buy")
 				else: score_audio.play("denied")
@@ -372,12 +388,16 @@ func _unhandled_input(e):
 						else: note("KEEP ONE CHANNEL ACTIVE")
 					else: arsenal.index = k-KEY_1
 				KEY_B: arsenal.evolve(self)
-				KEY_G: jump.press(self)
+				KEY_G:
+					if not drive.active(): jump.press(self)
+				KEY_H: drive.press(self)
+				KEY_J: reactor.transfer(self)
+				KEY_M: radar.cycle(self)
 				KEY_U: encounter.skill(self)
 				KEY_I: linked = not linked
 				KEY_TAB: cycle()
 				KEY_Z: command()
-				KEY_V: p.view_id = (p.view_id+1)%3
+				KEY_V: p.cycle_view()
 				KEY_R: discharge()
 				KEY_X: p.reverse()
 				KEY_ESCAPE: change("pause")
@@ -421,6 +441,8 @@ func start():
 	career.begin()
 	encounter.reset()
 	jump.reset()
+	drive.reset()
+	reactor.reset()
 	salvo.reset()
 	salvage = 0
 	banked = 0
@@ -440,7 +462,7 @@ func start():
 	target = {}
 	capital = null
 	gate = null
-	p.reset()
+	p.reset(not auto)
 	time = 0.
 	step = 0
 	kills = 0
@@ -888,6 +910,8 @@ func _physics_process(dt):
 	if filming or bench: reel(dt)
 	elif testing: bot(dt)
 	else: controls(dt)
+	drive.tick(self,dt)
+	reactor.tick(self,dt)
 	jump.tick(self,dt)
 	encounter.update(self,dt)
 	salvo.tick(dt,(time>.4 and time<1.55) if filming else (not auto and (pad.salvo or Input.is_key_pressed(KEY_N) or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE))))

@@ -17,7 +17,7 @@ var expanded := false
 
 const KEYS = {
 	"BURN L": KEY_BRACKETLEFT, "BURN R": KEY_BRACKETRIGHT,
-	"POWER": KEY_T, "PAUSE": KEY_ESCAPE, "WARP": KEY_G, "ARC": KEY_R, "SKILL": KEY_U,
+	"HYPER": KEY_H, "FEED": KEY_J, "RADAR": KEY_M, "POWER": KEY_T, "PAUSE": KEY_ESCAPE, "WARP": KEY_G, "ARC": KEY_R, "SKILL": KEY_U,
 	"FLIP": KEY_X, "VIEW": KEY_V, "TARGET": KEY_TAB, "ASCEND": KEY_B,
 	"FORM": KEY_Y, "ORDER": KEY_Z, "LINK": KEY_I,
 	"PULSE": KEY_1, "LANCE": KEY_2, "NOVA": KEY_3, "STASIS": KEY_4,
@@ -25,7 +25,7 @@ const KEYS = {
 }
 const PANEL = [
 	"ROLL L", "ROLL R", "UP", "DOWN", "DRIFT",
-	"HAVEN", "AEGIS", "FLIP", "VIEW", "TARGET",
+	"HAVEN", "AEGIS", "FLIP", "RADAR", "TARGET",
 	"FORM", "ORDER", "ASCEND", "LINK", "CLOSE",
 	"PULSE", "LANCE", "NOVA", "STASIS", "",
 	"LINK 1", "LINK 2", "LINK 3", "LINK 4", ""
@@ -63,6 +63,8 @@ func _layout(rect:Rect2):
 	for i in 2:
 		_buttons[["BURN L","BURN R"][i]] = Rect2(left+Vector2(12+i*112,-370)*_scale,Vector2(102,64)*_scale)
 	_buttons["POWER"] = Rect2(left+Vector2(236,-370)*_scale,Vector2(102,64)*_scale)
+	for i in 3:
+		_buttons[["VIEW","HYPER","FEED"][i]] = Rect2(right+Vector2(-338+112*i,-370)*_scale,Vector2(102,64)*_scale)
 	_buttons["PAUSE"] = Rect2(Vector2(right.x,rect.position.y)+Vector2(-92,5)*_scale,Vector2(86,76)*_scale)
 	_buttons["FIRE"] = Rect2(right+Vector2(-166,-173)*_scale,Vector2(144,144)*_scale)
 	for i in PANEL.size():
@@ -161,6 +163,11 @@ func draw(h,rect:Rect2):
 	if expanded:
 		h.draw_rect(_panel,h.INK)
 		h.draw_rect(_panel,h.FAINT,false,2.)
+	var cap := _buttons["HYPER"] as Rect2
+	var row := cap.position+Vector2(0,-31)
+	h.draw_rect(Rect2(row,Vector2(214,27)),h.INK)
+	h.label("%d EN"%g.reactor.energy,row+Vector2(8,20),16,h.AQUA)
+	h.meter(row+Vector2(82,11),124,6,g.reactor.energy*.01,h.AQUA,5)
 	var held := {}
 	for finger in _fingers.values(): held[finger.action] = true
 	for name in _buttons:
@@ -175,6 +182,12 @@ func draw(h,rect:Rect2):
 			"BURN L","BURN R":
 				if g.p.dash_cd>0: title = "%.1fs"%g.p.dash_cd
 				if g.p.reserve<.35 or g.p.locked: tint = h.RED
+			"HYPER":
+				if g.drive.active(): title = "BRAKE"
+				elif g.drive.cooldown>0.: title = "%.1fs"%g.drive.cooldown
+				elif g.reactor.energy<35: tint = h.RED
+			"FEED":
+				if g.reactor.energy<40: tint = h.RED
 			"POWER": title = "POWER" if not g.p.priority else g.p.GRID[g.p.priority]
 			"MORE": title = "CLOSE" if expanded else "MORE"
 			"WARP":

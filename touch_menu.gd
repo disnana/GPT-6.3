@@ -20,7 +20,7 @@ func buttons(g)->Array:
 		"pause":
 			return [["Menu",KEY_M],["Restart",KEY_T],["Settings",KEY_F2],["Sensitivity −",KEY_MINUS],["Sensitivity +",KEY_EQUAL],["Resume",KEY_ESCAPE]]
 		"settings":
-			return [["Revert",KEY_ESCAPE],["Defaults",KEY_R],["Decrease",KEY_LEFT],["Increase",KEY_RIGHT],["Save",KEY_ENTER]]
+			return [["English" if g.lang.japanese else "日本語",KEY_F3],["Revert",KEY_ESCAPE],["Defaults",KEY_R],["Decrease",KEY_LEFT],["Increase",KEY_RIGHT],["Save",KEY_ENTER]]
 		"market":
 			return [["Back",KEY_ESCAPE],["Swap route",KEY_DOWN],["Load −",KEY_LEFT],["Load +",KEY_RIGHT],["Buy & launch",KEY_ENTER]]
 		"contracts": return [["Back",KEY_ESCAPE],["Previous",KEY_UP],["Next",KEY_DOWN],["Sign order",KEY_ENTER]]
@@ -114,8 +114,8 @@ func select_at(g,p:Vector2,size:Vector2):
 			if Rect2(55,mid.y-228,491,215).has_point(p):
 				move_cursor(g,c.preview,int((v.y+228)/43))
 		"hangar":
-			if Rect2(55,mid.y-202,550,354).has_point(p):
-				move_cursor(g,c.selected,int((v.y+202)/59))
+			if Rect2(55,mid.y-210,550,371).has_point(p):
+				move_cursor(g,c.selected,int((v.y+210)/53))
 		"contracts":
 			if Rect2(0,114,450,408).has_point(q):
 				move_cursor(g,g.board.cursor,int((q.y-114)/68))

@@ -10,6 +10,10 @@ const FAINT = Color("9fc7de70")
 
 var g
 var dock = preload("res://dock.gd").new()
+const JP = preload("res://StarfallJP.otf")
+func ui_font()->Font:
+	return JP
+
 var clock := 0.0
 var shade := GradientTexture1D.new()
 
@@ -24,7 +28,8 @@ func _process(dt):
 	queue_redraw()
 
 func label(s:String,p:Vector2,n:=16,c:=ICE,anchor:=0.0):
-	var f := ThemeDB.fallback_font
+	s = g.lang.local(s)
+	var f := ui_font()
 	if anchor: p.x -= anchor*f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,n).x
 	draw_string_outline(f,p.round(),s,HORIZONTAL_ALIGNMENT_LEFT,-1,n,4,Color(0.02,0.05,0.09,0.66*c.a))
 	draw_string(f,p.round(),s,HORIZONTAL_ALIGNMENT_LEFT,-1,n,c)
@@ -101,7 +106,7 @@ func menu():
 	label(briefing[g.sector],Vector2(54,y+82),17,ICE)
 	label("Hold GOAL to navigate or TRACK to pursue." if g.mobile else "Hold F for guidance or RMB to pursue a target.",Vector2(54,y+109),16,STEEL)
 	draw_rect(Rect2(54,y+139,166,45),AQUA)
-	draw_string(ThemeDB.fallback_font,Vector2(69,y+167),"Launch" if g.mobile else "ENTER   Launch",HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
+	draw_string(ui_font(),Vector2(69,y+167),g.lang.local("Launch" if g.mobile else "ENTER   Launch"),HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
 	label("Endless" if g.mobile else "E    Endless",Vector2(243,y+167),16,ICE)
 	label("Boss hunt" if g.mobile else "J    Boss hunt",Vector2(370,y+167),16,ICE)
 	label("Settings     /     Landscape touch controls" if g.mobile else "F2   Settings      /      F11   Fullscreen      /      ESC   Quit",Vector2(54,y+242),14,STEEL)
@@ -140,11 +145,11 @@ func pause_menu():
 		["LMB / 1–4","Fire / select system"],["I / Alt + 1–4","Link fire / toggle channels"],
 		["Hold N or MMB","Lock, then release to fire"],["Tab / Hold RMB","Cycle / pursue target"],
 		["R","Discharge at full charge"],["G","Warp / return within 3s"],
-		["U",g.career.SKILLS[g.career.frame]],["B","Ascend with Seraph Core"],
-		["Y / T","Formation / power priority"],["Z","Focus fire / intercept"],["F2 / F11","Settings / fullscreen"]]
+		["U / H / J","Skill / hyperdrive / transfer"],["B","Ascend with Seraph Core"],
+		["Y / T / M","Formation / power / radar"],["Z","Focus fire / intercept"],["F2 / F11","Settings / fullscreen"]]
 	if g.mobile:
 		flight = [["MOVE","Slide sideways or change speed"],["AIM","Drag to turn"],["FIRE","Hold and drag to aim"],["BURN L / R","Side burn costs 35% boost"],["GOAL","Hold for objective guidance"],["TRACK","Follow selected target"],["BOOST","Accelerate"],["POWER","Cycle power priority"],["HAVEN","Hold to sell and refuel"],["AEGIS","Hold to resupply at carrier"],["Sensitivity","%.1f"%g.sense]]
-		systems = [["SALVO","Hold to lock, release to fire"],["WARP","Return within 3 seconds"],["SKILL",g.career.SKILLS[g.career.frame]],["ARC","Discharge at full charge"],["FORM","Change formation"],["ORDER","Focus / intercept"],["FLIP","Reverse with momentum"],["VIEW","Change camera"],["LINK 1–4","Edit linked channels"],["DRIFT","Retain your velocity"],["TARGET","Cycle hostiles"]]
+		systems = [["SALVO","Hold to lock, release to fire"],["WARP","Return within 3 seconds"],["SKILL",g.career.SKILLS[g.career.frame]],["ARC","Discharge at full charge"],["FORM","Change formation"],["ORDER","Focus / intercept"],["FLIP","Reverse with momentum"],["VIEW / RADAR","Camera / radar range"],["LINK 1–4","Edit linked channels"],["DRIFT","Retain your velocity"],["HYPER / FEED","Drive / transfer 40 EN"]]
 	for i in 2:
 		var col := o+Vector2(i*565,106)
 		label(["FLIGHT","SYSTEMS"][i],col,16,AMBER)
@@ -168,7 +173,7 @@ func hangar():
 	label("%d CR"%a.cash,Vector2(x+545,y+35),25,AMBER,1)
 	label("PERMANENT MODULES     /     "+a.title(),Vector2(x,y+71),15,STEEL)
 	for i in 6:
-		var o := Vector2(x,y+98+i*59)
+		var o := Vector2(x,y+90+i*53)
 		var chosen:bool = i==a.selected
 		var col:Color = AMBER if i==5 else AQUA
 		var full:bool = a.ranks[i]==a.limit(i)
@@ -179,7 +184,13 @@ func hangar():
 		var price := "MAX" if full else "%d CR"%a.cost(i)
 		if i==5 and a.cleared()<3: price = "LOCKED     %d / 3"%a.cleared()
 		label(price,o+Vector2(527,33),16,col,1)
-	label(a.DETAILS[a.selected],Vector2(x,y+482),17,ICE)
+	var r = g.reactor
+	var row := Vector2(x,y+408)
+	dock.stripe(self,row,550,49,AQUA,a.selected==6)
+	label("GENERATOR",row+Vector2(18,32),17,AQUA if a.selected==6 else ICE)
+	meter(row+Vector2(214,21),118,9,r.rank/3.,AQUA,3)
+	label("MAX" if r.rank==3 else "%d CR"%r.PRICE[r.rank],row+Vector2(527,32),16,AMBER,1)
+	label("Generator +2 EN/s per rank. Powers drive and transfer." if a.selected==6 else a.DETAILS[a.selected],Vector2(x,y+482),17,ICE)
 	if a.selected==5: label("Clear all 3 sectors at any level.  Cost 1,800 CR.",Vector2(x,y+509),15,AMBER)
 	label(a.feedback,Vector2(x,y+545),15,AMBER)
 	label("Tap a module, then Install." if g.mobile else "UP / DOWN    Select       ENTER    Install       ESC    Back",Vector2(x,y+592),16,AQUA)
@@ -263,6 +274,16 @@ func play():
 	if dest.is_finite() and not g.hunt: beacon(dest)
 	g.orbital.draw(self)
 	g.encounter.draw_raid(self)
+	var zone:Rect2 = g.safe_rect() if g.mobile else Rect2(Vector2.ZERO,size)
+	var center := Vector2(zone.end.x-125,zone.position.y+195) if g.mobile else Vector2(size.x-130,251)
+	g.radar.draw(self,center,76. if g.mobile else 82.)
+	if not g.mobile:
+		label("M   RADAR",Vector2(size.x-130,384),13,STEEL,.5)
+		var power := Vector2(35,size.y-316)
+		draw_rect(Rect2(power-Vector2(15,22),Vector2(240,90)),Color("03091796"))
+		label("H   HYPER    /    "+g.drive.status(),power,15,AQUA)
+		label("J   TRANSFER    /    %d EN"%g.reactor.energy,power+Vector2.DOWN*28,15,ICE)
+		meter(power+Vector2.DOWN*42,206,6,g.reactor.energy*.01,AQUA,10)
 	if g.mobile:
 		mobile_instruments()
 		return
@@ -321,7 +342,7 @@ func play():
 			draw_line(c+a*8,c+a*16,AMBER,2.5,true)
 	if g.notice>0:
 		var banner_pos := Vector2(c.x,142 if not e.boss.is_empty() else 83)
-		var width := ThemeDB.fallback_font.get_string_size(g.banner,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+36
+		var width := ui_font().get_string_size(g.lang.local(g.banner),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+36
 		draw_rect(Rect2(banner_pos-Vector2(width*.5,24),Vector2(width,34)),veil)
 		label(g.banner,banner_pos,18,AMBER,0.5)
 	draw_rect(Rect2(29,28,3,51),AQUA)
@@ -388,7 +409,7 @@ func mobile_instruments():
 		meter(Vector2(c.x-155,55),310,8,float(e.boss.hp)/e.boss.max,RED,3)
 		if e.warning!="": label(e.warning+"   %.1f"%e.warning_time,Vector2(c.x,90),17,AMBER,.5)
 	if g.notice>0:
-		var w := ThemeDB.fallback_font.get_string_size(g.banner,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+24
+		var w := ui_font().get_string_size(g.lang.local(g.banner),HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+24
 		draw_rect(Rect2(c.x-w*.5,106,w,34),Color(INK,.8))
 		label(g.banner,Vector2(c.x,130),17,AMBER,.5)
 	draw_arc(c,28,0,TAU,44,AQUA if g.confirm>0 else FAINT,2,true)
@@ -410,7 +431,10 @@ func _draw():
 		"title","pause": menu()
 		"contracts": g.board.draw(self)
 		"market": g.market.draw(self)
-		"settings": g.settings.draw(self)
+		"settings":
+			g.settings.draw(self)
+			if not g.mobile:
+				label("F3　English" if g.lang.japanese else "F3   日本語",size*.5+Vector2(286,-119),22,AQUA,.5)
 		"yard": dock.yard(self)
 		"roster": dock.roster(self)
 		"draft":
