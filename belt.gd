@@ -1,6 +1,7 @@
 extends Node3D
 
 # Only the inner ring participates in flight and targeting.
+const DOCKS := preload("res://orbital.gd").DOCKS
 var rocks: Array = []
 var sector: int = 0
 var _rng := RandomNumberGenerator.new()
@@ -73,6 +74,12 @@ func _inner(radius: float) -> Vector3:
 		p.y *= 0.39
 		if p.length() < 240 or (absf(p.x)<100+radius and absf(p.y)<100+radius):
 			continue
+		# Reserve the launch corridor and both solar wings. Mirror instead
+		# of rerolling so the rest of the seeded belt stays reproducible.
+		var dock:Vector3 = DOCKS[sector]
+		var nearest := Geometry3D.get_closest_point_to_segment(p,Vector3.ZERO,dock)
+		if p.distance_to(nearest)<radius+36. or p.distance_to(dock)<radius+120.:
+			p.z = -p.z
 		var valid := true
 		for other: Vector4 in rocks:
 			if p.distance_to(Vector3(other.x,other.y,other.z)) < radius+other.w+52:

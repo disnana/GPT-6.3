@@ -7,6 +7,9 @@ func stripe(h,p:Vector2,w:float,height:float,tint:Color,on:bool):
 	h.draw_rect(Rect2(p,Vector2(w,height)),Color(tint,.155 if on else .045))
 	if on: h.draw_rect(Rect2(p,Vector2(3,height)),tint)
 
+func stats(c,i:int)->Array:
+	return [c.HULL[i],c.SHIELD[i],c.SPEED[i],roundi(c.TURN[i]*100),roundi(c.IMPACT[i]*100)]
+
 func yard(h):
 	var c = h.g.career
 	var i:int = c.preview
@@ -27,13 +30,18 @@ func yard(h):
 		h.label(c.FRAMES[j],p+Vector2(62,26),17,PAINT[j] if i==j else h.ICE)
 		h.label(status,p+Vector2(474,26),15,h.AQUA if owned else h.AMBER,1)
 	h.label("BASE PERFORMANCE",o+Vector2(0,329),14,h.STEEL)
-	var values := [c.HULL[i],c.SHIELD[i],c.SPEED[i],roundi(c.TURN[i]*100),roundi(c.IMPACT[i]*100)]
+	var values := stats(c,i)
+	var current := stats(c,c.frame)
+	if i!=c.frame: h.label("VS. "+c.FRAMES[c.frame],o+Vector2(490,329),14,h.STEEL,1)
 	for j in 5:
 		var p := o+Vector2(0,357+j*26)
 		h.label(["Hull","Shield","Boost","Turn","Impact"][j],p,16)
-		h.meter(p+Vector2(96,-10),291,7,float(values[j])/[160,90,307,128,123][j],dye,18)
-		h.label(str(values[j])+["",""," m/s","%","%"][j],p+Vector2.RIGHT*490,15,h.ICE,1)
-	h.label(c.SKILLS[i],o+Vector2(0,506),19,dye)
+		h.meter(p+Vector2(96,-10),228,7,float(values[j])/[160,90,307,128,123][j],dye,18)
+		h.label(str(values[j])+["",""," m/s","%","%"][j],p+Vector2.RIGHT*420,15,h.ICE,1)
+		var delta:int = values[j]-current[j]
+		if delta:
+			h.label("%+d"%delta,p+Vector2.RIGHT*490,15,h.AQUA if delta>0 else h.RED,1)
+	h.label("U    "+c.SKILLS[i],o+Vector2(0,506),19,dye)
 	h.label("%d s    COOLDOWN"%c.DELAY[i],o+Vector2(490,506),14,h.STEEL,1)
 	h.label(c.EXPLAIN[i],o+Vector2(0,531),16)
 	h.label(c.feedback,o+Vector2(0,570),16,h.AMBER)
@@ -55,7 +63,8 @@ func roster(h):
 	h.label("%d DEPLOYED    /    %d TOTAL"%[c.active_count(),count],o+Vector2(840,32),16,h.AQUA,1)
 	h.label("%d CR"%c.cash,o+Vector2(1168,34),24,h.AMBER,1)
 	h.draw_line(o+Vector2(0,58),o+Vector2(1168,58),h.FAINT)
-	h.label("UNIT         AIRFRAME                 AI CHIP               STATUS",o+Vector2(14,96),14,h.STEEL)
+	for j in 4:
+		h.label(["UNIT","AIRFRAME","AI CHIP","STATUS"][j],o+Vector2([16,81,245,502][j],96),14,h.STEEL,1 if j==3 else 0)
 	for j in range(c.offset,mini(count+1,c.offset+8)):
 		var p := o+Vector2(0,112+(j-c.offset)*52)
 		stripe(h,p,524,47,h.AQUA,c.member==j)

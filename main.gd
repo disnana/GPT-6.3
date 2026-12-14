@@ -32,8 +32,10 @@ var squadron = preload("res://squad.gd").new()
 var encounter = preload("res://encounters.gd").new()
 var jump = preload("res://jump.gd").new()
 var summons := []
+var settings = preload("res://settings.gd").new()
+var market = preload("res://market.gd").new()
+var board = preload("res://contracts.gd").new()
 var contract := 0
-const DEALS = ["FREE FLIGHT","SMALL CREW    +40%    /    2 WINGMEN MAX","UNSCATHED    +60%    /    NO HULL DAMAGE","WARP ACE    +30%    /    JUMP TWICE","D   /   SOLO    +85%    /    NO ALLIES","B   /   EXPRESS    +100%    /    UNDER 45s"]
 var intact := true
 var jumps := 0
 var endless := false
@@ -92,6 +94,9 @@ func _ready():
 	if not auto and not practice:
 		prefs.load("user://pilot.cfg")
 		career.read(prefs)
+		contract = career.deal
+		market.read(prefs)
+		settings.read(prefs)
 		best = prefs.get_value("game","best",0)
 		sense = prefs.get_value("game","sense",1.)
 	add_child(score_audio)
@@ -108,26 +113,37 @@ func _ready():
 	salvo.setup(self)
 	setup()
 	if auto:
-		if filming: career.ranks[5] = 1
+		if filming:
+			career.ranks[5] = 1
+			career.carrier = true
 		launch(false)
 	else: title()
 
 func setup():
-	for node in [sky,belt,fx,fleet]:
+	# Geometry and lighting are immutable within a sector, even on retry.
+	var rebuild:bool = not is_instance_valid(sky) or sky.sector!=sector
+	for node in ([sky,belt,fx,fleet] if rebuild else [fx,fleet]):
 		if is_instance_valid(node):
 			remove_child(node)
 			node.queue_free()
-	sky = preload("res://space.gd").new()
-	belt = preload("res://belt.gd").new()
+	if rebuild:
+		sky = preload("res://space.gd").new()
+		belt = preload("res://belt.gd").new()
+		sky.sector = sector
+		belt.sector = sector
+		add_child(sky)
+		add_child(belt)
 	fx = preload("res://effects.gd").new()
 	phenomena = preload("res://phenomena.gd").new()
 	fx.add_child(phenomena)
 	fleet = Node3D.new()
-	sky.sector = sector
-	belt.sector = sector
-	for node in [sky,belt,fx,fleet]: add_child(node)
+	add_child(fx)
+	add_child(fleet)
+	settings.apply(self)
 
 func title():
+	market.aboard = 0
+	score_audio.route(-1,false)
 	orbital.hide_all()
 	career.temp.fill(0)
 	change("title")
@@ -152,20 +168,17 @@ func change(s:String):
 	fx.process_mode = fleet.process_mode
 	if s in ["clear","lost","win"] and not career.settled:
 		var carried := salvage
+		market.aboard = 0
 		var extracted := roundi(salvage*career.rate()*1.25) if s!="lost" else 0
 		salvage = 0
-		var award:int = career.award(sector,kills,points,s!="lost",round_no if endless else 0,hunt)
+		career.award(sector,kills,points,s!="lost",round_no if endless else 0,hunt)
 		career.last.cargo = extracted
 		career.last.lost = carried if s=="lost" else 0
 		career.cash += extracted
 		career.earned += banked+extracted
 		if not endless and s!="lost" and contract_met():
-			var bonus := roundi((award-career.last.extra)*[0.,.4,.6,.3,.85,1.][contract])
-			career.cash += bonus
-			career.earned += bonus
-			career.last.deal = bonus
-			career.reputation += 25
-			career.last.rep += 25
+			career.pay_deal(contract)
+		if career.grade()>start_grade: score_audio.play("promotion")
 		best = maxi(best,points)
 		score_audio.play("lose" if s=="lost" else "win")
 	save_progress()
@@ -182,6 +195,8 @@ func contract_met()->bool:
 func save_progress():
 	if not auto and not practice:
 		career.write(prefs)
+		market.write(prefs)
+		settings.write(prefs)
 		prefs.set_value("game","best",best)
 		prefs.set_value("game","sense",sense)
 		save_error = prefs.save("user://pilot.cfg")!=OK
@@ -207,7 +222,13 @@ func _unhandled_input(e):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if k==KEY_EQUAL or k==KEY_PLUS: sense = minf(3,sense+.1)
 	if k==KEY_MINUS: sense = maxf(.2,sense-.1)
+	if k==KEY_F2 and mode in ["title","pause"]:
+		settings.open(self)
+		return
 	match mode:
+		"settings": settings.input(self,k)
+		"contracts": board.input(self,k)
+		"market": market.input(self,k)
 		"yard":
 			if k in [KEY_Y,KEY_ESCAPE]: title()
 			if k in [KEY_UP,KEY_DOWN]:
@@ -263,7 +284,8 @@ func _unhandled_input(e):
 			if k==KEY_L:
 				career.select_member(0)
 				change("roster")
-			if k==KEY_K: contract = (contract+1)%(6 if career.grade()>=4 else (5 if career.grade()>=2 else 4))
+			if k==KEY_K: board.open(self)
+			if k==KEY_M: market.open(self)
 			if k==KEY_O:
 				career.carrier = not career.carrier
 				save_progress()
@@ -284,7 +306,14 @@ func _unhandled_input(e):
 			if k==KEY_ESCAPE: finish(0)
 		"play":
 			match k:
-				KEY_1,KEY_2,KEY_3,KEY_4: arsenal.index = k-KEY_1
+				KEY_Y: squadron.cycle_formation(self)
+				KEY_1,KEY_2,KEY_3,KEY_4:
+					if e.alt_pressed:
+						if arsenal.toggle_link(k-KEY_1):
+							linked = true
+							score_audio.play("lock")
+						else: note("KEEP ONE CHANNEL ACTIVE")
+					else: arsenal.index = k-KEY_1
 				KEY_B: arsenal.evolve(self)
 				KEY_G: jump.press(self)
 				KEY_U: encounter.skill(self)
@@ -330,6 +359,8 @@ func launch(survival:bool,boss_run:=false):
 	start()
 
 func start():
+	market.aboard = 0
+	score_audio.route(sector,hunt)
 	career.begin()
 	encounter.reset()
 	jump.reset()
@@ -499,6 +530,9 @@ func controls(dt:float):
 	if Input.is_key_pressed(KEY_P):
 		steer = aim_at(orbital.station.position)
 		if axes.z==0: axes.z = .8 if steer.length()<.6 and p.position.distance_to(orbital.station.position)>110 else -.96
+	elif Input.is_key_pressed(KEY_O) and orbital.flagship.visible:
+		steer = aim_at(orbital.recovery_point())
+		if axes.z==0: axes.z = .8 if steer.length()<.6 else -.96
 	elif Input.is_key_pressed(KEY_F) and objective()!=Vector3.INF:
 		var goal := objective()
 		if not hunt and sector==1: goal+=Vector3(50,28,-65)
@@ -567,14 +601,17 @@ func fire():
 	else: arsenal.trigger(self)
 
 func trade():
-	if hp<=0 or salvage<=0 or p.position.distance_to(orbital.station.position)>=orbital.RANGE: return
-	var sale:int = salvage*career.rate()
+	if hp<=0 or (salvage<=0 and market.aboard==0): return
+	if p.position.distance_squared_to(orbital.station.position)>=orbital.RANGE*orbital.RANGE: return
+	var freight:int = market.unload(self)
+	var sale:int = salvage*career.rate()+freight
+	if sale<=0: return
 	banked += sale
 	salvage = 0
 	career.cash += sale
 	save_progress()
-	note("HAVEN    /    SALVAGE SOLD    +%d CR"%sale)
-	score_audio.play("buy")
+	note("HAVEN    /    %s    +%d CR"%["DELIVERED" if freight else "SALVAGE SOLD",sale])
+	score_audio.play("sale")
 
 func skim(id:int,dist:float):
 	if dist<24 and p.v.length()>56 and graze.get(id,-10.)+4.<time:
@@ -588,7 +625,9 @@ func skim(id:int,dist:float):
 func collide():
 	for r in belt.rocks:
 		var c := Vector3(r.x,r.y,r.z)
-		var dist:float = p.position.distance_to(c)-r.w
+		var d2:float = p.position.distance_squared_to(c)
+		if d2>=(r.w+24.)*(r.w+24.): continue
+		var dist:float = sqrt(d2)-r.w
 		if dist<2:
 			var n:Vector3 = (p.position-c).normalized()
 			p.position = c+n*(r.w+2.1)
@@ -648,7 +687,9 @@ func combat(dt:float):
 			f.cool = rng.randf_range(1.7,3.3) if not bomber else rng.randf_range(2.4,4.2)
 			f.cool *= brain.REST[career.level]
 			score_audio.play("enemy")
-	for b in shots.duplicate():
+	# Stable in-place compaction preserves hit priority without a copy per tick.
+	var live := 0
+	for b in shots:
 		var a:Vector3 = b.pos
 		b.pos += b.v*dt
 		b.life -= dt
@@ -664,7 +705,10 @@ func combat(dt:float):
 			if not (career.frame==2 and encounter.buff>0): cargo -= 3.6
 			fx.blast(b.pos,6,2)
 			b.life = -1
-		if b.life<0: shots.erase(b)
+		if b.life>=0:
+			shots[live] = b
+			live += 1
+	if live!=shots.size(): shots.resize(live)
 	for kind in summons: extra(kind)
 	summons.clear()
 	squadron.tick(self,dt)
@@ -797,6 +841,15 @@ func reel(dt:float):
 	if filming:
 		arsenal.index = [2,1,3,0][int(total/2.)%4]
 		if total>5.2 and total<5.3 and arsenal.ultimate_cd<=0: arsenal.evolve(self)
+	if filming and total>=15 and not hunt:
+		hunt = true
+		start()
+		p.view_id = 0
+	if filming and hunt:
+		if not encounter.boss.is_empty():
+			p.step(dt,aim_at(encounter.boss.node.position),Vector3(.3,0,-.4),0,false,false)
+			fire()
+		return
 	var stage := mini(2,int(total/(5. if filming else 12.)))
 	if sector!=stage:
 		sector = stage
@@ -812,6 +865,7 @@ func reel(dt:float):
 			cam.position = p.position+p.basis*Vector3(-11+time*2,3, -7+time*8)
 			cam.look_at(p.position-p.basis.z*2)
 		if time>1.3: fire()
+		if time>2.35 and time-dt<=2.35: jump.press(self)
 	if sector==1:
 		p.view_id = 1 if time>1.0 and time<3.4 else 0
 		if time<.1 and p.position.z> -15:

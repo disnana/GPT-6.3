@@ -23,8 +23,11 @@ const EVENTS := {
 	"pad":3.2, "pluck":1.14, "lead":1.2, "bass":0.41,
 	"kick":0.45, "snare":0.31, "hat":0.1,
 	"nova":1.65, "lance":0.62, "stasis":1.34, "ascend":1.56,
+	"spool":0.68, "warp":1.04, "scan":0.135, "sale":0.46, "promotion":1.58,
 	"buy":0.29, "denied":0.32, "reward":0.86,
 }
+const LOCK_STEPS := [0, 2, 3, 7, 10, 12]
+const PROMOTION := [329.63, 493.88, 659.26, 987.77, 1318.51]
 const ASCENT := [164.81, 246.94, 329.63, 493.88, 659.26, 739.99, 987.77]
 const REWARD := [659.26, 830.61, 987.77, 1318.51]
 var _engine := AudioStreamPlayer.new()
@@ -44,6 +47,25 @@ var _cooldowns := {}
 var _bus: StringName
 var _mix: StringName
 var _clock := 0.0
+var _sector := -1
+var _hunt := false
+var _duck := 0.0
+
+# Keep the transport running through menu changes and launches.
+func route(sector: int, hunt: bool) -> void:
+	_sector = sector
+	_hunt = hunt
+	if sector < 0:
+		_rpm = 0.0
+		_energy = 0.0
+
+# Play once per slot, even when a slow video frame spans two acquisitions.
+func acquire(slots: int) -> void:
+	if not is_node_ready() or slots < 1 or slots > LOCK_STEPS.size():
+		return
+	_voice("scan", _pitch(LOCK_STEPS[slots-1]), 0.33 * effects_volume)
+	if slots == LOCK_STEPS.size():
+		_voice("pluck", _pitch(7), 0.19 * effects_volume)
 
 func _ready() -> void:
 	_rng.seed = 9933
@@ -115,16 +137,21 @@ func play(event: String) -> void:
 	if not is_node_ready() or _clock < _cooldowns.get(event, 0):
 		return
 	_cooldowns[event] = _clock + (135 if event in ["enemy", "hit", "kill", "lock"] else 48)
+	if event in ["promotion", "warp", "sale"]:
+		_duck = maxf(_duck, 1.1 if event == "promotion" else 0.55)
 	if event in ["win", "lose"]:
 		var notes := [52, 59, 64, 68, 78] if event == "win" else [48, 55, 59, 64]
+		# The promotion fanfare has its own melody over the win chord.
+		var attack := 0.08 if _clock < _cooldowns.get("promotion", 0) else 0.23
 		for n in notes:
-			_voice("pluck", _pitch(n - 69), 0.23 * effects_volume)
+			_voice("pluck", _pitch(n - 69), attack * effects_volume)
 			_voice("pad", _pitch(n - 57), 0.11 * effects_volume)
 	elif _samples.has(event) and event != "engine":
 		var gain: float = {"pulse":0.34, "impact":0.27, "enemy":0.21, "lock":0.24,
 			"drift":0.31, "kill":0.53, "burst":0.52, "nova":0.57, "lance":0.41,
+			"spool":0.34, "warp":0.56, "sale":0.31, "promotion":0.41,
 			"buy":0.31, "denied":0.31, "reward":0.37}.get(event, 0.42)
-		var tuned := event in ["lock","gate","ascend","reward","buy","denied","stasis"]
+		var tuned := event in ["spool","warp","sale","promotion","lock","gate","ascend","reward","buy","denied","stasis"]
 		var pitch := 1.0 if tuned else _rng.randf_range(0.935,1.065)
 		_voice(event, pitch, gain * effects_volume)
 
@@ -134,7 +161,9 @@ func _pitch(semitones: int) -> float:
 func _process(delta: float) -> void:
 	_clock += delta * 1000.0
 	_energy = move_toward(_energy, _target, delta * 0.85)
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(_bus), linear_to_db(maxf(0.00001, music_volume)))
+	_duck = maxf(0.0, _duck - delta)
+	var level := linear_to_db(maxf(0.00001, music_volume)) - 4.0 * smoothstep(0.0, 0.5, _duck)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(_bus), level)
 	_time -= delta
 	if _time <= 0.0:
 		_tick()
@@ -145,11 +174,28 @@ func _tick() -> void:
 	var bar := (_step >> 4) % 8
 	var beat := _step % 16
 	var chord: Array = CHORDS[bar]
-	var e := _energy
+	var e := maxf(_energy, 0.78) if _hunt else _energy
 	if beat == 0:
 		for i in range(1, 5):
 			_voice("pad", _pitch(chord[i] - 57), 0.088, true)
 		_voice("pad", _pitch(chord[0] - 40), 0.09, true)
+	# Dock ambience leaves the midrange free for interface sounds.
+	if _sector < 0:
+		if beat in [0, 6, 12]:
+			var tone: int = chord[1 + ((bar + (beat >> 1)) % 4)]
+			_voice("pluck", _pitch(tone - 57), 0.12, true)
+		return
+	# Each route keeps the harmony but changes the rhythmic answer.
+	if _hunt and beat in [0, 3, 6, 8, 11, 14]:
+		_voice("kick", 0.76, 0.28, true)
+		_voice("lead", _pitch(chord[1] - 81), 0.105, true)
+	elif _sector == 0 and beat in [5, 11]:
+		_voice("pluck", _pitch(chord[4] - 57), 0.073, true)
+	elif _sector == 1 and beat in [3, 7, 10, 15]:
+		_voice("hat", 0.67, 0.092, true)
+		_voice("bass", _pitch(chord[0] - 21), 0.13, true)
+	elif _sector == 2 and beat in [0, 6, 10]:
+		_voice("lead", _pitch(chord[2] - 81), 0.17, true)
 	if beat % 2 == 0:
 		var eighth := beat >> 1
 		var note: int = THEME[bar][eighth]
@@ -160,7 +206,7 @@ func _tick() -> void:
 	if beat % 2 or e > 0.6:
 		var degree: int = [1, 2, 3, 2, 4, 3, 2, 3][beat % 8]
 		_voice("pluck", _pitch(chord[degree] - 57), 0.024 + 0.05 * e, true)
-	if beat % 4 == 0:
+	if beat % 4 == 0 and not _hunt:
 		_voice("kick", 1.0, 0.13 + 0.26 * e, true)
 	if beat in [4, 12] or (bar == 7 and beat in [14,15]):
 		_voice("snare", 1.0, 0.04 + e * 0.18, true)
@@ -233,6 +279,29 @@ func _synth(key: String, duration: float) -> AudioStreamWAV:
 					y += (sin(a)+0.24*sin(2.01*a))*0.65*exp(-d*(3.6 if rising else 6.5))
 				if rising:
 					y += (slow+0.31*sin(82.41*w))*sin(PI*u)
+			"scan":
+				var a := 659.26*w + 1.6*(1.0-exp(-160*t))
+				y = (sin(a) + 0.28*sin(2*a))*exp(-26*t)
+			"spool":
+				# 680 ms intake matches the anchor wind-up.
+				var a := w*(61.0+163.0*u*u)
+				y = (sin(a)+0.43*sin(1.5*a)+1.8*air)*smoothstep(0.0,0.83,u)
+			"warp":
+				var a := w*49.0 + 98.0*(1.0-exp(-30.0*t))
+				y = (sin(a)+0.59*sin(2*a)+3.7*slow+air)*exp(-4*t)
+				y += (sin(w*329.63)+sin(w*493.88))*0.38*sin(PI*u)*exp(-1.4*t)
+			"sale":
+				for j in 3:
+					var d := t - j*0.052
+					if d > 0.0:
+						var a: float = TAU*d*[987.77,1318.51,1661.22][j]
+						y += (sin(a)+0.33*sin(2.47*a))*exp(-18*d)
+			"promotion":
+				for j in PROMOTION.size():
+					var d := t - j*STEP
+					if d > 0.0:
+						var a: float = TAU*d*PROMOTION[j]
+						y += (sin(a)+sin(a*0.501))*0.55*exp(-3.8*d)
 			"buy":
 				y = sin(w*740)*exp(-34*t)
 				if t > 0.073:

@@ -4,6 +4,9 @@ extends Node3D
 const DOCKS := [Vector3(-325,-219,-552),Vector3(408,119,-536),Vector3(-320,170,-591)]
 const RANGE := 104.
 const SERVICE := 18.
+const CURRENT := ["OCEAN  /  COOLING", "RINGS  /  BOOST", "ECLIPSE  /  ARC"]
+const GLOW := [Color("52fff2"),Color("ffb745"),Color("d690ff")]
+const DURATION := 12.
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -18,6 +21,12 @@ var g
 var station := Node3D.new()
 var flagship := Node3D.new()
 var wheel := Node3D.new()
+var channel := Node3D.new()
+var deck := Node3D.new()
+var previous := Vector3.ZERO
+var current := 0.
+var recovery := 0.
+var refill := 0.
 var cooldown := 0.
 var volley := 0.
 var side := 1.
@@ -47,6 +56,10 @@ void fragment() {
 """
 	_build_station()
 	_build_carrier()
+	station.add_child(channel)
+	flagship.add_child(deck)
+	deck.position = Y*50.
+	_guide(deck,BLUE,19.)
 	hide_all()
 
 
@@ -134,6 +147,26 @@ func _build_carrier() -> void:
 	_bake(flagship)
 
 
+# Broken light rails show the flyable aperture. A single draw per guide.
+func _guide(host:Node3D, tint:Color, radius:float) -> void:
+	for child in host.get_children():
+		host.remove_child(child)
+		child.queue_free()
+	for i in 8:
+		var b := Basis(Z,i*PI*.25)
+		for j in [-1.,1.]:
+			var tip:Vector3 = b.y*radius+b.x*2.*j
+			_plate(tip,Vector3(4,.42,.58),tint,b,3.)
+			for k in 3:
+				var pos:Vector3 = b.y*(radius+1.+k)+Z*j*(5.+k*6.)
+				_plate(pos,Vector3(1.7,.44,2.),tint,b,1.9)
+	_bake(host)
+
+
+func recovery_point() -> Vector3:
+	return deck.global_position
+
+
 func hide_all() -> void:
 	hide()
 	station.hide()
@@ -146,12 +179,72 @@ func reset(carrier:bool) -> void:
 	station.position = DOCKS[g.sector]
 	station.look_at(Vector3.ZERO)
 	wheel.rotation.z = 0.
+	_guide(channel,GLOW[g.sector],29.)
+	channel.show()
+	deck.hide()
+	current = 0.
+	recovery = 0.
+	refill = 0.
+	previous = station.to_local(g.p.position)
 	flagship.visible = carrier
 	flagship.position = Vector3(184,-79,-162)
 	flagship.look_at(Vector3(-90,0,-490))
 	cooldown = 0.
 	volley = 2.
 	side = 1.
+
+
+func _passage(local:Vector3,dt:float) -> void:
+	recovery = maxf(0.,recovery-dt)
+	channel.visible = recovery<=0.
+	channel.rotate_z(-.34*dt)
+	# Require a continuous crossing. A warp across the dock is not a passage.
+	if channel.visible and g.hp>0 and previous.z*local.z<=0. and previous.z!=0. and previous.distance_squared_to(local)<64.:
+		var crossing := previous.lerp(local,previous.z/(previous.z-local.z))
+		if crossing.length()<30.:
+			current = DURATION
+			recovery = 30.
+			channel.hide()
+			g.note(CURRENT[g.sector]+"    +12s")
+			g.score_audio.play("ascend")
+			for i in 8:
+				var rim := Basis(Z,i*PI*.25)*Y*30.
+				g.fx.beam(station.to_global(rim-Z*24.),station.to_global(rim+Z*24.),3)
+	previous = local
+	if current<=0.: return
+	var elapsed := minf(current,dt)
+	current -= elapsed
+	match g.sector:
+		0: g.heat = maxf(0.,g.heat-.32*elapsed)
+		1: g.p.reserve = minf(1.,g.p.reserve+.30*elapsed)
+		2: g.charge = minf(1.,g.charge+.14*elapsed)
+
+
+func _rendezvous(pos:Vector3,dt:float) -> void:
+	refill = maxf(0.,refill-dt)
+	var guiding:bool = not g.auto and Input.is_key_pressed(KEY_O) and not Input.is_key_pressed(KEY_P)
+	if not guiding:
+		var offset:Vector3 = g.p.basis*Vector3(165,-68,94)
+		flagship.position = flagship.position.move_toward((pos+offset).limit_length(1280.),dt*74.)
+	deck.visible = guiding and refill<=0.
+	if not deck.visible: return
+	var inbound := pos-recovery_point()
+	if inbound.length_squared()>900.:
+		deck.look_at(pos,Y if absf(inbound.normalized().y)<.98 else X)
+		return
+	if g.hp<=0.: return
+	# Leave any live return anchor and in-flight missiles intact.
+	g.jump.cooldown = 0.
+	g.salvo.cooldown = 0.
+	g.p.reserve = 1.
+	g.p.locked = false
+	refill = 24.
+	deck.hide()
+	g.score_audio.play("reward")
+	g.note("AEGIS    /    WARP + SALVO + BOOST")
+	for side_x in [-1.,1.]:
+		g.fx.beam(flagship.to_global(Vector3(5*side_x,6,-18)),pos,0)
+		g.fx.beam(flagship.to_global(Vector3(5*side_x,6,18)),pos,0)
 
 
 func tick(dt:float) -> void:
@@ -179,9 +272,9 @@ func tick(dt:float) -> void:
 			g.score_audio.play("reward")
 			g.note("HAVEN    /    REPAIRED + RECHARGED")
 			for i in 4: g.fx.beam(wheel.to_global(Basis(Z,i*PI*.5)*X*35.),pos,0)
+	_passage(station.to_local(g.p.position),dt)
 	if not flagship.visible: return
-	var offset:Vector3 = g.p.basis*Vector3(165,-68,94)
-	flagship.position = flagship.position.move_toward(pos+offset,dt*74.)
+	_rendezvous(pos,dt)
 	volley -= dt
 	if volley>0.: return
 	volley = .24
@@ -203,15 +296,34 @@ func tick(dt:float) -> void:
 
 func draw(hud) -> void:
 	if not visible: return
+	var center:Vector2 = hud.size*.5
+	var on_port := Input.is_key_pressed(KEY_P)
+	var on_deck := flagship.visible and Input.is_key_pressed(KEY_O) and not on_port
+	if flagship.visible:
+		var state := "%ds"%ceili(refill) if refill>0 else "REFIT"
+		hud.label("O    AEGIS    /    "+state,Vector2(hud.size.x-35,145),14,BLUE,1.)
+	if current>0.:
+		hud.label("%s    %.1fs"%[CURRENT[g.sector],current],center+Vector2.UP*149,15,GLOW[g.sector],.5)
+		hud.meter(center+Vector2(-96,-141),192,3,current/DURATION,GLOW[g.sector])
+	elif on_port:
+		var bonus:String = "THREAD RING    /    "+CURRENT[g.sector] if recovery<=0. else "RING    /    %ds"%ceili(recovery)
+		hud.label(bonus,center+Vector2.UP*149,14,GLOW[g.sector],.5)
 	for node:Node3D in [station,flagship]:
-		if not node.visible or g.cam.is_position_behind(node.position): continue
-		var point:Vector2 = g.cam.unproject_position(node.position)
-		var dist:float = g.p.position.distance_to(node.position)
-		if not Rect2(Vector2(88,90),hud.size-Vector2(176,214)).has_point(point): continue
+		if not node.visible: continue
 		var dock := node==station
+		var active := on_port if dock else on_deck
+		var goal := recovery_point() if not dock and active else node.position
 		var tint := CYAN if dock else BLUE
+		var q:Vector3 = g.cam.to_local(goal)
+		var point:Vector2 = g.cam.unproject_position(goal) if q.z<-.1 else Vector2.INF
 		var caption := "AEGIS" if not dock else ("HAVEN  %ds"%ceili(cooldown) if cooldown>0 else "HAVEN  +")
-		var end := point+Vector2(-18,21)
-		if point.x<hud.size.x*.5: end.x+=36
+		if not Rect2(Vector2(110,90),hud.size-Vector2(220,235)).has_point(point):
+			if not active: continue
+			var arrow := Vector2(q.x,-q.y).normalized()
+			if arrow==Vector2.ZERO: arrow = Vector2.DOWN
+			point = center+arrow*hud.size.y*.23
+			hud.trace([point-arrow*13+arrow.orthogonal()*8,point,point-arrow*13-arrow.orthogonal()*8],tint,2)
+		var dist:float = g.p.position.distance_to(goal)
+		var end := point+Vector2(76 if point.x<center.x*.7 else -76,39)
 		hud.trace([point,end,end+Vector2.DOWN*4],Color(tint,.72))
-		hud.label(caption+"   %dm"%roundi(dist),end+Vector2.DOWN*17,12,tint,.5)
+		hud.label(caption+"   %dm"%roundi(dist),end+Vector2.DOWN*17,13,tint,.5)

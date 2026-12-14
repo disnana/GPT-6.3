@@ -19,9 +19,10 @@ func run():
 	g.launch(false)
 	g.linked = true
 	g.fire()
-	verify(g.arsenal.timers.min()>0 and g.heat>1 and g.jammed,"linked shot and heat")
+	verify(g.arsenal.timers.min()>0 and is_equal_approx(g.heat,.89845) and not g.jammed,"linked shot and heat")
 	g.p.position = g.orbital.station.position
 	g.hp = 40
+	g.jammed = true
 	g.orbital.tick(.01)
 	verify(g.orbital.flagship.visible and g.hp==72 and not g.jammed,"dock repair")
 	g.salvage = 4

@@ -25,7 +25,7 @@ func _process(dt):
 
 func label(s:String,p:Vector2,n:=16,c:=ICE,anchor:=0.0):
 	var f := ThemeDB.fallback_font
-	p.x -= anchor*f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,n).x
+	if anchor: p.x -= anchor*f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,n).x
 	draw_string_outline(f,p.round(),s,HORIZONTAL_ALIGNMENT_LEFT,-1,n,4,Color(0.02,0.05,0.09,0.66*c.a))
 	draw_string(f,p.round(),s,HORIZONTAL_ALIGNMENT_LEFT,-1,n,c)
 
@@ -61,70 +61,99 @@ func title(p:Vector2):
 
 func menu():
 	var y := size.y/2
-	var paused:bool = g.mode=="pause"
 	draw_texture_rect(shade,Rect2(Vector2.ZERO,size),false)
+	if g.mode=="pause":
+		pause_menu()
+		return
 	for i in 3:
 		var a := Vector2(55+i*11,y-284)
 		draw_colored_polygon([a,a+Vector2(8,0),a+Vector2(0,16),a+Vector2(-8,16)],AQUA)
-	label("S L I P S T R E A M      /      F L I G H T    O P S",Vector2(102,y-270),14,AQUA)
+	label("A R M A D A      /      F L I G H T    O P S",Vector2(102,y-270),14,AQUA)
 	title(Vector2(52,y-230))
 	draw_line(Vector2(54,y-150),Vector2(497,y-150),FAINT)
-	if not paused:
-		var a = g.career
-		var right := Vector2(size.x-398,40)
-		draw_rect(Rect2(right,Vector2(362,181)),Color("040d1ad9"))
-		draw_rect(Rect2(right,Vector2(3,181)),AMBER)
-		label("AI     <   "+a.LEVELS[a.level]+"   >",right+Vector2(20,32),18,ICE)
-		label("×%.2f CR"%a.MULT[a.level],right+Vector2(341,32),17,AMBER,1)
-		label(a.INFO[a.level],right+Vector2(20,61),14,STEEL)
-		label("RECORD   %07d"%a.records[a.level],right+Vector2(20,95),15,AQUA)
-		var first:bool = (a.medals[a.level] & (1<<g.sector))==0
-		label("+%d FIRST CLEAR"%a.BONUS[a.level] if first else "CLEARED",right+Vector2(341,95),14,AMBER,1)
-		label("LEFT / RIGHT     Change difficulty",right+Vector2(20,127),14,STEEL)
-		label(a.title(),right+Vector2(20,160),16,AQUA)
-		label("%d CR"%a.cash,right+Vector2(341,160),18,ICE,1)
-		label("SELECT   SECTOR",Vector2(54,y-114),14,STEEL)
-		for i in 3:
-			var pos := Vector2(54,y-96+i*46)
-			var on:bool = i==g.sector
-			if on:
-				draw_rect(Rect2(pos,Vector2(444,42)),Color(AQUA,0.13))
-				draw_rect(Rect2(pos,Vector2(3,42)),AQUA)
-			label("0%d"%(i+1),pos+Vector2(18,28),17,AQUA if on else STEEL)
-			label(g.NAMES[i],pos+Vector2(74,28),18,ICE if on else STEEL)
-		label("[1 – 3]   Select       [ENTER]   Launch       [E]   Endless",Vector2(54,y+84),16,AQUA)
-		label("Skim obstacles to build charge. Press R at 100%.",Vector2(54,y+139),17,ICE)
-		label("Hold F for guidance or RMB to pursue a target.",Vector2(54,y+167),16,STEEL)
-		label("H    HANGAR    /    Upgrade equipment",Vector2(54,y+207),17,AMBER)
-		label("ESC   Quit      /      F11   Fullscreen      /      ESC   In-flight help",Vector2(54,y+242),14,STEEL)
-		label("HIGH SCORE      %07d"%g.best,Vector2(54,y+290),15,AMBER)
-		var panel := Vector2(size.x-430,size.y-252)
-		draw_rect(Rect2(panel,Vector2(394,222)),INK)
-		draw_rect(Rect2(panel,Vector2(3,222)),AQUA)
-		var entries := [a.standing()+"    /    %d CR per unit"%a.rate(),
-			"Y    Shipyard   /   "+a.FRAMES[a.frame]+"     L    Squad   ×%d"%a.active_count(),
-			"O    Carrier    "+("AEGIS" if a.carrier else "OFF")+"      J    Boss hunt",
-			"K    "+g.DEALS[g.contract],
-			"D unlocks Solo    /    B unlocks Express",
-			"P    Fly to HAVEN to sell and repair",
-			"U    Skill     G    Warp     N    Lock     I    Link fire"]
-		for i in entries.size():
-			label(entries[i],panel+Vector2(16,28+i*29),14,[AMBER,ICE,AQUA,AMBER,STEEL,ICE,AQUA][i])
-	else:
-		label("PAUSED    /    "+g.NAMES[g.sector],Vector2(54,y-104),19,AQUA)
-		var controls := [
-			"Mouse   Turn      W / S   Throttle      A / D   Strafe",
-			"Q / E   Roll      Space / C   Vertical      V   View",
-			"Shift   Boost      Ctrl   Drift      X   Reverse",
-			"LMB   Pulse      R   Discharge      Tab   Cycle target",
-			"Hold RMB   Chase      Hold F   Follow objective",
-			"F11   Fullscreen      − / +   Sensitivity    %.1f"%g.sense]
-		for i in controls.size():
-			label(controls[i],Vector2(54,y-48+i*39),16,ICE)
-		label("1–4   Abilities      B   Ascension      H   Hangar at title",Vector2(54,y+151),16,AQUA)
-		label("Z   Wing orders     G   Warp / return     U   Frame skill",Vector2(54,y+190),16,AQUA)
-		label("Hold N / MMB then release    I   Link fire    P   Haven",Vector2(54,y+224),16,AQUA)
-		label("ESC   Resume       T   Restart       M   Menu",Vector2(54,y+263),18,AQUA)
+	var a = g.career
+	var right := Vector2(size.x-398,40)
+	draw_rect(Rect2(right,Vector2(362,181)),Color("040d1ad9"))
+	draw_rect(Rect2(right,Vector2(3,181)),AMBER)
+	label("AI     <   "+a.LEVELS[a.level]+"   >",right+Vector2(20,32),18,ICE)
+	label("×%.2f CR"%a.MULT[a.level],right+Vector2(341,32),17,AMBER,1)
+	label(a.INFO[a.level],right+Vector2(20,61),14,STEEL)
+	label("RECORD   %07d"%a.records[a.level],right+Vector2(20,95),15,AQUA)
+	var first:bool = (a.medals[a.level] & (1<<g.sector))==0
+	label("+%d FIRST CLEAR"%a.BONUS[a.level] if first else "CLEARED",right+Vector2(341,95),14,AMBER,1)
+	label("LEFT / RIGHT     Change difficulty",right+Vector2(20,127),14,STEEL)
+	label(a.title(),right+Vector2(20,160),16,AQUA)
+	label("%d CR"%a.cash,right+Vector2(341,160),18,ICE,1)
+	label("SELECT   SECTOR",Vector2(54,y-114),14,STEEL)
+	label("KEYS   1 – 3",Vector2(488,y-114),14,STEEL,1)
+	for i in 3:
+		var pos := Vector2(54,y-96+i*46)
+		var on:bool = i==g.sector
+		if on:
+			draw_rect(Rect2(pos,Vector2(444,42)),Color(AQUA,0.13))
+			draw_rect(Rect2(pos,Vector2(3,42)),AQUA)
+		label("0%d"%(i+1),pos+Vector2(18,28),17,AQUA if on else STEEL)
+		label(g.NAMES[i],pos+Vector2(74,28),18,ICE if on else STEEL)
+		label(["RESCUE","ESCORT","BREACH"][i],pos+Vector2(426,28),14,AQUA if on else STEEL,1)
+	var briefing := ["Recover four escape pods and reach the gate.",
+		"Keep the freighter alive until it reaches the gate.",
+		"Destroy three relays and fly through the core."]
+	label(briefing[g.sector],Vector2(54,y+82),17,ICE)
+	label("Hold F for guidance or RMB to pursue a target.",Vector2(54,y+109),16,STEEL)
+	draw_rect(Rect2(54,y+139,166,45),AQUA)
+	draw_string(ThemeDB.fallback_font,Vector2(69,y+167),"ENTER   Launch",HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
+	label("E    Endless",Vector2(243,y+167),16,ICE)
+	label("J    Boss hunt",Vector2(370,y+167),16,ICE)
+	label("F2   Settings      /      F11   Fullscreen      /      ESC   Quit",Vector2(54,y+242),14,STEEL)
+	label("HIGH SCORE      %07d"%g.best,Vector2(54,y+290),15,AMBER)
+	var panel := Vector2(size.x-430,size.y-268)
+	draw_rect(Rect2(panel,Vector2(394,238)),INK)
+	draw_rect(Rect2(panel,Vector2(3,238)),AQUA)
+	label(a.standing(),panel+Vector2(20,31),16,AMBER)
+	var rank:int = a.grade()
+	var progress := 1.
+	if rank<6:
+		var base:int = a.THRESHOLDS[rank]
+		progress = float(a.reputation-base)/(a.THRESHOLDS[rank+1]-base)
+	meter(panel+Vector2(20,46),356,4,progress,AMBER)
+	var keys := ["K","M","H","Y","L","O"]
+	var menus := ["Contracts","Market","Hangar","Shipyard","Squad","Carrier"]
+	var states := [g.board.NAMES[g.contract],"%d CR / salvage"%a.rate(),
+		"Upgrade modules",a.FRAMES[a.frame],"%d deployed"%a.active_count(),"AEGIS" if a.carrier else "OFF"]
+	for i in keys.size():
+		var row := panel+Vector2(20,78+i*28)
+		label(keys[i],row,15,AQUA)
+		label(menus[i],row+Vector2.RIGHT*36,16,ICE)
+		label(states[i],row+Vector2.RIGHT*354,14,STEEL,1)
+
+func pause_menu():
+	var o := size*.5-Vector2(538,282)
+	draw_rect(Rect2(o-Vector2(34,26),Vector2(1144,616)),INK)
+	label("PAUSED",o+Vector2(0,44),36)
+	label(g.NAMES[g.sector]+"    /    "+g.task(),o+Vector2(1076,41),17,AQUA,1)
+	var flight := [
+		["Mouse","Turn"],["W / S","Accelerate / brake"],["A / D","Strafe"],
+		["Space / C","Rise / descend"],["Q / E","Roll"],["Shift / Ctrl","Boost / drift"],
+		["X","Reverse heading"],["V","Change view"],["Hold F","Follow objective"],
+		["Hold P / O","Approach HAVEN / AEGIS"],["− / +","Sensitivity    %.1f"%g.sense]]
+	var systems := [
+		["LMB / 1–4","Fire / select system"],["I / Alt + 1–4","Link fire / toggle channels"],
+		["Hold N or MMB","Lock, then release to fire"],["Tab / Hold RMB","Cycle / pursue target"],
+		["R","Discharge at full charge"],["G","Warp / return within 3s"],
+		["U",g.career.SKILLS[g.career.frame]],["B","Ascend with Seraph Core"],
+		["Y","Change formation"],["Z","Focus fire / intercept"],["F2 / F11","Settings / fullscreen"]]
+	for i in 2:
+		var col := o+Vector2(i*565,106)
+		label(["FLIGHT","SYSTEMS"][i],col,16,AMBER)
+		draw_line(col+Vector2(0,15),col+Vector2(511,15),FAINT)
+		var rows:Array = [flight,systems][i]
+		for j in rows.size():
+			var pos := col+Vector2(0,47+j*32)
+			label(rows[j][0],pos,16,AQUA)
+			label(rows[j][1],pos+Vector2.RIGHT*178,16)
+	draw_line(o+Vector2(0,507),o+Vector2(1076,507),FAINT)
+	label("ESC    Resume",o+Vector2(0,550),18,AQUA)
+	label("T    Restart      /      M    Menu      •      Unbanked cargo will be lost",o+Vector2(1076,550),16,AMBER,1)
 
 func hangar():
 	var a = g.career
@@ -151,7 +180,7 @@ func hangar():
 	if a.selected==5: label("Clear all 3 sectors at any level.  Cost 1,800 CR.",Vector2(x,y+509),15,AMBER)
 	label(a.feedback,Vector2(x,y+545),15,AMBER)
 	label("UP / DOWN    Select       ENTER    Install       ESC    Back",Vector2(x,y+592),16,AQUA)
-	label("SERAPH    /    ASCENSION" if a.ranks[5] else "SF–01    /    SLIPSTREAM",Vector2(size.x-45,y+595),16,AMBER,1)
+	label("SERAPH    /    ASCENSION" if a.ranks[5] else "SF–%02d    /    "%(a.frame+1)+a.FRAMES[a.frame],Vector2(size.x-45,y+595),16,AMBER,1)
 
 func summary():
 	var p := size/2
@@ -169,7 +198,19 @@ func summary():
 		if g.endless: data = "WAVES CLEARED   %d    /    FINAL BOUNTY   %d"%( [g.round_no-1,r.amount] )
 		if r.get("deal",0)>0: data += "    /    CONTRACT +%d"%r.deal
 		label("SOLD %d CR     /     EXTRACTED %d CR     /     LOST %d units"%[g.banked,r.get("cargo",0),r.get("lost",0)],p+Vector2.UP*173,16,STEEL,.5)
-		label(("PROMOTED    " if a.grade()>g.start_grade else "")+a.standing(),p+Vector2.UP*212,21,AMBER,.5)
+		var promoted:bool = a.grade()>g.start_grade
+		if promoted:
+			var tint := Color(AMBER,.1+.04*sin(clock*3.))
+			draw_rect(Rect2(p-Vector2(330,246),Vector2(660,50)),tint)
+			for i in 2:
+				var edge := p+Vector2(300*(i*2-1),-221)
+				trace([edge+Vector2(-12,4),edge+Vector2.UP*4,edge+Vector2(12,4)],AMBER,3)
+		var standing:String = ("PROMOTED    " if promoted else "")+a.standing()
+		if r.rep>0: standing += "    +%d"%r.rep
+		label(standing,p+Vector2.UP*212,21,AMBER,.5)
+		if g.contract and not g.endless:
+			var result := "COMPLETE" if r.has("deal") else "UNFULFILLED"
+			label(g.board.NAMES[g.contract]+"    /    "+result,p+Vector2.UP*267,15,AQUA if r.has("deal") else STEEL,.5)
 		label(data,p+Vector2.DOWN*130,15,STEEL,.5)
 		label("WALLET    %d CR      /      %s"%[a.cash,a.title()],p+Vector2.DOWN*166,16,AQUA,.5)
 	label("ENTER    Next sector      H    Hangar      M    Menu" if g.mode=="clear" else "T    Replay          M    Menu",p+Vector2(0,230),18,color,0.5)
@@ -182,15 +223,17 @@ func beacon(world:Vector3,foe:Dictionary={}):
 	var d:float = world.distance_to(g.p.position)
 	var q:Vector3 = g.cam.to_local(world)
 	var pos:Vector2 = g.cam.unproject_position(world)
-	if q.z>=0 or not Rect2(Vector2(32,66),size-Vector2(64,144)).has_point(pos):
+	if q.z>=0 or not Rect2(Vector2(75,72),size-Vector2(150,194)).has_point(pos):
 		var a := Vector2(q.x,-q.y)
 		if a.length_squared()<0.01: a=Vector2.DOWN
 		a=a.normalized()
-		pos=center+a*size*(0.36 if goal else 0.32)
+		# Clip the bearing against an inset frame without stretching diagonals.
+		var bounds := size*(0.36 if goal else 0.31)
+		pos = center+a/maxf(absf(a.x)/bounds.x,absf(a.y)/bounds.y)
 		var r := 12 if lock or goal else 6
 		trace([pos-a*r+a.orthogonal()*r*0.65,pos,pos-a*r-a.orthogonal()*r*0.65],color,3 if goal or lock else 2)
 		if goal or lock:
-			label(("NAV   " if goal else "")+"%d m"%d,pos-a*38+Vector2.DOWN*5,13,color,0.5)
+			label(("NAV   " if goal else "")+"%d m"%d,pos-a*(62 if goal else 46)+Vector2.DOWN*5,13,color,0.5)
 		return
 	if goal:
 		var r := 16+sin(3*clock)*2
@@ -215,6 +258,12 @@ func play():
 	var dest:Vector3 = g.objective()
 	if dest.is_finite() and not g.hunt: beacon(dest)
 	g.orbital.draw(self)
+	# Backplates keep fine text legible over bright planets and engine flares.
+	var veil := Color("03091796")
+	draw_rect(Rect2(c.x-108,size.y-189 if g.linked else size.y-161,216,61 if g.linked else 33),veil)
+	draw_rect(Rect2(size.x-254,20,234,69),veil)
+	var systems_y := size.y-(244 if not g.friends.is_empty() else 216)
+	draw_rect(Rect2(20,systems_y,240,size.y-133-systems_y),veil)
 	g.salvo.draw(self)
 	var e = g.encounter
 	if not e.boss.is_empty():
@@ -229,13 +278,16 @@ func play():
 	label("U    "+g.career.SKILLS[g.career.frame]+("   %.1fs"%e.skill_cd if e.skill_cd>0 else "   READY"),Vector2(35,size.y-169),14,ICE)
 	label("P    HAVEN    /    %d m    /    SELL %d CR"%[g.p.position.distance_to(g.orbital.station.position),g.salvage*g.career.rate()],Vector2(46,131),14,AMBER)
 	if g.contract and not g.endless:
-		label(g.DEALS[g.contract],Vector2(46,157),13,AQUA if g.contract_met() else STEEL)
+		label(g.board.progress(g),Vector2(46,157),14,AQUA if g.contract_met() else STEEL)
+	var freight:String = g.market.status(g)
+	if freight!="": label(freight,Vector2(46,182),14,AMBER)
 	var loadout = g.arsenal
 	for i in 4:
 		var o := Vector2(c.x-212+i*107,size.y-121)
-		var active:bool = loadout.index==i
+		var active:bool = loadout.is_linked(i) if g.linked else loadout.index==i
 		var color := AQUA if active else STEEL
 		draw_rect(Rect2(o,Vector2(103,27)),INK)
+		if active: draw_rect(Rect2(o,Vector2(103,27)),Color(AQUA,.16))
 		var line:String = str(i+1)+"  "+(loadout.NAMES[i] if loadout.timers[i]<.14 else "%.1fs"%loadout.timers[i])
 		label(line,o+Vector2(51,19),14,color,.5)
 		meter(o+Vector2(0,27),103,3,1.-loadout.timers[i]/loadout.PERIOD[i],color)
@@ -259,7 +311,11 @@ func play():
 		for i in 4:
 			var a := Vector2.RIGHT.rotated(PI*(0.25+i*0.5))
 			draw_line(c+a*8,c+a*16,AMBER,2.5,true)
-	if g.notice>0: label(g.banner,c-Vector2(0,104),18,AMBER,0.5)
+	if g.notice>0:
+		var banner_pos := Vector2(c.x,142 if not e.boss.is_empty() else 83)
+		var width := ThemeDB.fallback_font.get_string_size(g.banner,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+36
+		draw_rect(Rect2(banner_pos-Vector2(width*.5,24),Vector2(width,34)),veil)
+		label(g.banner,banner_pos,18,AMBER,0.5)
 	draw_rect(Rect2(29,28,3,51),AQUA)
 	var chapter:String = ("ENDLESS") if g.endless else g.NAMES[g.sector]
 	label(chapter,Vector2(46,45),16,AQUA)
@@ -268,7 +324,11 @@ func play():
 	label("%d HOSTILES    /    %d FPS"%[g.foes.size(),Engine.get_frames_per_second()],Vector2(size.x-36,78),14,STEEL,1)
 	var next_order:String = "INTERCEPT" if g.order else "FOCUS FIRE"
 	var status:String = ("%.1f s"%g.order_cd) if g.order_cd>0 else next_order
-	label("Z    WING ×%d   /   "%g.friends.size()+status,Vector2(35,size.y-143),14,AQUA)
+	if not g.friends.is_empty():
+		if g.active_order>0:
+			status = ("FOCUS" if g.order else "INTERCEPT")+" %.1fs"%g.active_order
+		label("Y    "+g.squadron.formation_name()+"   ×%d"%g.friends.size(),Vector2(35,size.y-223),14,STEEL)
+		label("Z    "+status,Vector2(35,size.y-143),14,AMBER if g.active_order>0 else AQUA)
 	if g.chain>1: label("CHAIN    ×%d"%g.chain,Vector2(size.x-35,114),18,AMBER,1)
 	if g.p.pivot_cd>0: label("FLIP    %.1f"%g.p.pivot_cd,Vector2(size.x-35,size.y-143),14,STEEL,1)
 	var p := Vector2(35,size.y-108)
@@ -277,8 +337,14 @@ func play():
 	meter(p+Vector2(0,26),206,5,g.shield/g.career.max_shield(),AQUA,6)
 	label("SHIELD    %02d"%ceili(g.shield),p+Vector2.DOWN*56,14,AQUA)
 	p.x = size.x-240
-	label("OVERHEAT" if g.jammed else ("I    LINKED    /    LMB" if g.linked else g.arsenal.NAMES[g.arsenal.index]+"   /   LMB"),p,16,RED if g.jammed else ICE)
+	label("OVERHEAT" if g.jammed else ("I    LINKED" if g.linked else g.arsenal.NAMES[g.arsenal.index]+"   /   LMB"),p,16,RED if g.jammed else ICE)
 	meter(p+Vector2.DOWN*11,206,7,g.heat,RED if g.heat>0.8 else AMBER,16)
+	var projected:float = loadout.preview_heat(g)
+	if projected>g.heat:
+		var x := minf(1.,projected)*204.
+		draw_rect(Rect2(p+Vector2(x-1,8),Vector2(3,13)),RED if projected>=1. else ICE)
+		if projected>=1.: label("JAM",p+Vector2.RIGHT*204,13,RED,1)
+	if g.linked: label("ALT + 1–4    /    EDIT LINK",Vector2(c.x,size.y-173),13,AQUA,.5)
 	meter(p+Vector2.DOWN*26,206,5,g.charge,AQUA)
 	label("R    DISCHARGE    %d%%"%int(g.charge*100),p+Vector2.DOWN*56,14,AQUA)
 	p = Vector2(c.x,size.y-49)
@@ -291,6 +357,9 @@ func _draw():
 	if not g or g.filming: return
 	match g.mode:
 		"title","pause": menu()
+		"contracts": g.board.draw(self)
+		"market": g.market.draw(self)
+		"settings": g.settings.draw(self)
 		"yard": dock.yard(self)
 		"roster": dock.roster(self)
 		"draft":

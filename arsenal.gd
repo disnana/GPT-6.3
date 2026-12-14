@@ -3,6 +3,7 @@ const NAMES = ["PULSE","LANCE","NOVA","STASIS"]
 const PERIOD = [.105,1.35,3.8,5.0]
 const HEAT = [.077,.40,.34,.24]
 var index := 0
+var link_mask := 0b1111
 var timers := [0.,0.,0.,0.]
 var fields := []
 var overdrive := 0.
@@ -49,21 +50,53 @@ func step(g,dt:float):
 func damage(g)->float:
 	return g.career.power()*(1.55 if overdrive>0 else 1.)
 
+func is_linked(i:int)->bool:
+	return i>=0 and i<HEAT.size() and (link_mask & (1 << i))!=0
+
+func toggle_link(i:int)->bool:
+	if i<0 or i>=HEAT.size(): return false
+	var next := link_mask ^ (1 << i)
+	if next==0: return false
+	link_mask = next
+	return true
+
+# Shared cooling applies only to channels firing on the same tick.
+# Commit heat once so the chosen firing order never truncates a volley.
+func _linked_cost()->float:
+	if overdrive>0: return 0.
+	var cost := 0.
+	var count := 0
+	for i in HEAT.size():
+		if is_linked(i) and timers[i]<=0:
+			count += 1
+			cost += HEAT[i]
+	return cost*(1.-.05*maxi(0,count-1))
+
+func preview_heat(g)->float:
+	if g.jammed or overdrive>0: return g.heat
+	if g.linked: return g.heat+_linked_cost()
+	return g.heat+(HEAT[index] if timers[index]<=0 else 0.)
+
 func volley(g):
 	if g.cd>0 or g.jammed: return
+	var cost := _linked_cost()
 	var primary := index
-	for offset in 4:
-		index = (primary+offset)%4
-		if timers[index]>0: continue
-		trigger(g,true)
+	for offset in HEAT.size():
+		index = (primary+offset)%HEAT.size()
+		if is_linked(index) and timers[index]<=0: _emit(g)
 	index = primary
+	g.heat += cost
+	if g.heat>=1: g.jammed = true
 
-func trigger(g,linked:=false):
-	if (g.cd>0 and not linked) or g.jammed or timers[index]>0: return
+func trigger(g):
+	if g.cd>0 or g.jammed or timers[index]>0: return
+	if overdrive<=0: g.heat += HEAT[index]
+	if g.heat>=1: g.jammed = true
+	_emit(g)
+
+func _emit(g):
 	timers[index] = PERIOD[index]
 	g.cd = .055 if overdrive>0 else .105
-	g.heat += 0. if overdrive>0 else HEAT[index]
-	if g.heat>=1: g.jammed = true
 	var a:Vector3 = g.p.position
 	var forward:Vector3 = -g.p.basis.z
 	var reach:float = [650.,960.,490.,340.][index]

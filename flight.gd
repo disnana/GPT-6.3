@@ -32,6 +32,7 @@ var view_id := 0
 var cockpit = preload("res://cockpit.gd").new()
 var g
 var shake := 0.0
+var warp_pulse := 0.
 var mouse := Vector2.ZERO
 var turn := Vector2.ZERO
 
@@ -62,6 +63,7 @@ func reset():
 	turn = Vector2.ZERO
 	mouse = Vector2.ZERO
 	shake = 0
+	warp_pulse = 0.
 	craft.rotation = Vector3.ZERO
 	cam.fov = 70
 	view(1)
@@ -120,12 +122,20 @@ func step(dt:float,steer:Vector2,axes:Vector3,roll:float,boost:bool,drift:bool):
 	skin.fly(dt,clampf(engine/130,0,1),bank,boosting)
 	view(dt)
 
+func warp_view():
+	# Snap the boom to the new pose. Ease the lens separately in all views.
+	cam.basis = basis.rotated(basis.z,bank*.23)
+	warp_pulse = .46
+	view(0.)
+
 func view(dt:float):
 	shake = move_toward(shake,0,dt*2)
 	var chase := basis.rotated(basis.z,bank*0.23)
 	cam.basis = cam.basis.slerp(chase,1-exp(-dt*(22 if pivot<=0 else 15))).orthonormalized()
 	var fov := 69+clampf((v.length()-70)*.106,-3,17)
-	cam.fov = lerpf(cam.fov,fov,1-exp(-dt*6))
+	warp_pulse = maxf(0.,warp_pulse-dt)
+	var pulse := (1.-smoothstep(.37,.46,warp_pulse))*smoothstep(0.,.37,warp_pulse)
+	cam.fov = lerpf(cam.fov,fov+21.*pulse*g.motion,1-exp(-dt*(19 if warp_pulse>0 else 6)))
 	cockpit.visible = view_id==1
 	craft.visible = view_id!=1
 	if view_id==1:

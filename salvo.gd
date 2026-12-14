@@ -59,14 +59,14 @@ func _visible(f:Dictionary) -> bool:
 	var pos:Vector3=f.node.position
 	return g.p.position.distance_squared_to(pos)<RANGE*RANGE and g.cam.is_position_in_frustum(pos) and not _blocked(g.p.position,pos)
 
-func _prune() -> void:
+func prune_locks() -> void:
 	for i in range(locks.size()-1,-1,-1):
 		if not _visible(locks[i]):
 			locks.remove_at(i)
 
 # Give each visible ship one lock before stacking additional boss hits.
 func _acquire() -> void:
-	_prune()
+	prune_locks()
 	if locks.size()>=SLOTS:
 		return
 	var best := -INF
@@ -82,10 +82,10 @@ func _acquire() -> void:
 			selected=f
 	if not selected.is_empty():
 		locks.append(selected)
-		g.score_audio.play("lock")
+		g.score_audio.acquire(locks.size())
 
 func _launch() -> void:
-	_prune()
+	prune_locks()
 	if locks.is_empty():
 		empty_time=.65
 		g.score_audio.play("denied")
@@ -178,7 +178,7 @@ func draw(hud) -> void:
 	elif scanning:
 		var n:=locks.size()
 		status="SCANNING   /   780 m" if n==0 else "RELEASE    /    %d LOCKED"%n
-		fill=(n+progress/INTERVAL)/SLOTS
+		fill=minf(1.,(n+progress/INTERVAL)/SLOTS)
 		tint=GOLD
 		var seen:={}
 		for f:Dictionary in locks:

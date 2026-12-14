@@ -16,6 +16,8 @@ func seed_pilot(f:Dictionary,index:int):
 	f.intent = "PURSUE"
 	f.slow = 0.
 	f.break_cd = 0.
+	f.tail_side = 0.
+	f.shaking = false
 
 func think(g,f:Dictionary,dest:Vector3,vel:Vector3,bomber:bool):
 	var rank:int = g.career.level
@@ -25,6 +27,8 @@ func think(g,f:Dictionary,dest:Vector3,vel:Vector3,bomber:bool):
 	var dir := delta.normalized()
 	var course := dir
 	f.think = RESPONSE[rank]
+	if f.run<=0: f.shaking = false
+	if f.evade<=0: f.tail_side = 0.
 	var intent := "PURSUE"
 	var right:Vector3 = g.p.basis.x*f.side
 	var approach:Vector3 = (delta+vel*minf(1.1,d/180.)*.45).normalized()
@@ -55,10 +59,18 @@ func think(g,f:Dictionary,dest:Vector3,vel:Vector3,bomber:bool):
 			elif not bomber and f.role==0 and not g.target.is_empty() and g.target!=f:
 				intent = "COVER"
 				course = (delta+g.p.basis.z*90).normalized()
-		if rank==4 and not bomber and (g.jammed or g.heat>.82):
+		if f.tail_side!=0 and f.evade>0 and f.break_cd<=0 and g.squadron.formation==g.squadron.PINCER:
+			# A pincer can also force a bomber off its attack run.
+			f.shaking = true
+			f.run = .82
+			f.break_cd = 3.2
+			intent = "SHAKE TAIL"
+			course = n.basis.x*f.tail_side-n.basis.z*.25
+			f.tail_side = 0.
+		elif rank==4 and not bomber and (g.jammed or g.heat>.82):
 			intent = "PRESS"
 			course = approach
-		if f.evade>0 or (rank>=3 and g.target==f and g.cd>0 and d<220):
+		if intent!="SHAKE TAIL" and (f.evade>0 or (rank>=3 and g.target==f and g.cd>0 and d<220)):
 			intent = "DODGE"
 			course = course*.34+n.basis.x*f.side+n.basis.y*sin(g.time*5.+f.phase)
 	elif rank==1:
@@ -89,6 +101,7 @@ func think(g,f:Dictionary,dest:Vector3,vel:Vector3,bomber:bool):
 		f.aim += n.basis.x*sin(f.phase+g.time*2.5)*[15.,5.,2.][rank]
 
 func can_fire(g,f:Dictionary)->bool:
+	if f.shaking and f.run>0: return false
 	var a:Vector3 = f.node.position
 	for rock in g.belt.rocks:
 		var c := Vector3(rock.x,rock.y,rock.z)
