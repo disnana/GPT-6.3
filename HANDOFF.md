@@ -1,5 +1,9 @@
 # STARFALL / Armada 開発引き継ぎ
 
+## ネイティブ移植版
+
+ba446a8 から native/ に独立した C11 + Rust 版を追加。native/README.md と star.h を先に読む。Godot は .gdignore で移植版を除外。Linux の make check と Vulkan 実行を CI の native ジョブで検証する。セーブ、操作、機体、バランスは両版で独立。Godot 版の手順と試験は以下に残す。
+
 ## 2026-12-15 JST 更新
 
 作業ブランチは disnana/GPT-6.3 の starfall のみ。main は VESPER。GitHubの最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall) を確認してから開始する。言語は日本語。ユーザーは積極的な並行開発、PCの画質と効率の両立、iPhoneの操作対応を希望。iOSビルドの依頼はない。参考作品の具体的な人物や機体名、固有の場面を移植せず、傭兵生活と機体操作をオリジナルとして設計する。

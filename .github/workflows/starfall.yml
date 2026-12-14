@@ -56,3 +56,25 @@ jobs:
             build/Starfall.x86_64
             build/*.txt
             build/README.md
+
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Vulkan and SDL development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libvulkan-dev libfreetype-dev glslang-tools mesa-vulkan-drivers xvfb xauth
+      - name: Check C and Rust integration
+        run: make -j2 check
+      - name: Exercise menus and flight with software Vulkan
+        env:
+          SDL_AUDIODRIVER: dummy
+          SDL_VIDEODRIVER: x11
+        run: |
+          xvfb-run -a -s '-screen 0 1280x720x24' ./starfall --capture
+          for scene in home contracts pursuit cockpit battle report; do test -s "$scene.ppm"; done

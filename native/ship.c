@@ -1,0 +1,248 @@
+#include "star.h"
+#include <math.h>
+#include <stdlib.h>
+
+// Model axes: starboard, dorsal, bow. Orthographic dock and chase cameras.
+typedef struct {
+    Vec p[4];
+    float d;
+    Color color;
+    int seam;
+} Plate;
+typedef struct {
+    float x, y, k, cy, sy, cp, sp, cr, sr;
+    int n, detail, model;
+    Color paint;
+    Plate faces[180];
+} Hull;
+static const Color white = 0xd5e1eaff, dark = 0x354860ff, iron = 0x647c94ff, black = 0x132035ff;
+static const Color ice = 0x90ffffff;
+static Vec v(float x, float y, float z) { return (Vec){x, y, z}; }
+static Vec sub(Vec a, Vec b) { return v(a.x - b.x, a.y - b.y, a.z - b.z); }
+static Vec cross(Vec a, Vec b) {
+    return v(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+static Vec project_ship(Hull *h, Vec a) {
+    float x = a.x * h->cr - a.y * h->sr, y = a.x * h->sr + a.y * h->cr;
+    float z = a.z * h->cy - x * h->sy;
+    return v(h->x + h->k * (x * h->cy + a.z * h->sy), h->y - h->k * (y * h->cp + z * h->sp),
+             z * h->cp - y * h->sp);
+}
+static unsigned channel(unsigned c, float f) { return (unsigned)fminf(255, (c & 255) * f); }
+static Color lit(Color c, float t) {
+    return channel(c >> 24, t) << 24 | channel(c >> 16, t * .95f + .05f) << 16 |
+           channel(c >> 8, t * .83f + .19f) << 8 | 255;
+}
+// Depth ordering within each assembly. Draw detached mirrored assemblies far to near.
+static void face(Hull *h, Vec a, Vec b, Vec c, Vec d, Color color, int seam) {
+    if (h->n >= 180)
+        return;
+    Vec n = cross(sub(b, a), sub(d, a));
+    float m = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+    if (m < .0001f)
+        return;
+    Vec p = project_ship(h, a), q = project_ship(h, b), r = project_ship(h, c), s = project_ship(h, d);
+    float sign = ((q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x)) > 0 ? 1 : -1;
+    float key = sign * (.33f * n.x + .78f * n.y + .48f * n.z) / m;
+    float brightness = .55f + .61f * key;
+    if (brightness < .29f)
+        brightness = .29f;
+    // Cool bounce from the planet and a hard white key from above.
+    if (color != ice && color != 0xff534aff)
+        color = lit(color, brightness);
+    h->faces[h->n++] = (Plate){{p, q, r, s}, (p.z + q.z + r.z + s.z) * .25f, color, seam};
+}
+static int compare(const void *a, const void *b) {
+    float d = ((const Plate *)b)->d - ((const Plate *)a)->d;
+    return (d > 0) - (d < 0);
+}
+static void flush(Hull *h) {
+    qsort(h->faces, h->n, sizeof(Plate), compare);
+    for (int i = 0; i < h->n; i++) {
+        Plate *f = h->faces + i;
+        Vec *a = f->p;
+        tri(a[0].x, a[0].y, a[1].x, a[1].y, a[2].x, a[2].y, f->color);
+        tri(a[0].x, a[0].y, a[2].x, a[2].y, a[3].x, a[3].y, f->color);
+        if (h->detail && f->seam) {
+            for (int j = 0; j < 4; j++) {
+                Vec b = a[(j + 1) % 4];
+                line(a[j].x, a[j].y, b.x, b.y, .88f, 0x08163085);
+            }
+            line(a[0].x, a[0].y, a[1].x, a[1].y, .8f, 0xe4faff65);
+        }
+    }
+    h->n = 0;
+}
+typedef struct {
+    float z, w, r, y;
+    Color c;
+} Rib;
+static Vec point(float x, Rib a, int j) {
+    static const float xx[] = {-.58, .58, 1, 1, .58, -.58, -1, -1};
+    static const float yy[] = {1, 1, .41, -.41, -1, -1, -.41, .41};
+    return v(x + a.w * xx[j], a.y + a.r * yy[j], a.z);
+}
+static void tube(Hull *h, float x, Rib a, Rib b) {
+    for (int i = 0; i < 8; i++) {
+        int j = (i + 1) % 8;
+        Color c = a.c;
+        if ((i == 2 || i == 6) && c == white)
+            c = iron;
+        face(h, point(x, a, i), point(x, a, j), point(x, b, j), point(x, b, i), c, 1);
+    }
+}
+static void shell(Hull *h, float x, Rib *r, int count) {
+    for (int i = 0; i < count - 1; i++)
+        tube(h, x, r[i], r[i + 1]);
+    for (int i = 0; i < count; i += count - 1) {
+        Rib a = r[i], b = a;
+        b.w = b.r = .02f;
+        b.c = a.c = black;
+        tube(h, x, a, b);
+    }
+}
+#define SHELL(h, x, arr) shell(h, x, arr, sizeof(arr) / sizeof(Rib))
+static void panel(Hull *h, float x, float y, float z, float w, float length, Color c) {
+    face(h, v(x - w, y, z), v(x + w, y, z), v(x + w, y, z + length), v(x - w, y, z + length), c, 0);
+}
+static void wing(Hull *h, float side) {
+    float x = side * (h->model == 1 ? 40 : h->model == 2 ? 54 : 50);
+    float back = h->model == 1 ? -48 : h->model == 3 ? 2 : -36;
+    float front = back + (h->model == 2 ? 25 : 10);
+    float w = side * 5, y = h->model == 3 ? 7 : 1;
+    float stations[] = {0, .31f, .56f, .78f, .81f, .9f, 1};
+    Color paints[] = {dark, iron, white, dark, h->paint, white};
+    for (int j = 0; j < 6; j++) {
+        float l = stations[j], r = stations[j + 1];
+        Vec a = v(w + (x - w) * l, y * l, -32 + (back + 32) * l),
+            b = v(w + (x - w) * r, y * r, -32 + (back + 32) * r);
+        Vec c = v(b.x, b.y, 23 + (front - 23) * r), d = v(a.x, a.y, 23 + (front - 23) * l);
+        Vec aa = sub(a, v(0, 3, 0)), bb = sub(b, v(0, 3, 0)), cc = sub(c, v(0, 3, 0)),
+            dd = sub(d, v(0, 3, 0));
+        face(h, aa, bb, cc, dd, dark, 0);
+        face(h, a, b, bb, aa, iron, 1);
+        face(h, c, d, dd, cc, white, 1);
+        face(h, a, b, c, d, paints[j], 1);
+    }
+    flush(h);
+    if (h->detail && h->sp > 0.25f) {
+        // Squadron chevrons follow the swept trailing edge.
+        for (int i = 0; i < 3; i++) {
+            float a = .61f + i * .051f, b = a + .032f;
+            Vec l = v(w + (x - w) * a, y * a, -28 + (back + 32) * a);
+            Vec r = v(w + (x - w) * b, y * b, -28 + (back + 32) * b);
+            face(h, l, r, sub(r, v(0, 0, -4)), sub(l, v(0, 0, -6)), dark, 0);
+        }
+        flush(h);
+    }
+    // Swept vertical stabilizer and position light.
+    float lean = x + side * 4;
+    face(h, v(x, y, back), v(lean, y + 8, back - 7), v(lean, y + 8, back - 1), v(x, y, front), h->paint, 1);
+    face(h, v(x, y, back), v(x - side * 2, y, back), v(lean - side, y + 8, back - 7),
+         v(lean, y + 8, back - 7), white, 1);
+    flush(h);
+    Vec lamp = project_ship(h, v(lean, y + 8, back - 4));
+    glow(lamp.x, lamp.y, 1.8f * h->k, 0x56ffffff);
+}
+static void turbine(Hull *h, float x, float z, float power, float t) {
+    if (h->cy < 0)
+        return;
+    Vec p = project_ship(h, v(x, 0, z)), q = project_ship(h, v(x, 0, z - 6 - 23 * power));
+    Color c = h->model == 3 ? 0xff573abb : 0x28dcffb9;
+    float k = h->k;
+    glow(p.x, p.y, k * 10, c);
+    for (int i = 0; i < 9; i++) {
+        float f = i * .11f;
+        float r = (1 - f) * k * (4.5f + .35f * sinf(t * 31 + x + i));
+        float a = p.x + (q.x - p.x) * f, b = p.y + (q.y - p.y) * f;
+        glow(a, b, r * 1.8f, c);
+        if (i < 7)
+            disk(a, b, r * .54f, 0xe2ffffff);
+    }
+}
+static void engine(Hull *h, float side, float power, float t) {
+    float x = side * (h->model == 2 ? 24 : 19);
+    float n = h->model == 1 ? 41 : h->model == 2 ? 22 : 16;
+    Rib ribs[] = {{-43, 5, 4, 0, dark},     {-40, 6, 5, 0, iron},    {-37, 6, 5, 0, black},
+                  {-35, 7, 6, 0, h->paint}, {-32, 7, 6, 0, white},   {-21, 7, 6, 0, dark},
+                  {-19, 7, 6, 0, white},    {-6, 6, 5, 0, h->paint}, {-3, 6, 5, 0, white},
+                  {n - 4, 3, 3, 0, dark},   {n, 2, 2, 0, black}};
+    SHELL(h, x, ribs);
+    flush(h);
+    if (h->sp >= 0) {
+        panel(h, x, 6.1, -31, 2.7, 9, black);
+        for (int i = 0; i < 4; i++)
+            panel(h, x, 6.2, -30 + 2 * i, 2.2, .9, iron);
+        panel(h, x, 6.3, -22, 2.1, .55, ice);
+        flush(h);
+    }
+    turbine(h, x, -43, power, t);
+}
+static void center_body(Hull *h, float thrust, float t) {
+    float n = h->model == 1 ? 68 : h->model == 2 ? 45 : 61;
+    Rib ribs[] = {{-36, 6, 4, 0, iron},      {-32, 7, 5, 0, dark},  {-28, 9, 7, 0, white},
+                  {-13, 11, 8, 0, h->paint}, {-9, 11, 8, 0, white}, {9, 10, 7, 0, white},
+                  {24, 8, 6, 0, dark},       {25, 8, 6, 0, white},  {n - 14, 5, 4, 0, h->paint},
+                  {n - 10, 4, 3, 0, white},  {n, 1, 1, 0, black}};
+    SHELL(h, 0, ribs);
+    flush(h);
+    if (h->sp >= 0) {
+        Rib glass[] = {{-5, 6, 2, 6, dark}, {0, 6, 4, 7, 0x255978ff},  {9, 6, 5, 7, 0x4cbcd6ff},
+                       {10, 6, 5, 7, dark}, {11, 6, 5, 7, 0x246383ff}, {23, 4, 3, 6, 0x17334fff},
+                       {29, 2, 1, 5, dark}};
+        SHELL(h, 0, glass);
+        flush(h);
+        if (h->detail && h->sp > .25f) {
+            // Sky reflection across the forward canopy.
+            face(h, v(-3, 12, 11), v(-.9, 12, 11), v(2, 9.45, 21.2), v(1.2, 9.45, 21.2), 0x5acfe4ff, 0);
+            face(h, v(-3, 12, 11), v(-2.5, 12, 11), v(.2, 10.25, 18), v(-.2, 10.25, 18), ice, 0);
+            flush(h);
+        }
+        Rib spine[] = {{-30, 3, 1, 7, dark}, {-25, 4, 2, 8, iron}, {-8, 4, 2, 8, dark}, {-5, 3, 1, 7, black}};
+        SHELL(h, 0, spine);
+        flush(h);
+        panel(h, 0, 10.1, -24, 1, 13, black);
+        panel(h, 0, 10.2, -23, .48, 11, ice);
+        flush(h);
+    }
+    turbine(h, 0, -36, thrust, t);
+}
+void ship(float x, float y, float span, float yaw, float pitch, float roll, int model, float thrust,
+          float time) {
+    Hull h;
+    h.x = x;
+    h.y = y;
+    h.k = span / 112.f;
+    h.cy = cosf(yaw);
+    h.sy = sinf(yaw);
+    h.cp = cosf(pitch);
+    h.sp = sinf(pitch);
+    h.cr = cosf(roll);
+    h.sr = sinf(roll);
+    h.n = 0;
+    h.model = model;
+    h.detail = span > 350;
+    h.paint = model == 3 ? 0xff534aff : model == 4 ? 0x36cedfff : model == 2 ? 0xf76f38ff : 0xffa020ff;
+    if (span < 110) {
+        // Distant contacts retain a faceted hull, silhouette and engine signature.
+        for (int i = -1; i <= 1; i += 2) {
+            float aft = model == 3 ? 10 : -34;
+            face(&h, v(0, 0, 27), v(i * 49, 3, aft + 9), v(i * 48, -2, aft), v(0, -4, -37), h.paint, 0);
+            face(&h, v(0, 0, 20), v(i * 32, 3, aft + 2), v(i * 24, 11, aft - 4), v(0, 0, -30), iron, 0);
+        }
+        Rib low[] = {
+            {-36, 12, 8, 0, dark}, {-6, 14, 11, 0, model == 3 ? h.paint : white}, {54, 1, 1, 0, black}};
+        SHELL((&h), 0, low);
+        flush(&h);
+        Vec p = project_ship(&h, v(0, 0, -36));
+        if (h.cy > 0)
+            glow(p.x, p.y, h.k * 24, model == 3 ? 0xff5325ff : 0x4ceaffff);
+        return;
+    }
+    float far = h.sy >= 0 ? -1 : 1;
+    wing(&h, far);
+    wing(&h, -far);
+    engine(&h, far, thrust, time);
+    center_body(&h, thrust, time);
+    engine(&h, -far, thrust, time);
+}

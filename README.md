@@ -1,5 +1,9 @@
 # STARFALL / ARMADA
 
+**[C11・Rust・Vulkan 移植版の起動と操作](native/README.md)**　Linux 向けに3作戦を試遊可能。[母港](docs/native-home.jpg) ・ [戦闘](docs/native-battle.jpg)
+
+## Godot 版
+
 慣性で宇宙を滑りながら、背後の追手へ機首を向ける。オフライン1人用の3Dフライトアクション。Godot 4.8。PCはForward+とVulkan、iPhone向けはMobileとMetal。日本語・英語、キーボードとマウス、横画面タッチ操作に対応。魔法アクション [VESPER](https://github.com/disnana/GPT-6.3/tree/main) は別ブランチで管理している。
 
 ## 最初の仕事
