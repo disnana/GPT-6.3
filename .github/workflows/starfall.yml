@@ -78,3 +78,40 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1280x720x24' ./starfall --capture
           for scene in home contracts pursuit cockpit battle report; do test -s "$scene.ppm"; done
+
+  native-windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: msys2 {0}
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-freetype
+            mingw-w64-ucrt-x86_64-vulkan-headers
+            mingw-w64-ucrt-x86_64-vulkan-loader
+            mingw-w64-ucrt-x86_64-glslang
+      - name: Test native Windows x64
+        run: make -j3 check
+      - name: Verify Windows Vulkan when a software ICD is available
+        run: |
+          icd=$(find '/c/Program Files/Google/Chrome/Application' -iname vk_swiftshader_icd.json -print -quit 2>/dev/null || true)
+          if [[ -n "$icd" ]]; then
+            export VK_DRIVER_FILES="$(cygpath -w "$icd")"
+            export SDL_AUDIODRIVER=dummy
+            ./starfall.exe --capture
+            test -s report.ppm
+          else
+            echo "::warning::No software Vulkan ICD installed. Windows graphics not exercised."
+          fi

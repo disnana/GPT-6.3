@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include "platform.h"
 
 _Static_assert(sizeof(Game) == 3264 && sizeof(Input) == 32, "C/Rust ABI mismatch");
 static const SDL_Keycode commands[] = {0,      SDLK_TAB,    SDLK_l, SDLK_t,      SDLK_h,
@@ -230,14 +230,15 @@ static int test(App *a) {
 }
 int main(int argc, char **argv) {
     App a = {0};
+    SDL_SetMainReady();
     a.preview = argc == 2 && (!strcmp(argv[1], "--capture") || !strcmp(argv[1], "--test"));
     if (argc > 1 && !a.preview)
         return 2;
     if (a.preview) {
         load_profile(&a);
         if (!strcmp(argv[1], "--test")) {
-            char dir[] = "/tmp/starfall-XXXXXX";
-            if (!mkdtemp(dir))
+            char dir[80];
+            if (!test_folder(dir,sizeof dir))
                 return 1;
             char prefix[128], path[160];
             snprintf(prefix, sizeof prefix, "%s/", dir);
@@ -245,7 +246,7 @@ int main(int argc, char **argv) {
             int status = test(&a);
             snprintf(path, sizeof path, "%spilot.dat", prefix);
             remove(path);
-            rmdir(dir);
+            remove_dir(dir);
             return status;
         }
     }

@@ -4,3 +4,6 @@
 /starfall
 /tests
 *.ppm
+
+*.exe
+/pilot-test-*/

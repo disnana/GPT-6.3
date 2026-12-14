@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+#include "platform.h"
 #include "app.h"
 #include <math.h>
 #include <stdio.h>
@@ -49,7 +51,7 @@ void load_profile(App *a) {
     }
     char path[4096];
     snprintf(path, sizeof path, "%spilot.dat", a->dir);
-    FILE *f = fopen(path, "r");
+    FILE *f = profile_file(path, 0);
     if (!f)
         return;
     Profile p;
@@ -73,13 +75,13 @@ void save_profile(App *a) {
     char path[4096], temp[4096];
     snprintf(path, sizeof path, "%spilot.dat", a->dir);
     snprintf(temp, sizeof temp, "%spilot.tmp", a->dir);
-    FILE *f = fopen(temp, "w");
+    FILE *f = profile_file(temp, 1);
     a->save_error = true;
     if (!f)
         return;
     int ok = fprintf(f, "SF1 %d %d %d %d %d %d %d %d %d %d\n", p.credits, p.owned, p.model, p.missions,
                      p.volume, p.view, p.range, p.sensitivity, p.limit, p.reactor);
-    if (fclose(f) == 0 && ok > 0 && rename(temp, path) == 0)
+    if (fclose(f) == 0 && ok > 0 && replace_file(temp, path) == 0)
         a->save_error = false;
 }
 static void launch(App *a) {
