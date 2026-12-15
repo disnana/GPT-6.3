@@ -89,7 +89,7 @@ static const Function actions[] = {{SDLK_t, "配電優先先", "Power priority"}
                                    {SDLK_LEFTBRACKET, "索敵パネル", "Sensor panel"},
                                    {SDLK_k, "両面展開・収納", "Both panels"},
                                    {SDLK_y, "編隊変更", "Formation"},
-                                   {SDLK_z, "僚機指示", "Wing orders"},
+                                   {SDLK_9, "指示一覧", "Crew commands"},
                                    {SDLK_t, "配電優先先", "Power priority"},
                                    {SDLK_j, "緊急給電", "Transfer power"},
                                    {SDLK_h, "超光速航行", "FTL drive"},
@@ -106,21 +106,9 @@ static const Function actions[] = {{SDLK_t, "配電優先先", "Power priority"}
                                    {SDLK_t, "配電優先先", "Power priority"},
                                    {SDLK_p, "帰港誘導", "Dock guidance"}};
 static int pick_ray(Vec d) {
-    if (d.y < -.0001f) {
-        float t = .965f / -d.y, x = d.x * t;
-        if (fabsf(d.z * t - 1.49f) < .105f) {
-            for (int i = 0; i < 20; i++)
-                if (fabsf(x - ((i / 4 - 2) * 1.07f + (i % 4 - 1.5f) * .22f)) < .093f)
-                    return i;
-        }
-    }
-    if (d.z > .001f) {
-        float t = 1.759f / d.z;
-        if (fabsf(d.y * t + .83f) < .155f)
-            for (int i = 0; i < 5; i++)
-                if (fabsf(d.x * t - (i - 2) * 1.07f) < .45f)
-                    return 20 + i;
-    }
+    int bay = rack_pick(d);
+    if (bay >= 0)
+        return bay;
     if (fabsf(d.x) > .001f) {
         float t = 2.78f / fabsf(d.x);
         if (fabsf(d.y * t + .02f) < .32f && fabsf(d.z * t + 3.23f) < .58f)
@@ -223,10 +211,9 @@ void helm_draw(const App *a) {
 int helm_test(void) {
     App a = {.free_look = true, .p.view = 1};
     for (int n = 0; n < 25; n++) {
-        float x = n < 20 ? (n / 4 - 2) * 1.07f + (n % 4 - 1.5f) * .22f : (n - 22) * 1.07f;
-        float z = n < 20 ? 1.49f : 1.759f, y = n < 20 ? -.965f : -.83f;
-        a.look_yaw = atan2f(x, z);
-        a.look_pitch = atan2f(y, hypotf(x, z));
+        Vec aim = helm_target(n);
+        a.look_yaw = atan2f(aim.x, aim.z);
+        a.look_pitch = atan2f(aim.y, hypotf(aim.x, aim.z));
         if (helm_focus(&a) != n || helm_select(&a) != actions[n].key)
             return 1;
     }

@@ -17,7 +17,10 @@ void open_ops(App *a, int op) {
     a->notice_until = 0;
 }
 void start_sortie(App *a, int mission) {
+    memset(&a->crew, 0, sizeof a->crew);
+    a->aft_view = a->front_view = false;
     a->tele = (Telemetry){0};
+    a->stick = (Vec){0};
     a->console = (ConsoleState){0};
     a->op = 0;
     a->cinematic = a->walk.active = a->free_look = false;
@@ -120,6 +123,7 @@ void operation_screen(App *a) {
 }
 void simulate(App *a, Input in, float dt) {
     Game *g = &a->g;
+    crew_ai(a, &in, dt);
     if (g->realistic && in.brake == 1) {
         a->nav = 0;
         g->assist = 0;
@@ -144,6 +148,10 @@ void simulate(App *a, Input in, float dt) {
         in.turn = cs * t + sn * in.lift;
         in.lift = cs * in.lift - sn * t;
     }
+    float response = 1 - expf(-dt * 13);
+    a->stick.x += (in.turn - a->stick.x) * response;
+    a->stick.y += (in.lift - a->stick.y) * response;
+    a->stick.z += ((in.boost ? 1.f : in.throttle * .75f) - a->stick.z) * response;
     float previous_hp = g->hp, previous_shield = g->shield, previous_armor = g->armor;
     if (g->hyper > 0)
         ftl_tick(a, 0, false);

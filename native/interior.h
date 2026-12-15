@@ -29,3 +29,18 @@ bool glass_uv(const App *, int, float, float, float *, float *);
 int helm_test(void);
 
 void wrist_draw(const App *);
+
+typedef struct {
+    Vec center, right, up, forward;
+    float width, height;
+} Mount;
+void angled_box(Vec center, Vec size, float yaw, float pitch, float roll, Color color);
+Mount basis_at(Vec center, float yaw, float pitch, float roll);
+Mount instrument(int bay);
+Vec mounted(Mount m, float x, float y, float z);
+Vec helm_target(int id);
+void mount_box(Mount m, float x, float y, float z, float w, float h, float d, Color color);
+int rack_pick(Vec direction);
+void rack_draw(const App *);
+void grips_draw(const App *);
+void canopy_draw(const App *);

@@ -180,12 +180,17 @@ static bool visible(Vec p, Vec h, float margin, float cutoff) {
     return true;
 }
 
-static void draw_box(const Block *box) {
+static void draw_box(const Block *box, const Mount *mount) {
     float x = box->pos.x, y = box->pos.y, z = box->pos.z;
     Color color = box->color;
     const float half[] = {box->half.x, box->half.y, box->half.z};
     Vec mid = local(x, y, z);
-    if (!visible(mid, box->half, 0, camera.cutoff))
+    Vec extent = box->half;
+    if (mount) {
+        float r = half[0] + half[1] + half[2];
+        extent = (Vec){r, r, r};
+    }
+    if (!visible(mid, extent, 0, camera.cutoff))
         return;
     int begin = used;
     bool merge = mesh_count > 0 && !meshes[mesh_count - 1].monitor &&
@@ -193,20 +198,32 @@ static void draw_box(const Block *box) {
     if (!merge && mesh_count >= MAX_MESHES)
         return;
     // Bit i selects the upper extremum along world axis i.
-    Vec corners[8] = {mid};
+    Vec corners[8] = {mid}, rotated[3];
+    const Vec *axis = camera.axis;
+    float eye[] = {camera.eye.x - x, camera.eye.y - y, camera.eye.z - z};
+    if (mount) {
+        Vec basis[] = {mount->right, mount->up, mount->forward};
+        Vec delta = {eye[0], eye[1], eye[2]};
+        for (int i = 0; i < 3; i++) {
+            Vec v = basis[i];
+            rotated[i] = offset(offset(offset((Vec){0}, axis[0], v.x), axis[1], v.y), axis[2], v.z);
+            eye[i] = v.x * delta.x + v.y * delta.y + v.z * delta.z;
+        }
+        axis = rotated;
+    }
     for (int i = 0; i < 3; i++) {
         int bit = 1 << i;
         for (int j = 0; j < bit; j++) {
-            corners[j + bit] = offset(corners[j], camera.axis[i], half[i]);
-            corners[j] = offset(corners[j], camera.axis[i], -half[i]);
+            corners[j + bit] = offset(corners[j], axis[i], half[i]);
+            corners[j] = offset(corners[j], axis[i], -half[i]);
         }
     }
-    const float eye[] = {camera.eye.x - x, camera.eye.y - y, camera.eye.z - z};
+
     for (int i = 0; i < 3; i++) {
         if (fabsf(eye[i]) <= half[i])
             continue;
         int first = eye[i] > 0 ? 1 << i : 0;
-        Vec normal = offset((Vec){0}, camera.axis[i], eye[i] > 0 ? 1.f : -1.f);
+        Vec normal = offset((Vec){0}, axis[i], eye[i] > 0 ? 1.f : -1.f);
         face(corners, first, 1 << ((i + 1) % 3), 1 << ((i + 2) % 3), normal, color);
     }
     if (used == begin)
@@ -215,6 +232,15 @@ static void draw_box(const Block *box) {
         meshes[mesh_count - 1].count += used - begin;
     else
         meshes[mesh_count++] = (MeshRun){begin, used - begin, false};
+}
+
+void mount_box(Mount m, float x, float y, float z, float w, float h, float d, Color color) {
+    Block b = {mounted(m, x, y, z), {w * .5f, h * .5f, d * .5f}, color};
+    draw_box(&b, &m);
+}
+void angled_box(Vec center, Vec size, float yaw, float pitch, float roll, Color color) {
+    Mount m = basis_at(center, yaw, pitch, roll);
+    mount_box(m, 0, 0, 0, size.x, size.y, size.z, color);
 }
 
 static void bounds(Chunk *c) {
@@ -257,7 +283,7 @@ static void flush_chunk(void) {
         }
         if (visible(pos, draw->half, 0, 0))
             for (int i = 0; i < draw->n; i++)
-                draw_box(&draw->blocks[i]);
+                draw_box(&draw->blocks[i], NULL);
     }
     src->n = 0;
 }
@@ -314,13 +340,30 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
     if (side == 1)
         h = (Vec){-h.x, -h.y, -h.z};
     Vec v = camera.axis[1];
-    if (!visible(mid, (Vec){side ? 0 : width / 2, height / 2, side ? width / 2 : 0}, 0, 0))
+    if (id >= 6) {
+        Mount m = instrument((id - 6) % 5);
+        h = offset(offset(offset((Vec){0}, camera.axis[0], m.right.x), camera.axis[1], m.right.y),
+                   camera.axis[2], m.right.z);
+        v = offset(offset(offset((Vec){0}, camera.axis[0], m.up.x), camera.axis[1], m.up.y), camera.axis[2],
+                   m.up.z);
+    }
+    if (!visible(mid, (Vec){width / 2, height / 2, width / 2}, 0, 0))
         return;
     int first = used;
     if (id < 6)
         display_panel(a, id);
-    else
+    else if (id < 11)
         bridge_panel(a, id - 6);
+    else {
+        static const char *const codes[] = {"PWR",  "AUX", "DMP", "SYS",  "AUTO", "REV", "NAV",
+                                            "BASE", "RDR", "HUD", "WING", "CMD",  "PWR", "AUX",
+                                            "FTL",  "SYS", "TGT", "RNG",  "RDR",  "HUD"};
+        for (int j = 0; j < 4; j++) {
+            int n = (id - 11) * 4 + j;
+            const char *label = codes[n];
+            text(75 + 150 * j - measure(29, label) * .5f, 2, 29, 0xcfe1eaff, label);
+        }
+    }
     int stop = used;
     used = first;
     for (int i = first; i < stop; i += 3) {
@@ -328,7 +371,10 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
         bool keep = true;
         for (int j = 0; j < 3; j++) {
             Vertex t = batch[i + j];
-            float dx = (t.x / 600.f - .5f) * width, dy = (.5f - t.y / (id < 6 ? 330.f : 220.f)) * height;
+            float dx = (t.x / 600.f - .5f) * width, dy = (.5f - t.y / (id < 6    ? 330.f
+                                                                       : id < 11 ? 220.f
+                                                                                 : 40.f)) *
+                                                         height;
             Vec p = offset(offset(mid, h, dx), v, dy);
             if (p.z < NEAR_PLANE) {
                 keep = false;
@@ -357,6 +403,9 @@ void room_monitors(const App *a) {
             monitor(a, s < 0 ? 0 : 1, (Vec){x, 1.6f, -.23f}, s, 1.16f, .64f);
     }
     if (!hall)
-        for (int i = -2; i <= 2; i++)
-            monitor(a, 8 + i, (Vec){1.07f * i, .79f, 4.759f}, 0, .90f, .31f);
+        for (int i = 0; i < 5; i++) {
+            Mount m = instrument(i);
+            monitor(a, 6 + i, m.center, 0, m.width, m.height);
+            monitor(a, 11 + i, mounted(m, 0, -m.height * .5f - .018f, .002f), 0, m.width, .022f);
+        }
 }

@@ -25,6 +25,7 @@ typedef struct {
     int music, effects, vsync, aa, quality, glow, motion, language;
     int estate, staff, claims, drive, route, chapter;
     int realistic, detailed, fov, adaptive, preload, structures;
+    int seat[3];
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -39,6 +40,11 @@ typedef struct {
 typedef struct {
     enum Page page;
     Profile p;
+    struct {
+        float hold[3], timer[3];
+        int action[3], row, directive[3], step, category, choice, recent[3];
+        bool piloting, open, orders, resume;
+    } crew;
     Telemetry tele;
     ConsoleState console;
     struct {
@@ -47,12 +53,14 @@ typedef struct {
         bool hand;
     } helm;
     Walk walk;
+    Vec stick;
     unsigned char lod[256];
     bool free_look;
     float look_yaw, look_pitch;
     bool suppress_click;
     Game g;
     int row, mission, reward;
+    bool aft_view, front_view;
     bool end, preview, save_error, cinematic, flight_settings;
     float budget_scale, frame_avg, budget_time;
     float camera_start;
@@ -109,3 +117,22 @@ Uint32 aux_id(void);
 void aux_close(void);
 bool aux_frame(const Vertex *, int);
 int console_test(void);
+void crew_menu(const App *);
+void crew_ai(App *, Input *, float);
+const char *crew_activity(const App *, int);
+int crew_ai_test(void);
+void crew_pads_open(void);
+void crew_pads_close(void);
+void crew_pad_event(const SDL_Event *);
+int crew_pads(void);
+SDL_Keycode crew_pad_key(const App *, const SDL_Event *);
+SDL_Keycode crew_input(App *, SDL_Keycode);
+void crew_key(App *, SDL_Keycode);
+void crew_strip(const App *, bool);
+int crew_test(void);
+void orders_draw(const App *);
+void orders_key(App *, SDL_Keycode);
+void orders_mouse(App *, float, float, bool);
+int orders_test(void);
+const char *crew_owner(const App *, int);
+const char *order_name(int role, int id);

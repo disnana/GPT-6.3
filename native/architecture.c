@@ -75,7 +75,7 @@ static void cabin_wall(int s, Color signal) {
         room_box(s * 2.71f, 2.8f, z, .28f, .26f, .28f, CASE);
         room_box(s * 2.56f, 2.8f, z, .04f, .05f, .16f, signal);
     }
-    for (int j = -2; j <= 2; j++) {
+    for (int j = -2; j < 2; j++) {
         if (!j)
             continue;
         for (int k = -1; k <= 1; k += 2) {

@@ -319,8 +319,9 @@ void guide_draw(App *a) {
         text(690, y + 17, 20, PAPER, n->hint);
     }
     text(98, 801, 18, PAPER,
-         english ? "K   Instruments     [ ]   Sides     ALT + Click   Switches     F12   Second display"
-                 : "K   計器展開・収納      [  ]   左右を個別に開閉      ALT + クリック   スイッチ操作      "
+         english ? "9   Orders    Backspace   Crew    Home / End   Cameras    F1   Palm    K   Panels    F12 "
+                   "  Display"
+                 : "9   指示    Backspace   配置    Home / End   視点    F1   手元    K   パネル    "
                    "F12   副画面");
     text(98, 837, 19, CYAN, "左右 / PAGE UP・PAGE DOWN   ページ切替         ENTER   戻る");
 }

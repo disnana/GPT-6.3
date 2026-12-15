@@ -2,6 +2,10 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
+**ブリッジ指示**　Backspace → 1 → Enter で戦術と機関を AI に任せます。出撃中に 9 で[指示一覧](docs/native-order-list.jpg)を開き、4 で[機関](docs/native-orders.jpg)、4 で冷却優先を選び、[宛先を確認](docs/native-send.jpg)して Enter で送信します。
+
+[乗員配置](docs/native-crew.jpg) ・ [操縦桿とスロットル](docs/native-grips.jpg) ・ [船内からの視点](docs/native-observer.jpg) ・ [機体正面](docs/native-front.jpg)
+
 ![左手元の投影パネル](docs/native-palm.jpg)
 
 [操縦席での操作と戦闘を見る（18秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-flight.mp4) ・ [立体スイッチ](docs/native-switch.jpg) ・ [空中表示](docs/native-glass.jpg) ・ [副画面](docs/native-telemetry.jpg)

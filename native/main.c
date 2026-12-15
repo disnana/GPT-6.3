@@ -21,6 +21,10 @@ static void command(App *a, SDL_Keycode key) {
         save_profile(a);
         return;
     }
+    if (a->crew.open) {
+        crew_key(a, key);
+        return;
+    }
     if (a->op) {
         operations_key(a, key);
         return;
@@ -28,6 +32,32 @@ static void command(App *a, SDL_Keycode key) {
     if (a->walk.active) {
         walk_key(a, key);
         return;
+    }
+    if (key == SDLK_BACKSPACE && (a->page == HOME || a->page == PAUSE || a->page == FLIGHT)) {
+        crew_key(a, key);
+        return;
+    }
+    if (a->page == FLIGHT) {
+        bool keypad = key >= SDLK_KP_1 && key <= SDLK_KP_PERIOD;
+        if ((a->crew.orders && !keypad) || key == SDLK_9) {
+            orders_key(a, key);
+            return;
+        }
+        if (key == SDLK_HOME || key == SDLK_END) {
+            bool front = key == SDLK_END && !a->front_view;
+            a->aft_view = key == SDLK_HOME && !a->aft_view;
+            a->front_view = front;
+            a->cinematic = front;
+            a->free_look = false;
+            return;
+        }
+        if (key == SDLK_F4 || key == SDLK_F9 || key == SDLK_F10 || key == SDLK_v ||
+            (key >= SDLK_F5 && key <= SDLK_F8)) {
+            if (a->front_view)
+                a->cinematic = false;
+            a->front_view = a->aft_view = false;
+        }
+        key = crew_input(a, key);
     }
     if (a->page == FLIGHT && console_key(a, key))
         return;
@@ -158,6 +188,11 @@ static void command(App *a, SDL_Keycode key) {
             step_game(&a->g, (Input){.action = i}, 0);
 }
 static void tap(App *a, float x, float y, bool press) {
+    if (press && !a->op && (a->page == HOME || a->page == PAUSE) && x >= 1024 && x <= 1501 && y >= 514 &&
+        y <= 563) {
+        command(a, SDLK_BACKSPACE);
+        return;
+    }
     if (press && !a->op && (a->page == HOME || a->page == PAUSE) && x >= 1024 && x <= 1501 && y >= 573 &&
         y <= 622) {
         command(a, a->page == PAUSE && x < 1250 ? SDLK_F2 : SDLK_F10);
@@ -247,7 +282,7 @@ static void tap(App *a, float x, float y, bool press) {
 static float axis(float x) { return SDL_clamp(x, -1.f, 1.f); }
 static Input sample(App *a, float mx, float my, float dt) {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
-    if (a->console.pointer)
+    if (a->console.pointer || a->crew.orders)
         mx = my = 0;
     if (a->free_look) {
         a->helm.hand = a->p.view == 1 && (SDL_GetModState() & KMOD_ALT);
@@ -271,8 +306,8 @@ static Input sample(App *a, float mx, float my, float dt) {
                 axis(-my * factor + k[SDL_SCANCODE_UP] - k[SDL_SCANCODE_DOWN]),
                 k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
                 k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A],
-                k[SDL_SCANCODE_F] || (pressed && !a->suppress_click && !a->console.pointer &&
-                                      !(a->free_look && a->p.view == 1)),
+                k[SDL_SCANCODE_F] || (pressed && !a->crew.orders && !a->suppress_click &&
+                                      !a->console.pointer && !(a->free_look && a->p.view == 1)),
                 k[SDL_SCANCODE_LSHIFT],
                 k[SDL_SCANCODE_SPACE],
                 0,
@@ -294,9 +329,14 @@ static bool orbit_frame(const App *live, const char *path) {
     float t = g->time - camera.camera_start;
     float distance = 36 + 10 * sinf(t * .71f);
     float arc = 1.31f * cosf(t * .48f);
+    if (live->front_view) {
+        distance = 28;
+        arc = 3.14159265f;
+    }
     g->bank = 0;
     g->yaw -= arc;
-    g->pitch = -.26f + .17f * sinf(t * .52f);
+    g->pitch =
+        live->front_view ? SDL_clamp(-live->g.pitch - .12f, -1.55f, 1.55f) : -.26f + .17f * sinf(t * .52f);
     g->pos.x -= distance * sinf(g->yaw) * cosf(g->pitch);
     g->pos.y -= distance * sinf(g->pitch);
     g->pos.z -= distance * cosf(g->yaw) * cosf(g->pitch);
@@ -305,10 +345,16 @@ static bool orbit_frame(const App *live, const char *path) {
     float x, y, z;
     if (!project(g, live->g.pos, &x, &y, &z))
         return false;
-    ship(x, y, 14500 / z, arc, live->g.pitch - g->pitch, g->roll + live->g.bank,
-         g->model >= 3 ? g->model + 2 : g->model, .8f, g->time);
-    box(0, 0, 1600, 82, 0x000000ff);
-    box(0, 818, 1600, 82, 0x000000ff);
+    ship(x, y, 14500 / z, arc, (live->front_view ? -live->g.pitch : live->g.pitch) - g->pitch,
+         g->roll + live->g.bank, g->model >= 3 ? g->model + 2 : g->model, .8f, g->time);
+    if (live->front_view) {
+        text(60, 58, 20, 0x7fffffff, english ? "END    /    FRONT CAMERA" : "END    /    機体正面カメラ");
+    } else {
+        box(0, 0, 1600, 82, 0x000000ff);
+        box(0, 818, 1600, 82, 0x000000ff);
+    }
+    if (live->crew.orders)
+        orders_draw(live);
     return used < MAX_VERTS - 6 &&
            gpu_frame(batch, used,
                      (Sky){camera.time, g->yaw, g->pitch, 1 + camera.mission, camera.p.quality,
@@ -361,12 +407,18 @@ static void flight_view(App *a) {
         camera.g.shot = 0;
         scene = &camera;
     }
+    if (a->aft_view) {
+        camera = *a;
+        camera.p.view = 1;
+        scene = &camera;
+    }
     market_field(scene);
     playfield(scene);
-    bool cabin = a->p.view == 1 && (detailed || a->free_look);
+    bool cabin = a->aft_view || (a->p.view == 1 && (detailed || a->free_look));
     if (cabin) {
-        a->walk =
-            (Walk){.z = 3, .yaw = a->free_look ? a->look_yaw : 0, .pitch = a->free_look ? a->look_pitch : 0};
+        a->walk = (Walk){.z = a->aft_view ? 1.86f : 3,
+                         .yaw = a->free_look ? a->look_yaw : 0,
+                         .pitch = a->free_look ? a->look_pitch : 0};
         draw_room(a);
     }
     if (a->free_look) {
@@ -394,6 +446,8 @@ static void flight_view(App *a) {
             market_hud(a);
         }
         console_draw(a);
+        if (!a->crew.orders)
+            crew_strip(a, false);
         if (overlay)
             interdict_hud(a);
     }
@@ -411,10 +465,12 @@ static bool frame(App *a, const char *path) {
         a->g.focal *= 1 + a->walk.zoom;
     else if (a->free_look && a->p.view == 1)
         a->g.focal *= 1 + a->helm.zoom;
-    bool live = a->page == FLIGHT && !a->op && !walking;
+    bool live = a->page == FLIGHT && !a->op && !walking && !a->crew.open;
     if (live && a->cinematic)
         return orbit_frame(a, path);
-    if (a->op)
+    if (a->crew.open)
+        crew_menu(a);
+    else if (a->op)
         operation_screen(a);
     else if (a->page == OPTIONS)
         options_draw(a);
@@ -427,7 +483,9 @@ static bool frame(App *a, const char *path) {
         flight_view(a);
     else
         menu(a);
-    if (a->time < a->notice_until) {
+    if (live && a->crew.orders)
+        orders_draw(a);
+    if (!a->crew.open && !a->crew.orders && a->time < a->notice_until) {
         float w = measure(22, a->notice);
         box(777 - w / 2, 571, w + 46, 46, 0x021024ed);
         text(800 - w / 2, 582, 22, 0xffc176ff, a->notice);
@@ -601,7 +659,10 @@ static bool gallery(App *a) {
     if (!frame(&demo, "realflight.ppm"))
         return false;
     command(&demo, SDLK_F4);
-    demo.look_pitch = -.46f;
+    demo.look_pitch = -.83f;
+    if (!frame(&demo, "grips.ppm"))
+        return false;
+    demo.look_pitch = -.47f;
     if (!frame(&demo, "bridge.ppm"))
         return false;
     App linked = demo;
@@ -630,8 +691,9 @@ static bool gallery(App *a) {
     command(&linked, SDLK_COMMA);
     if (linked.g.counter != 1.5f || linked.g.boost != 80 || !frame(&linked, "counter.ppm"))
         return false;
-    demo.look_yaw = atan2f(.74f, 1.49f);
-    demo.look_pitch = atan2f(-.965f, hypotf(.74f, 1.49f));
+    Vec aim = helm_target(12);
+    demo.look_yaw = atan2f(aim.x, aim.z);
+    demo.look_pitch = atan2f(aim.y, hypotf(aim.x, aim.z));
     demo.helm.zoom = demo.helm.goal = .75f;
     if (helm_focus(&demo) != 12)
         return false;
@@ -672,6 +734,35 @@ static bool gallery(App *a) {
     demo.g.yaw = .69f;
     demo.g.pitch = .19f;
     if (!frame(&demo, "haven.ppm"))
+        return false;
+    command(&demo, SDLK_HOME);
+    if (!frame(&demo, "observer.ppm"))
+        return false;
+    command(&demo, SDLK_END);
+    if (!frame(&demo, "front.ppm"))
+        return false;
+    command(&demo, SDLK_END);
+    App team = demo;
+    team.p.staff = 7;
+    command(&team, SDLK_BACKSPACE);
+    command(&team, SDLK_2);
+    command(&team, SDLK_UP);
+    command(&team, SDLK_RIGHT);
+    if (team.p.seat[2] != 2 || !frame(&team, "crew.ppm"))
+        return false;
+    command(&team, SDLK_RETURN);
+    command(&team, SDLK_9);
+    command(&team, SDLK_4);
+    if (!frame(&team, "orders.ppm"))
+        return false;
+    command(&team, SDLK_4);
+    if (!frame(&team, "send.ppm"))
+        return false;
+    command(&team, SDLK_RETURN);
+    if (team.crew.directive[2] != 3 || team.crew.orders)
+        return false;
+    command(&team, SDLK_9);
+    if (!frame(&team, "order-list.ppm"))
         return false;
     demo.p.detailed = 0;
     demo.p.structures = 0;
@@ -811,6 +902,9 @@ static int test(App *a) {
         fprintf(stderr, #name " failed\n");                                                                  \
         return 1;                                                                                            \
     }
+    CHECK(crew)
+    CHECK(crew_ai)
+    CHECK(orders)
     CHECK(helm)
     CHECK(console)
     CHECK(controls)
@@ -1064,6 +1158,7 @@ int main(int argc, char **argv) {
                          : capture(&a);
         goto done;
     }
+    crew_pads_open();
     result = 0;
     Uint64 now = SDL_GetPerformanceCounter(), freq = SDL_GetPerformanceFrequency();
     float next_aux = 0;
@@ -1079,6 +1174,18 @@ int main(int argc, char **argv) {
         float mx = 0, my = 0;
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            crew_pad_event(&e);
+            if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+                SDL_Keycode action = crew_pad_key(&a, &e);
+                if (action && !a.crew.open && SDL_GetKeyboardFocus() == w) {
+                    bool orders = a.crew.orders;
+                    a.crew.orders = false;
+                    command(&a, action);
+                    a.crew.orders = orders;
+                }
+                continue;
+            }
+            bool was_menu = a.crew.open || a.crew.orders;
             enum Page before = a.page;
             bool was_walking = a.walk.active;
             int before_op = a.op;
@@ -1107,8 +1214,9 @@ int main(int argc, char **argv) {
             case SDL_WINDOWEVENT:
                 if (e.window.event == SDL_WINDOWEVENT_CLOSE)
                     a.end = true;
-                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && a.page == FLIGHT && !a.op &&
-                    SDL_GetKeyboardFocus() != w) {
+                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && a.page == FLIGHT && !a.crew.open &&
+                    !a.op && SDL_GetKeyboardFocus() != w) {
+                    a.crew.orders = false;
                     a.walk.active = false;
                     back(&a);
                 }
@@ -1124,12 +1232,22 @@ int main(int argc, char **argv) {
                     command(&a, e.key.keysym.sym);
                 break;
             case SDL_MOUSEWHEEL:
+                if (a.crew.open || a.crew.orders) {
+                    command(&a, e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
+                    break;
+                }
                 if (a.page == FLIGHT && !a.op && !a.walk.active && a.free_look && a.p.view == 1)
                     a.helm.goal = SDL_clamp(a.helm.goal + e.wheel.y * .25f, 0, 1.5f);
                 else if (a.page != FLIGHT || a.op)
                     command(&a, e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
                 break;
             case SDL_MOUSEMOTION:
+                if (a.crew.orders) {
+                    orders_mouse(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale, false);
+                    break;
+                }
+                if (a.crew.open)
+                    break;
                 if (a.console.pointer && a.page == FLIGHT && !a.op && !a.walk.active)
                     console_hit(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale);
                 else if ((a.walk.active || a.page == FLIGHT) && !a.op) {
@@ -1139,6 +1257,22 @@ int main(int argc, char **argv) {
                     tap(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale, false);
                 break;
             case SDL_MOUSEBUTTONDOWN:
+                if (a.crew.open || a.crew.orders) {
+                    if (e.button.button == SDL_BUTTON_RIGHT)
+                        command(&a, SDLK_ESCAPE);
+                    else if (e.button.button == SDL_BUTTON_LEFT) {
+                        float x = (e.button.x - ox) / scale, y = (e.button.y - oy) / scale;
+                        a.suppress_click = true;
+                        if (a.crew.orders)
+                            orders_mouse(&a, x, y, true);
+                        else if (x >= 90 && x < 1510 && y >= 245 && y < 635) {
+                            a.crew.row = (int)((x - 90) / 480);
+                            crew_key(&a, x < 320 + 480 * a.crew.row ? SDLK_LEFT : SDLK_RIGHT);
+                        } else if (y >= 790 && x > 1100)
+                            crew_key(&a, SDLK_RETURN);
+                    }
+                    break;
+                }
                 if (a.page == FLIGHT && !a.op && !a.walk.active &&
                     (e.button.button == SDL_BUTTON_X1 || e.button.button == SDL_BUTTON_X2))
                     command(&a, e.button.button == SDL_BUTTON_X1 ? SDLK_COMMA : SDLK_PERIOD);
@@ -1165,7 +1299,8 @@ int main(int argc, char **argv) {
                     tap(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale, true);
                 break;
             }
-            if (before != a.page || was_walking != a.walk.active || before_op != a.op) {
+            if (was_menu != (a.crew.open || a.crew.orders) || before != a.page ||
+                was_walking != a.walk.active || before_op != a.op) {
                 mx = my = 0;
             }
         }
@@ -1175,8 +1310,8 @@ int main(int argc, char **argv) {
             SDL_Delay(80);
             continue;
         }
-        bool pointer = a.page == FLIGHT && !a.walk.active && !a.op && !a.free_look && !a.cinematic &&
-                       a.console.mask && (SDL_GetModState() & KMOD_ALT);
+        bool pointer = !a.crew.orders && !a.crew.open && a.page == FLIGHT && !a.walk.active && !a.op &&
+                       !a.free_look && !a.cinematic && a.console.mask && (SDL_GetModState() & KMOD_ALT);
         if (pointer != a.console.pointer) {
             mx = my = 0;
             a.console.hover = 0;
@@ -1190,11 +1325,15 @@ int main(int argc, char **argv) {
             a.walk.zoom += (zoom - a.walk.zoom) * (1 - expf(-dt * 16));
             walk_tick(&a, mx, my, k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
                       k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A], dt);
-        } else if (a.page == FLIGHT && !a.op) {
+        } else if (a.page == FLIGHT && !a.op && !a.crew.open) {
+            float sim_dt = (a.crew.orders && a.p.seat[1] != 3 && a.p.seat[2] != 3) ? dt * .25f : dt;
             console_tick(&a, dt);
-            simulate(&a, sample(&a, mx, my, dt), dt);
+            simulate(&a, sample(&a, mx, my, sim_dt), sim_dt);
+            if (a.page != FLIGHT || a.op || a.walk.active)
+                a.crew.orders = false;
         }
-        bool lock = (a.page == FLIGHT || a.walk.active) && !a.op && !a.console.pointer;
+        bool lock = (a.page == FLIGHT || a.walk.active) && !a.crew.open && !a.crew.orders && !a.op &&
+                    !a.console.pointer;
         if (lock != (bool)SDL_GetRelativeMouseMode())
             SDL_SetRelativeMouseMode(lock ? SDL_TRUE : SDL_FALSE);
         audio_mix(a.p.music * .1f, a.p.effects * .1f);
@@ -1222,6 +1361,7 @@ int main(int argc, char **argv) {
     }
     save_profile(&a);
 done:
+    crew_pads_close();
     aux_close();
     room_stream_close();
     audio_close();

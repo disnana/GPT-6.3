@@ -40,7 +40,7 @@ bool console_key(App *a, SDL_Keycode k) {
     int next = c->mask;
     if (k == SDLK_F1)
         next ^= 4;
-    else if (k >= SDLK_5 && k <= SDLK_8 && (next & 4)) {
+    else if (k >= SDLK_5 && k <= SDLK_8 && ((next & 4) || a->p.seat[2] == 3)) {
         a->g.priority = k - SDLK_5;
         c->pressed = 9 + a->g.priority;
         c->spring = .18f;
@@ -66,7 +66,7 @@ bool console_key(App *a, SDL_Keycode k) {
     audio_event(next > c->mask ? SOUND_DEPLOY : SOUND_RETRACT);
     c->mask = next;
     c->hover = 0;
-    a->cinematic = false;
+    a->cinematic = a->front_view = false;
     return true;
 }
 SDL_Keycode console_hit(App *a, float x, float y) {
@@ -243,8 +243,8 @@ void console_draw(const App *a) {
                  "K   Close     [  ]   Sides     ALT + Click   Operate     F12   Display"));
     } else if (g->time < 8) {
         center(800, 114, 16, A,
-               L("F1   手元      K   計器展開      F12   副画面",
-                 "F1   Palm     K   Instruments     F12   Display"));
+               L("9   指示      F1   手元      K   計器展開      F12   副画面",
+                 "9   Orders     F1   Palm     K   Instruments     F12   Display"));
     }
     if (g->counter > 0) {
         box(650, 337, 300, 43, 0x031522ec);
@@ -278,13 +278,14 @@ void repeater_draw(const App *a) {
     for (int i = 0; i < 22; i++)
         box(0, i * 42, 1600, 1, 0x65b2ed0e);
     text(68, 51, 32, W, "STARFALL    /    FLIGHT LINK");
-    bool live = a->page == FLIGHT && !a->walk.active && !a->op;
+    bool live = a->page == FLIGHT && !a->walk.active && !a->op && !a->crew.open;
     bool sortie = a->page == FLIGHT || a->page == PAUSE || a->flight_settings;
     const char *status = live ? "LIVE" : sortie ? "HOLD" : "STANDBY";
     disk(1330, 77, 6, live ? A : G);
     text(1350, 61, 22, W, status);
     box(68, 120, 1464, 2, 0x355568ff);
     if (sortie) {
+        crew_strip(a, true);
         panel(a, 0, 68, 166, true);
         panel(a, 2, 570, 166, true);
         panel(a, 1, 1072, 166, true);

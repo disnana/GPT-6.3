@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 
-// SF2/SF3/SF4/SF5 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
+// SF2 through SF6 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
 _Static_assert(sizeof(int) == 4 && sizeof(Wing) == 24 && SDL_BYTEORDER == SDL_LIL_ENDIAN,
                "unsupported profile ABI");
 static uint32_t checksum(const Profile *p, size_t size) {
@@ -27,6 +27,12 @@ static bool valid(const Profile *p) {
         return false;
     if ((unsigned)p->estate > 3 || (unsigned)p->staff > 7 || (unsigned)p->claims > 999999)
         return false;
+    static const int staff_bit[] = {1, 4, 2};
+    for (size_t i = 0; i < SDL_arraysize(p->seat); ++i) {
+        int role = p->seat[i];
+        if ((unsigned)role > 3 || (role == 3 && i == 0) || (role == 2 && !(p->staff & staff_bit[i])))
+            return false;
+    }
     if (p->count < 0 || p->count > 120 || p->owned < 1 || p->owned > 31 || !(p->owned & 1) || p->model < 0 ||
         p->model > 4 || !(p->owned & (1 << p->model)))
         return false;
@@ -108,8 +114,9 @@ void load_profile(App *a) {
         size_t size = (ok && !memcmp(magic, "SF2 ", 4))   ? offsetof(Profile, music)
                       : (ok && !memcmp(magic, "SF3 ", 4)) ? offsetof(Profile, estate)
                       : (ok && !memcmp(magic, "SF4 ", 4)) ? offsetof(Profile, realistic)
+                      : (ok && !memcmp(magic, "SF5 ", 4)) ? offsetof(Profile, seat)
                                                           : sizeof p;
-        ok = ok && (size < sizeof p || !memcmp(magic, "SF5 ", 4)) && fread(&p, size, 1, f) == 1 &&
+        ok = ok && (size < sizeof p || !memcmp(magic, "SF6 ", 4)) && fread(&p, size, 1, f) == 1 &&
              fread(&sum, 4, 1, f) == 1 && checksum(&p, size) == sum && fgetc(f) == EOF;
     }
     fclose(f);
@@ -137,7 +144,7 @@ void save_profile(App *a) {
         return;
     uint32_t sum = checksum(&a->p, sizeof a->p);
     bool ok =
-        fwrite("SF5 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+        fwrite("SF6 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) == 0 && ok && replace_file(tmp, path) == 0)
         a->save_error = false;
 }
@@ -170,34 +177,43 @@ int import_profile(const char *filename) {
     return result;
 }
 
-bool legacy_profile_test(App *a, const char *path) {
-    if (!a->preview || !a->dir)
-        return false;
-    Profile stable = a->p;
-    stable.view = 2;
-    size_t n = offsetof(Profile, realistic);
-    uint32_t check = checksum(&stable, n);
-    FILE *out = profile_file(path, 1);
-    if (!out)
-        return false;
-    bool wrote =
-        fwrite("SF4 ", 1, 4, out) == 4 && fwrite(&stable, n, 1, out) == 1 && fwrite(&check, 4, 1, out) == 1;
-    if (fclose(out) || !wrote)
-        return false;
-    load_profile(a);
-    if (a->save_error || memcmp(&stable, &a->p, n) || a->p.realistic || !a->p.detailed || !a->p.structures ||
-        a->p.fov != 3 || !a->p.adaptive || a->p.preload != 1)
-        return false;
-    n = offsetof(Profile, estate);
-    uint32_t sum = checksum(&a->p, n);
+// Earlier saves are exact prefixes. Build a fixture using the old checksum
+// boundary and verify that loading it retains the entire prefix.
+static bool load_fixture(App *a, const char *path, const char *magic, size_t n) {
     Profile saved = a->p;
+    uint32_t sum = checksum(&saved, n);
     FILE *f = profile_file(path, 1);
     if (!f)
         return false;
-    bool ok = fwrite("SF3 ", 1, 4, f) == 4 && fwrite(&saved, n, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+    bool ok = fwrite(magic, 1, 4, f) == 4 && fwrite(&saved, n, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) || !ok)
         return false;
     load_profile(a);
-    return !a->save_error && !memcmp(&saved, &a->p, n) && !a->p.estate && !a->p.staff && !a->p.claims &&
-           !a->p.drive && !a->p.route && !a->p.chapter;
+    return !a->save_error && !memcmp(&saved, &a->p, n);
+}
+
+bool legacy_profile_test(App *a, const char *path) {
+    if (!a->preview || !a->dir)
+        return false;
+    // Exercise each assignment type in SF6, then load an SF5 save over it.
+    a->p.staff |= 4;
+    a->p.seat[0] = 1;
+    a->p.seat[1] = 2;
+    a->p.seat[2] = 3;
+    Profile saved = a->p;
+    save_profile(a);
+    if (a->save_error)
+        return false;
+    load_profile(a);
+    if (a->save_error || memcmp(&saved, &a->p, sizeof saved))
+        return false;
+    if (!load_fixture(a, path, "SF5 ", offsetof(Profile, seat)) || a->p.seat[0] || a->p.seat[1] ||
+        a->p.seat[2])
+        return false;
+    a->p.view = 2;
+    if (!load_fixture(a, path, "SF4 ", offsetof(Profile, realistic)) || a->p.realistic || !a->p.detailed ||
+        !a->p.structures || a->p.fov != 3 || !a->p.adaptive || a->p.preload != 1)
+        return false;
+    return load_fixture(a, path, "SF3 ", offsetof(Profile, estate)) && !a->p.estate && !a->p.staff &&
+           !a->p.claims && !a->p.drive && !a->p.route && !a->p.chapter;
 }

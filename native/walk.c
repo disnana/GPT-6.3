@@ -63,7 +63,7 @@ static void move(Walk *w, float forward, float strafe, float dt) {
         x = SDL_clamp(x, -1.149f, 1.149f);
         doorway = true;
     }
-    z = SDL_clamp(z, doorway ? seam - step : rear, w->station ? 10.45f : 3.94f);
+    z = SDL_clamp(z, doorway ? seam - step : rear, w->station ? 10.45f : 3.02f);
     w->stride += hypotf(x - w->x, z - w->z);
     float stride = 1.27f + .28f * blend;
     if (w->stride >= stride) {

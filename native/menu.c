@@ -53,7 +53,7 @@ void back(App *a) {
         if (a->g.realistic != a->p.realistic)
             a->g.inertia = 0;
         a->g.realistic = a->p.realistic;
-        a->cinematic = a->free_look = false;
+        a->front_view = a->aft_view = a->cinematic = a->free_look = false;
         page(a, PAUSE);
     } else if (a->page == FLIGHT)
         page(a, PAUSE);
@@ -249,6 +249,9 @@ void menu(App *a) {
     }
 
     if (p == HOME || p == PAUSE) {
+        box(1024, 514, 477, 49, 0x06121fea);
+        text(1046, 525, 19, GOLD,
+             english ? "BACKSPACE    Bridge assignments" : "BACKSPACE    ブリッジ配置・担当変更");
         box(1024, 573, 477, 49, 0x06121fea);
         text(1046, 585, 19, ICE,
              p == HOME ? (english ? "F10   Board ship   /   Explore port" : "F10   乗船・ステーション探索")
