@@ -14,6 +14,8 @@ typedef struct {
     float x, z, yaw, pitch;
     float stride, zoom, pace, bob;
     bool active, station, docked, left_foot, sprint;
+    bool yard;
+    float yard_time;
 } Walk;
 typedef struct {
     int model, chip, part, active, chips, parts;
@@ -29,6 +31,7 @@ typedef struct {
     int seat[3];
     int wrist_mission;
     int module[4];
+    int stock[3], experience[3];
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -40,6 +43,10 @@ typedef struct {
     float travel[3], spring;
     bool pointer, wrist_auto, wrist_manual;
 } ConsoleState;
+typedef struct {
+    float dx, dy, turn, lift;
+    bool active;
+} MouseStick;
 typedef struct {
     enum Page page;
     Profile p;
@@ -57,7 +64,15 @@ typedef struct {
     } helm;
     Walk walk;
     AutoState copilot;
+    float generator, overload, chat_until;
+    int speaker, dialogue;
+    bool cruising;
+    int seated_ai;
     Vec stick;
+    float pedals;
+    int grip;
+    float drag_x, drag_y;
+    MouseStick mouse_stick;
     unsigned char lod[256];
     struct Attitude {
         float yaw, pitch, bank, power;

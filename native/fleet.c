@@ -84,9 +84,314 @@ static void commit(App *a) {
     a->option = 0;
     audio_event(1);
 }
+// Preview and commit are built from the same live roster. No purchases or
+// loadout changes are applied while switching tabs or editing the quantity.
+#define L(ja, en) (english ? (en) : (ja))
+typedef struct {
+    int counts[5], total, carrier;
+    Wing wing[MAX_WINGS];
+} Plan;
+static int deploy_cap(const Profile *p) { return p->deal == 4 ? 0 : p->deal == 1 ? 2 : MAX_WINGS; }
+static int limit(const App *a) {
+    return a->fleet.batch == 1 ? MAX_WINGS - a->p.count : SDL_min(a->p.count, deploy_cap(&a->p));
+}
+static int recruit_model(int preset, int i) {
+    // Mixed squads alternate between all five frames; the patrol package
+    // favors inexpensive escorts and reserves one heavy slot per four.
+    static const int patrol[] = {0, 1, 0, 2};
+    return preset == 0 ? i % 5 : preset == 1 ? patrol[i % 4] : preset - 2;
+}
+static int best_part(const Wing *w, int role) {
+    static const int order[][4] = {{2, 3, 1, 0}, {1, 2, 3, 0}, {3, 2, 1, 0}, {2, 3, 1, 0}, {2, 3, 1, 0}};
+    for (int i = 0; i < 4; i++) {
+        int part = order[role][i];
+        if (w->parts & (1 << part))
+            return part;
+    }
+    return w->part;
+}
+static void plan_fleet(const App *a, Plan *plan) {
+    const Profile *p = &a->p;
+    const fleetState *f = &a->fleet;
+    *plan = (Plan){.carrier = p->carrier};
+    for (int i = 0; i < p->count; i++)
+        plan->wing[i] = p->wing[i];
+    if (f->batch == 1) {
+        int room = deploy_cap(p) - fleet_active(a);
+        for (int i = 0; i < f->quantity; i++) {
+            int id = recruit_model(f->preset, i);
+            plan->total += hire[id];
+            plan->counts[id]++;
+            plan->wing[p->count + i] = (Wing){.model = id, .active = i < room, .chips = 1, .parts = 1};
+        }
+        return;
+    }
+    if (p->deal == 4)
+        plan->carrier = 0;
+    for (int i = 0; i < p->count; i++)
+        plan->wing[i].active = 0;
+    // Weighted fair allocation. Cover distinct available roles first, then
+    // distribute additional slots by doctrine. Prefer a specialist when it
+    // can fill the same job as a wing with several unlocked alternatives.
+    static const int weights[3][5] = {{2, 4, 5, 3, 2}, {2, 8, 4, 2, 1}, {2, 2, 7, 5, 3}};
+    static const int affinity[5][5] = {
+        {4, 3, 3, 3, 3}, {2, 6, 2, 1, 2}, {2, 1, 6, 3, 3}, {2, 4, 3, 3, 5}, {5, 4, 3, 6, 6}};
+    for (int n = 0; n < f->quantity; n++) {
+        int best = -1, chosen = 0, score = -1;
+        for (int i = 0; i < p->count; i++) {
+            Wing *w = &plan->wing[i];
+            if (w->active)
+                continue;
+            int options = 0;
+            for (int r = 0; r < 5; r++)
+                options += (w->chips >> r) & 1;
+            for (int r = 0; r < 5; r++) {
+                if (!(w->chips & (1 << r)))
+                    continue;
+                int count = plan->counts[r];
+                int priority = (count ? 0 : 1000) + weights[f->preset][r] * 100 / (1 + count);
+                int fit =
+                    affinity[w->model][r] * 5 + (w->parts > 1 ? 7 : 0) + p->wing[i].active - options * 9;
+                int value = priority * 128 + fit;
+                if (value > score) {
+                    score = value;
+                    best = i;
+                    chosen = r;
+                }
+            }
+        }
+        if (best < 0)
+            break;
+        Wing *w = plan->wing + best;
+        w->active = 1;
+        w->chip = chosen;
+        w->part = best_part(w, chosen);
+        plan->counts[chosen]++;
+    }
+}
+static void batch_open(App *a, int tab) {
+    fleetState *f = &a->fleet;
+    f->batch = tab;
+    f->preset = 0;
+    f->quantity = tab == 1 ? SDL_min(5, limit(a)) : limit(a);
+    a->notice_until = 0;
+    audio_event(SOUND_PANEL);
+}
+static void batch_key(App *a, SDL_Keycode key) {
+    fleetState *f = &a->fleet;
+    Profile *p = &a->p;
+    int cap = limit(a), min = f->batch == 1 && cap > 0, choices = f->batch == 1 ? 7 : 3;
+    switch (key) {
+    case SDLK_TAB:
+        batch_open(a, 3 - f->batch);
+        return;
+    case SDLK_ESCAPE:
+    case SDLK_b:
+        f->batch = 0;
+        break;
+    case SDLK_LEFT:
+    case SDLK_RIGHT:
+        f->preset = (f->preset + choices + (key == SDLK_LEFT ? -1 : 1)) % choices;
+        break;
+    case SDLK_UP:
+    case SDLK_DOWN:
+        f->quantity += key == SDLK_UP ? 1 : -1;
+        break;
+    case SDLK_PAGEUP:
+    case SDLK_PAGEDOWN:
+        f->quantity += key == SDLK_PAGEUP ? 10 : -10;
+        break;
+    case SDLK_HOME:
+        f->quantity = min;
+        break;
+    case SDLK_END: {
+        f->quantity = cap;
+        if (f->batch == 1) {
+            int remaining = p->credits;
+            for (int i = 0; i < cap; i++) {
+                remaining -= hire[recruit_model(f->preset, i)];
+                if (remaining < 0) {
+                    f->quantity = i;
+                    break;
+                }
+            }
+        }
+        break;
+    }
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER: {
+        if (f->quantity > cap || (f->batch == 1 && !f->quantity))
+            return;
+        Plan plan;
+        plan_fleet(a, &plan);
+        if (plan.total > p->credits)
+            return;
+        int start = p->count;
+        if (f->batch == 1)
+            p->count += f->quantity;
+        for (int i = 0; i < p->count; i++)
+            p->wing[i] = plan.wing[i];
+        p->credits -= plan.total;
+        p->carrier = plan.carrier;
+        if (f->batch == 1)
+            select_row(a, start);
+        else {
+            a->column = 0;
+            a->option = 0;
+        }
+        notify(a, f->batch == 1 ? L("一括雇用が完了しました", "Squad recruited")
+                                : L("編成を更新しました", "Deployment updated"));
+        save_profile(a);
+        f->batch = 0;
+        audio_event(1);
+        return;
+    }
+    default:
+        return;
+    }
+    f->quantity = SDL_clamp(f->quantity, min, cap);
+    audio_event(0);
+}
+void fleet_tap(App *a, float x, float y) {
+    if (a->op != 2 || a->page == FLIGHT)
+        return;
+    if (!a->fleet.batch) {
+        if (x >= 410 && x < 718 && y >= 83 && y < 139)
+            batch_open(a, 1);
+        return;
+    }
+    if (x < 280 || x >= 1320)
+        return;
+    if (y >= 128 && y < 199) {
+        int tab = x < 800 ? 1 : 2;
+        if (a->fleet.batch != tab)
+            batch_open(a, tab);
+    } else if (y >= 261 && y < 337) {
+        if (x < 390 || x >= 1210)
+            batch_key(a, x < 390 ? SDLK_LEFT : SDLK_RIGHT);
+    } else if (y >= 364 && y < 430) {
+        if (x >= 310 && x < 500)
+            batch_key(a, x < 405 ? SDLK_PAGEDOWN : SDLK_DOWN);
+        if (x >= 1100 && x < 1290)
+            batch_key(a, x < 1195 ? SDLK_UP : SDLK_PAGEUP);
+        if (x >= 850 && x < 1020)
+            batch_key(a, SDLK_END);
+    } else if (y >= 694 && y < 762) {
+        if (x >= 310 && x < 585)
+            batch_key(a, SDLK_ESCAPE);
+        if (x >= 898 && x < 1290)
+            batch_key(a, SDLK_RETURN);
+    }
+}
+static void label_mid(float x, float y, int size, Color color, const char *s) {
+    text(x - measure(size, s) * .5f, y, size, color, s);
+}
+static void batch_draw(App *a) {
+    const fleetState *f = &a->fleet;
+    const Profile *p = &a->p;
+    Plan plan;
+    plan_fleet(a, &plan);
+    bool buying = f->batch == 1;
+    char buf[160];
+    const Color red = 0xff907aff, muted = 0x122941ff;
+    box(0, 0, 1600, 900, 0x010813c9);
+    box(280, 91, 1040, 725, 0x051524ff);
+    text(310, 99, 15, ICE, "WING COMMAND    /    02");
+    snprintf(buf, sizeof buf, "%d CR", p->credits);
+    text(1290 - measure(18, buf), 96, 18, GOLD, buf);
+    for (int i = 0; i < 2; i++) {
+        float x = 280 + 520 * i;
+        bool sel = i + 1 == f->batch;
+        box(x, 128, 520, 71, sel ? 0x12465aff : muted);
+        if (sel)
+            box(x, 196, 520, 3, ICE);
+        label_mid(x + 260, 146, 25, sel ? ICE : DIM,
+                  i ? L("自動編成", "Auto balance") : L("一括雇用", "Recruit squad"));
+    }
+    static const char *const tactics[][2] = {
+        {"均衡", "Balanced"}, {"追撃重視", "Pursuit"}, {"護衛重視", "Guard"}};
+    const char *name = buying ? (f->preset == 0   ? L("混成部隊", "Mixed squad")
+                                 : f->preset == 1 ? L("哨戒部隊", "Patrol")
+                                                  : models[f->preset - 2])
+                              : tactics[f->preset][english];
+    text(310, 220, 18, DIM, buying ? L("雇用する機種", "Squad type") : L("配備方針", "Doctrine"));
+    box(310, 261, 980, 76, muted);
+    label_mid(800, 280, 27, PAPER, name);
+    label_mid(350, 277, 30, ICE, "<");
+    label_mid(1250, 277, 30, ICE, ">");
+    const char *steps[] = {"-10", "-1", "+1", "+10"};
+    for (int i = 0; i < 4; i++) {
+        float x = 310 + (i % 2) * 95 + (i >= 2 ? 790 : 0);
+        box(x, 364, 90, 66, muted);
+        label_mid(x + 45, 380, 23, ICE, steps[i]);
+    }
+    snprintf(buf, sizeof buf, "%s     %d   /   %d", buying ? L("雇用数", "Recruits") : L("出撃数", "Deploy"),
+             f->quantity, limit(a));
+    label_mid(684, 380, 24, PAPER, buf);
+    box(850, 364, 170, 66, 0x163749ff);
+    label_mid(935, 383, 19, ICE, buying ? L("予算上限", "Affordable") : L("最大", "Max"));
+    static const char *const roles[] = {"Wing", "Pursuit", "Guard", "Repair", "Recovery"};
+    for (int i = 0; i < 5; i++) {
+        float x = 310 + i * 198;
+        int n = plan.counts[i];
+        box(x, 455, 188, 90, muted);
+        label_mid(x + 94, 466, 17, n ? ICE : DIM, buying ? models[i] : L(chips[i], roles[i]));
+        snprintf(buf, sizeof buf, "%d", n);
+        label_mid(x + 94, 492, 26, n ? PAPER : DIM, buf);
+        if (n)
+            box(x, 541, 188.f * n / f->quantity, 4, ICE);
+    }
+    int balance = p->credits - plan.total;
+    bool ok = balance >= 0 && (!buying || f->quantity);
+    if (buying)
+        snprintf(buf, sizeof buf,
+                 L("合計   %d CR        残金   %d CR        保有   %d / 120",
+                   "Cost   %d CR        Balance   %d CR        Owned   %d / 120"),
+                 plan.total, balance, p->count + f->quantity);
+    else
+        snprintf(buf, sizeof buf,
+                 L("無料     /     出撃   %d       待機   %d       母船   %s",
+                   "Free     /     Active   %d      Reserve   %d      Carrier   %s"),
+                 f->quantity, p->count - f->quantity, plan.carrier ? "ON" : "OFF");
+    text(310, 577, 22, ok ? PAPER : red, buf);
+    const char *hint = buying ? L("契約の出撃上限を超える新規僚機は待機します。",
+                                  "New recruits beyond the contract limit join the reserve.")
+                              : L("解放済みの僚機 AI とパーツのみ使用。待機機の装備は保持します。",
+                                  "Only unlocked AI and parts are used. Reserves keep their equipment.");
+    if (!ok)
+        hint = f->quantity
+                   ? L("資金不足です。雇用数を減らしてください。", "Insufficient funds. Reduce squad size.")
+                   : L("保有枠が満員です。", "Roster full.");
+    else if (!buying && p->deal == 4)
+        hint = L("単独契約のため全機と母船が待機します。",
+                 "Solo contract. All ships and carrier will stand down.");
+    else if (!buying && p->deal == 1)
+        hint = L("少数契約のため最大2機。解放済みの装備のみ使用します。",
+                 "Two-ship contract. Uses only unlocked equipment.");
+    text(310, 634, 19, ok ? DIM : red, hint);
+    box(310, 694, 275, 68, muted);
+    label_mid(447, 714, 20, DIM, L("ESC    戻る", "ESC    Cancel"));
+    box(898, 694, 392, 68, ok ? 0x14555eff : muted);
+    label_mid(1094, 712, 22, ok ? ICE : DIM,
+              buying ? L("ENTER    一括雇用", "ENTER    Recruit squad")
+                     : L("ENTER    編成を適用", "ENTER    Apply"));
+    text(310, 779, 16, DIM,
+         L("TAB   切替     左右   方針     上下   機数     PgUp / PgDn   10機単位     END   上限",
+           "Tab   Mode     Left / Right   Preset     Up / Down   Count     PgUp / PgDn   10 ships     End   "
+           "Max"));
+}
+
 void fleet_key(App *a, SDL_Keycode key) {
     if (a->page == FLIGHT || a->op != 2)
         return;
+    if (a->fleet.batch) {
+        batch_key(a, key);
+        return;
+    }
+    if (key == SDLK_b) {
+        batch_open(a, 1);
+        return;
+    }
     switch (key) {
     case SDLK_UP:
         select_row(a, a->cursor - 1);
@@ -159,6 +464,8 @@ void fleet_draw(App *a) {
     text(119, 126, 16, ICE, "FLIGHT DECK   /   WING COMMAND");
     snprintf(buf, sizeof buf, "出撃   %03d    /    保有   %03d    /    上限   120", active, a->p.count);
     text(748, 100, 21, DIM, buf);
+    box(410, 83, 308, 56, 0x12465aff);
+    label_mid(564, 97, 19, ICE, L("B   一括雇用・自動編成", "B   Recruit / Balance"));
     snprintf(buf, sizeof buf, "%d CR", a->p.credits);
     text(1500 - measure(29, buf), 92, 29, GOLD, buf);
     box(92, 166, 720, 545, INK);
@@ -246,6 +553,8 @@ void fleet_draw(App *a) {
     text(98, 800, 19, PAPER,
          "上下   機体選択       PgUp / PgDn   ページ       N   新規雇用       Tab   項目切替       左右   "
          "候補       Space   出撃 / 待機       Esc   戻る");
+    if (a->fleet.batch)
+        batch_draw(a);
 }
 
 void fleet_start(App *a) {
@@ -295,7 +604,74 @@ void fleet_tick(App *a, Input input, float dt) {
 }
 void fleet_hud(App *a) { (void)a; }
 
+static int batch_test(void) {
+    App a = {.preview = true, .op = 2, .page = HUB};
+    load_profile(&a);
+    fleet_tap(&a, 512, 108);
+    fleet_key(&a, SDLK_RETURN);
+    if (a.fleet.batch != 1 || a.p.credits || a.p.count != 2)
+        return 1;
+    a.p.credits = 3575;
+    fleet_key(&a, SDLK_END);
+    if (a.fleet.quantity != 5)
+        return 1;
+    fleet_tap(&a, 1050, 732);
+    if (a.fleet.batch || a.p.credits || a.p.count != 7)
+        return 1;
+    for (int i = 0; i < 5; i++) {
+        Wing *w = &a.p.wing[i + 2];
+        if (w->model != i || !w->active || w->chips != 1 || w->parts != 1)
+            return 1;
+        w->chips |= 1 << i;
+        w->parts |= 1 << 3;
+    }
+    fleet_key(&a, SDLK_b);
+    fleet_tap(&a, 840, 163);
+    if (a.fleet.batch != 2)
+        return 1;
+    fleet_key(&a, SDLK_ESCAPE);
+    if (a.fleet.batch || a.p.wing[5].chip)
+        return 1;
+    fleet_key(&a, SDLK_b);
+    fleet_key(&a, SDLK_TAB);
+    fleet_key(&a, SDLK_RETURN);
+    int coverage = 0;
+    for (int i = 0; i < a.p.count; i++) {
+        const Wing *w = &a.p.wing[i];
+        if (!(w->chips & (1 << w->chip)) || !(w->parts & (1 << w->part)))
+            return 1;
+        coverage |= 1 << w->chip;
+    }
+    if (coverage != 31 || a.p.credits || fleet_active(&a) != 7)
+        return 1;
+    a.p.deal = 1;
+    fleet_key(&a, SDLK_b);
+    fleet_key(&a, SDLK_TAB);
+    fleet_key(&a, SDLK_RETURN);
+    if (fleet_active(&a) != 2)
+        return 1;
+    a.p.deal = 4;
+    a.p.carrier = 1;
+    fleet_key(&a, SDLK_b);
+    fleet_key(&a, SDLK_TAB);
+    fleet_key(&a, SDLK_RETURN);
+    if (fleet_active(&a) || a.p.carrier)
+        return 1;
+    a.p.credits = 999999;
+    fleet_key(&a, SDLK_b);
+    fleet_key(&a, SDLK_END);
+    fleet_key(&a, SDLK_RETURN);
+    if (a.p.count != MAX_WINGS || fleet_active(&a))
+        return 1;
+    int saved = a.p.credits;
+    fleet_key(&a, SDLK_b);
+    fleet_key(&a, SDLK_RETURN);
+    return a.p.count != MAX_WINGS || a.p.credits != saved;
+}
+
 int fleet_test(void) {
+    if (batch_test())
+        return 1;
     App a = {.preview = true, .op = 2, .page = HUB};
     load_profile(&a);
     if (a.p.count != 2 || fleet_active(&a) != 2)

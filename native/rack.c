@@ -31,7 +31,9 @@ Mount instrument(int bay) {
         m.width = .364f;
         m.height = .154f;
     } else {
-        m = basis_at((Vec){side * .764f, 1.097f, 3.403f}, side * 1.072f, -.58f, -side * .055f);
+        // Raise the entire side module above its support and pull its
+        // outer bezel inboard of the canopy sill. Picks use this mount too.
+        m = basis_at((Vec){side * .708f, 1.169f, 3.376f}, side * 1.072f, -.50f, -side * .055f);
         m.width = .324f;
         m.height = .151f;
     }
@@ -103,16 +105,12 @@ void rack_draw(const App *a) {
     }
     for (int s = -1; s <= 1; s += 2) {
         room_box(.56f * s, .33f, 3.585f, .84f, .66f, 1.12f, CASE);
-        angled_box((Vec){.67f * s, .79f, 3.66f}, (Vec){.32f, .44f, .9f}, -.43f * s, 0, 0, RUBBER);
-        angled_box((Vec){.88f * s, .92f, 3.545f}, (Vec){.17f, .64f, 1.06f}, -.2f * s, 0, 0, CASE);
-        angled_box((Vec){.89f * s, 1.25f, 3.55f}, (Vec){.11f, .03f, 1.06f}, -.2f * s, 0, 0, BLACK);
-        angled_box((Vec){.93f * s, 1.27f, 3.55f}, (Vec){.008f, .01f, .92f}, -.2f * s, 0, 0, ICE);
+        angled_box((Vec){.67f * s, .733f, 3.66f}, (Vec){.32f, .326f, .9f}, -.43f * s, 0, 0, RUBBER);
+        angled_box((Vec){.944f * s, .92f, 3.545f}, (Vec){.17f, .64f, 1.06f}, -.2f * s, 0, 0, CASE);
+        angled_box((Vec){.954f * s, 1.25f, 3.55f}, (Vec){.11f, .03f, 1.06f}, -.2f * s, 0, 0, BLACK);
+        angled_box((Vec){.994f * s, 1.27f, 3.55f}, (Vec){.008f, .01f, .92f}, -.2f * s, 0, 0, ICE);
         // Sloping shoulders carry the coaming into the nose.
         angled_box((Vec){.46f * s, .89f, 4.45f}, (Vec){.87f, .32f, .77f}, 0, -.22f, 0, RUBBER);
-        Mount pedal = basis_at((Vec){.13f * s, .52f, 3.59f}, 0, -.39f, 0);
-        mount_box(pedal, 0, 0, 0, .17f, .28f, .05f, ALLOY);
-        for (int n = 0; n < 8; n++)
-            mount_box(pedal, 0, -.11f + .031f * n, -.027f, .144f, .012f, .009f, RUBBER);
     }
     for (int i = 0; i < 5; i++) {
         Mount m = instrument(i);

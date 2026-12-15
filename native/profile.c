@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 
-// SF2 through SF8 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
+// SF2 through SF9 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
 _Static_assert(sizeof(int) == 4 && sizeof(Wing) == 24 && SDL_BYTEORDER == SDL_LIL_ENDIAN,
                "unsupported profile ABI");
 static uint32_t checksum(const Profile *p, size_t size) {
@@ -16,6 +16,9 @@ static uint32_t checksum(const Profile *p, size_t size) {
     return hash;
 }
 static bool valid(const Profile *p) {
+    for (int i = 0; i < 3; i++)
+        if ((unsigned)p->stock[i] > 9 || (unsigned)p->experience[i] > 999)
+            return false;
     for (size_t i = 0; i < SDL_arraysize(p->module); ++i)
         if ((unsigned)p->module[i] > 2)
             return false;
@@ -70,6 +73,7 @@ static void defaults(App *a) {
                  .level = 1,
                  .count = 2,
                  .mask = 15,
+                 .stock = {2, 2, 2},
                  .music = 8,
                  .effects = 10,
                  .quality = 2,
@@ -120,8 +124,9 @@ void load_profile(App *a) {
                       : (ok && !memcmp(magic, "SF5 ", 4)) ? offsetof(Profile, seat)
                       : (ok && !memcmp(magic, "SF6 ", 4)) ? offsetof(Profile, wrist_mission)
                       : (ok && !memcmp(magic, "SF7 ", 4)) ? offsetof(Profile, module)
+                      : (ok && !memcmp(magic, "SF8 ", 4)) ? offsetof(Profile, stock)
                                                           : sizeof p;
-        ok = ok && (size < sizeof p || !memcmp(magic, "SF8 ", 4)) && fread(&p, size, 1, f) == 1 &&
+        ok = ok && (size < sizeof p || !memcmp(magic, "SF9 ", 4)) && fread(&p, size, 1, f) == 1 &&
              fread(&sum, 4, 1, f) == 1 && checksum(&p, size) == sum && fgetc(f) == EOF;
     }
     fclose(f);
@@ -149,7 +154,7 @@ void save_profile(App *a) {
         return;
     uint32_t sum = checksum(&a->p, sizeof a->p);
     bool ok =
-        fwrite("SF8 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+        fwrite("SF9 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) == 0 && ok && replace_file(tmp, path) == 0)
         a->save_error = false;
 }
@@ -207,6 +212,8 @@ bool legacy_profile_test(App *a, const char *path) {
             return false;
         a->p.module[i] = 1 + i % 2;
     }
+    a->p.stock[2] = 8;
+    a->p.experience[1] = 35;
     a->p.wrist_mission = 1;
     a->p.staff |= 4;
     a->p.seat[0] = 1;
@@ -218,6 +225,8 @@ bool legacy_profile_test(App *a, const char *path) {
         return false;
     load_profile(a);
     if (a->save_error || memcmp(&saved, &a->p, sizeof saved))
+        return false;
+    if (!load_fixture(a, path, "SF8 ", offsetof(Profile, stock)) || a->p.stock[2] != 2 || a->p.experience[1])
         return false;
     if (!load_fixture(a, path, "SF7 ", offsetof(Profile, module)))
         return false;

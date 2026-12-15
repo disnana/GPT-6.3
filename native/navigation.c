@@ -232,7 +232,8 @@ void navigation_draw(App *a) {
                  L("積荷 %d 箱   /   納品先に固定", "%d crates aboard   /   Destination fixed"), p->freight);
     else
         snprintf(buf, sizeof buf, "%s",
-                 L("到着後、選択星系の通常作戦を開始", "Begin a standard mission on arrival."));
+                 a->cruising ? L("到着後も自由航行を継続", "Continue free flight on arrival.")
+                             : L("到着後、選択星系の通常作戦を開始", "Begin a standard mission on arrival."));
     text(998, 616, 18, p->freight ? AMBER : DIM, buf);
     box(998, 666, 496, 62, enabled ? AQUA : 0x294159ff);
     mid(1246, 683, 22, enabled ? INK : DIM,

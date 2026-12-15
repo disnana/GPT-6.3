@@ -44,4 +44,15 @@ void mount_box(Mount m, float x, float y, float z, float w, float h, float d, Co
 int rack_pick(Vec direction);
 void rack_draw(const App *);
 void grips_draw(const App *);
+int grip_pick(const App *, Vec);
+int grip_test(void);
+void helm_drag(App *, Input *, float, float);
 void canopy_draw(const App *);
+bool yard_key(App *, SDL_Keycode);
+void yard_tick(App *, float, float, float, float, float);
+void yard_draw(App *);
+void yard_gate(const App *);
+void yard_hint(const App *);
+int yard_test(void);
+void yard_ship(const App *, float height, float z);
+void room_hull_face(Vec a, Vec b, Vec c, Vec d, Color color);

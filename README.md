@@ -2,11 +2,20 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.2.0](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.2.0) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.0](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.0) ・ [日本語の操作ガイド](native/README.md)
+
+[自由航行と船内生活を見る（MP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-life.mp4) ・ [操縦席のレーダー](docs/native-radar-bank.jpg) ・ [船窓からの戦闘](docs/native-porthole.jpg)
+
+母港で **F8** を押すと、任務を受けずに[自由航行](docs/native-cruise.jpg)に出られます。飛行中の **F10** で操縦と戦闘をAIに任せて離席できます。船内を歩いている間も時間は進みます。
+
+- ホイールを押し込んでドラッグすると旋回を維持。真上・真下を越えて宙返りできます。**F6 → F4** で下を向くと、[操縦桿・推力レバー・ペダル](docs/native-grips.jpg)を直接操作できます。
+- **D → B** で[乗員を一括雇用](docs/native-staffing.jpg)。土地を購入後、Tab でブリッジへの自動配置を選べます。
+- **L → B** で[僚機を一括雇用](docs/native-recruit.jpg)。Tab で[自動編成](docs/native-balance.jpg)に切り替え、出撃数と方針を選べます。
+- ステーションのリングに正面から **W** で進入し、係留後も **W** で下船。[食堂](docs/native-diner.jpg)で補給し、[整備ドック](docs/native-drydock.jpg)で自機を見学できます。自由航行中は係留後に **N** で次の星系へ向かえます。
 
 [自動戦闘から着艦・下船まで（20秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-docking.mp4)
 
-母港の **P** で港を歩けます。出撃中は **9** の[ブリッジ指示](docs/native-order-list.jpg)で戦闘AIと着艦を操作できます。**Insert** で全自動 → 射撃のみ → 解除。**Enter** で入港を申請し、係留後に **W** で連絡口を通って下船します。
+母港の **P** で港を歩けます。出撃中は **9** の[ブリッジ指示](docs/native-order-list.jpg)で戦闘AIと着艦を操作できます。**Insert** で全自動 → 射撃のみ → 解除。**Enter** で自動着艦も選べます。
 
 ![アンブラ港](docs/native-umbra.jpg)
 
@@ -103,7 +112,7 @@ C11・Rust・Vulkan で飛ぶ宇宙傭兵の世界。5機種から愛機を選�
 
 - タイトルの Y で機体購入、L で編成、N で新規僚機。上下で対象、Tab でAI・部品・配備を選び、左右で候補を変更して Enter。O で支援母船を切り替える。
 - K で追加契約、J で選んだ宙域からボス連戦。討伐後に Enter、1〜3で次の戦いの強化を選択。難易度とは別に信用を得てFからSへ昇格する。Dで単独契約、Bで時間制限契約が開く。
-- U で機体スキル。G で編隊ワープ、転移後3秒以内のGで帰還。中ボタンかNを長押しして最大6枠をロックし、離すと発射。左クリックと併用可能。I で4装備の連動を切り替える。連動中は使用可能な装備をまとめて発射し、熱も合算する。
+- U で機体スキル。G で編隊ワープ、転移後3秒以内のGで帰還。Nを長押しして最大6枠をロックし、離すと発射。左クリックと併用可能。I で4装備の連動を切り替える。連動中は使用可能な装備をまとめて発射し、熱も合算する。
 - P 長押しで HAVEN に旋回。104m以内で自動売却し、損傷時は18秒ごとに補給できる。回収品1単位は10〜16 CR。未売却分は作戦成功で25%増し、撃墜時は失う。無限戦では途中で換金しよう。
 
 ## 出撃

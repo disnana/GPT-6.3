@@ -254,6 +254,20 @@ static void contact(const Game *g, const Unit *u, bool selected, float hull) {
     }
 }
 
+static void stick_indicator(const MouseStick *s) {
+    if (!s->active)
+        return;
+    // Keep the centre pixel clear for the sight, even at neutral.
+    const float r = 49;
+    ring(800, 450, r, 1, 0x8ae7ff5a);
+    float x = r * s->turn, y = -r * s->lift;
+    float d = hypotf(x, y);
+    if (d > 15)
+        line(800 + 7 * x / d, 450 + 7 * y / d, 800 + x, 450 + y, 1.8f, 0xffd687be);
+    ring(800 + x, 450 + y, 6, 4, NAVY);
+    ring(800 + x, 450 + y, 6, 2, GOLD);
+}
+
 static void sight(const Game *g) {
     float spread = 12 + g->shot * 8;
     bool jam = g->fire_cd > .12f;
@@ -352,7 +366,13 @@ static void heading(const Game *g) {
 
 void hud(const App *a, int view, int range) {
     const Game *g = &a->g;
-    bool show_mission = !a->mode && !wrist_mission_active(a);
+    if (a->cruising) {
+        box(55, 40, 372, 86, 0x031323e0);
+        text(74, 51, 22, 0x79fff1ff, english ? "FREE FLIGHT" : "自由航行");
+        text(74, 89, 16, 0xf3f8ffff,
+             english ? "W   Fly into ring     F10   Walk" : "W   リングへ進入     F10   船内を歩く");
+    }
+    bool show_mission = !a->cruising && !a->mode && !wrist_mission_active(a);
     bool boss = (a->mode == 1 || a->mode == 2) && g->target >= 0 && g->target == a->battle.boss &&
                 a->battle.maximum > 0;
     if (view == 1)
@@ -386,6 +406,7 @@ void hud(const App *a, int view, int range) {
     if (target)
         contact(g, target, true, health);
     sight(g);
+    stick_indicator(&a->mouse_stick);
     heading(g);
     if (view == 4)
         return;

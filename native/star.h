@@ -116,3 +116,4 @@ void audio_mix(float music, float effects);
 
 extern bool english;
 const char *translated(const char *s);
+void deck_camera(Game *camera, float x, float z, float yaw, float pitch);

@@ -152,9 +152,96 @@ static void aft_deck(const App *a, int length) {
         }
     }
 }
+// The pressure hull is split into bays. The window aperture really is empty:
+// the depth-tested hull occludes the exterior except through these openings.
+static void viewport(Wall w, Color light, bool detailed) {
+    panel(w, 0, .405f, -.11f, 2, .81f, .225f, SEAL);
+    panel(w, 0, 2.84f, -.11f, 2, .94f, .225f, SEAL);
+    panel(w, 0, .525f, .09f, 1.95f, .58f, .19f, PLATE);
+    for (int i = -1; i <= 1; i += 2) {
+        panel(w, i * .957f, 1.59f, -.01f, .101f, 1.58f, .44f, STEEL);
+        panel(w, i * .9f, 1.59f, .19f, .059f, 1.57f, .12f, VOID);
+        panel(w, 0, 1.59f + i * .819f, .09f, 1.94f, .144f, .52f, STEEL);
+        panel(w, 0, 1.59f + i * .745f, .18f, 1.89f, .064f, .21f, VOID);
+        panel(w, 0, 1.59f + i * .796f, .358f, 1.39f, .016f, .020f, light);
+        if (!detailed)
+            continue;
+        panel(w, i * .49f, .54f, .2f, .77f, .29f, .05f, SEAL);
+        for (int j = 0; j < 4; j++)
+            panel(w, i * .49f, .45f + j * .06f, .238f, .70f, .023f, .047f, STEEL);
+        for (int k = -1; k <= 1; k += 2) {
+            // Diagonal retainers close the corners of the pressure seal.
+            angled_box((Vec){w.x - w.side * .135f, 1.59f + k * .641f, w.z + i * .788f},
+                       (Vec){.43f, .13f, .41f}, 0, -i * k * .78539816f, 0, STEEL);
+            angled_box((Vec){w.x - w.side * .354f, 1.59f + k * .641f, w.z + i * .788f},
+                       (Vec){.028f, .063f, .29f}, 0, -i * k * .78539816f, 0, LIGHT);
+            panel(w, i * .855f, 1.59f + k * .815f, .36f, .15f, .14f, .044f, SEAL);
+            panel(w, i * .855f, 1.59f + k * .815f, .387f, .059f, .055f, .024f, SAFETY);
+        }
+    }
+}
+
+// Maintenance side of the generator. The outer segments show charge and
+// the inner ring follows the generator's operating state.
+static void generator(const App *a, Wall w, Color signal) {
+    // Skip the rotating assembly entirely in the fixed forward cockpit view.
+    if (!a->walk.active && !a->walk.yaw && !a->walk.pitch && a->walk.z > 0)
+        return;
+    bool live = a->page == FLIGHT;
+    float energy = live ? a->g.energy : 100;
+    float rate = live && !a->walk.docked ? 1.25f + .28f * a->p.reactor : .18f;
+    bool boost = live && a->generator > 0;
+    // An integral number of extra turns over the boost keeps the rotor aligned
+    // with its baseline position when the regulator disengages.
+    float phase = a->time * rate - (boost ? a->generator * 3.14159265f : 0);
+    Color coil = live && a->g.heat >= 85 ? RED : boost ? LIME : live && a->overload > 0 ? GOLD : ICE;
+    panel(w, 0, 1.45f, .10f, 1.85f, 2.31f, .17f, SEAL);
+    panel(w, 0, 1.55f, .204f, 1.57f, 1.54f, .07f, VOID);
+    panel(w, 0, .567f, .23f, 1.40f, .44f, .18f, STEEL);
+    for (int s = -1; s <= 1; s += 2) {
+        panel(w, s * .826f, 1.407f, .237f, .097f, 2.11f, .119f, 0xad5831ff);
+        for (int i = 0; i < 5; i++) {
+            panel(w, s * .826f, .435f + .48f * i, .255f, .149f, .083f, .158f, PLATE);
+            panel(w, s * .826f, .435f + .48f * i, .34f, .086f, .021f, .025f, LIGHT);
+        }
+        panel(w, s * .438f, .587f, .329f, .40f, .199f, .048f, SEAL);
+        for (int i = 0; i < 5; i++)
+            panel(w, s * (.29f + .073f * i), .585f, .37f, .044f, .132f, .038f,
+                  boost    ? coil
+                  : i == 0 ? signal
+                           : LIGHT);
+    }
+    panel(w, 0, 2.425f, .27f, 1.16f, .159f, .22f, PLATE);
+    panel(w, 0, 2.425f, .384f, .946f, .043f, .024f, signal);
+
+    Vec hub = {w.x, 1.556f, w.z};
+    int n = a->p.structures ? 24 : 12;
+    for (int i = 0; i < n; i++) {
+        float angle = 6.2831853f * i / n;
+        Mount rim = basis_at(hub, 0, angle, 0);
+        float width = 6.2831853f / n;
+        mount_box(rim, .321f, .649f, 0, .192f, .147f, .665f * width, i % 3 ? PLATE : LIGHT);
+        mount_box(rim, .429f, .649f, 0, .033f, .076f, .53f * width, i * 100 < energy * n ? coil : SEAL);
+        mount_box(rim, .32f, .501f, 0, .123f, .113f, .545f * width, i % 2 ? SAFETY : 0xaf5325ff);
+        if (a->p.structures) {
+            mount_box(rim, .395f, .498f, 0, .035f, .115f, .11f * width, STEEL);
+            if (i % 3 == 0)
+                mount_box(rim, .465f, .69f, 0, .095f, .128f, .087f, SEAL);
+        }
+        Mount rotor = basis_at(hub, 0, angle + phase, 0);
+        mount_box(rotor, .302f, .333f, 0, .069f, .204f, .237f * width,
+                  i % (boost ? 2 : 4) == 0 ? coil : STEEL);
+        mount_box(rotor, .36f, .186f, 0, .105f, .054f, .195f * width, LIGHT);
+        mount_box(rotor, .35f, .086f, 0, .084f, .155f, .156f * width, coil);
+    }
+    panel(w, 0, 1.556f, .404f, .092f, .092f, .053f, WHITE);
+}
+
 static void cabin(const App *a) {
     float t = a->time;
     bool docked = a->walk.docked;
+    bool alert = a->page == FLIGHT && !docked && (a->g.hp <= 35 || a->g.heat >= 90 || a->g.hurt > .1f);
+    Color lamps = alert ? (sinf(t * 6) > .0f ? RED : 0xab3224feu) : ICE;
 
     int extra = (int)deck_extension(a->p.model);
     if (extra)
@@ -169,37 +256,52 @@ static void cabin(const App *a) {
         room_box(0, -.014f, z, 2.14f, .028f, .975f, STEEL);
         room_box(0, 3.285f, z, 1.94f, .055f, .96f, PLATE);
         for (int s = -1; s <= 1; s += 2) {
-            room_box(s * .995f, .004f, z, .055f, .008f, .85f, j % 3 ? LIGHT : ICE);
-            room_box(s * 1.16f, 3.25f, z, .21f, .13f, .91f, j % 3 ? WHITE : STEEL);
+            room_box(s * .995f, .004f, z, .055f, .008f, .85f, alert ? lamps : j % 3 ? LIGHT : ICE);
+            room_box(s * 1.16f, 3.25f, z, .21f, .13f, .91f, j % 3 ? (alert ? lamps : WHITE) : STEEL);
         }
     }
     for (int s = -1; s <= 1; s += 2) {
         room_box(s * 2.145f, -.015f, -.5f * extra, 2.10f, .03f, 10 + extra, PLATE);
         room_box(s * 2.84f, 1.95f, 5.07f, .88f, 2.08f, .19f, STEEL);
         room_box(s * 2.51f, 1.95f, 4.87f, .18f, 2.06f, .23f, LIGHT);
-        room_box(s * 3.31f, 1.65f, -1.05f, .21f, 3.31f, 8.1f, SEAL);
         room_box(s * 3.31f, .55f, 4, .21f, 1.1f, 2.2f, SEAL);
         room_box(s * 3.29f, 2.96f, 4, .25f, .72f, 2.2f, SEAL);
         room_box(s * 3.17f, 1.1f, 4, .12f, .08f, 2.05f, STEEL);
-        room_box(s * 3.1f, 1.13f, 4, .02f, .03f, 1.93f, ICE);
+        room_box(s * 3.1f, 1.13f, 4, .02f, .03f, 1.93f, lamps);
         for (int j = 0; j < 4; j++) {
             float z = j * 2 - 4;
-            room_box(s * 3.18f, 1.56f, z, .09f, 3.07f, 1.96f, PLATE);
+            Wall side = {s * 3.2f, z, s};
+            bool window = j == 3 || (j == 1 && s > 0);
+            if (window)
+                viewport(side, lamps, a->p.structures);
+            else {
+                room_box(s * 3.31f, 1.65f, z, .21f, 3.31f, 2, SEAL);
+                room_box(s * 3.18f, 1.56f, z, .09f, 3.07f, 1.96f, PLATE);
+            }
             room_box(s * 3.02f, 2.92f, z, .42f, .6f, 1.95f, LIGHT);
             room_box(s * 2.8f, 2.82f, z, .03f, .09f, 1.49f, STEEL);
             room_box(s * 3.07f, .15f, z, .28f, .30f, 1.98f, STEEL);
-            room_box(s * 2.92f, .19f, z, .04f, .041f, 1.81f, ICE);
-            if (j == 2)
+            room_box(s * 2.92f, .19f, z, .04f, .041f, 1.81f, lamps);
+            if (j == 2 || window)
                 continue;
-            // Cargo cabinets and recessed auxiliary power channels.
-            Wall side = {s * 3.2f, z, s};
+            if (j == 1) {
+                generator(a, side, alert ? lamps : GOLD);
+                continue;
+            }
+            // Emergency storage lockers.
             for (int k = -1; k <= 1; k += 2) {
                 float u = .4f * k;
                 panel(side, u, 1.42f, .14f, .77f, 1.98f, .19f, SEAL);
                 panel(side, u, 1.42f, .23f, .68f, 1.88f, .07f, LIGHT);
                 panel(side, u, 1.46f, .31f, .25f, .061f, .07f, VOID);
-                panel(side, u, 2.19f, .27f, .44f, .05f, .022f, j % 2 ? SAFETY : PLATE);
-                panel(side, u + .22f, 1.8f, .274f, .04f, .086f, .03f, j % 2 ? LIME : GOLD);
+                panel(side, u, 2.19f, .27f, .44f, .05f, .022f, SAFETY);
+                // Three presence indicators mirror patch, coolant and cell stocks.
+                panel(side, u, 1.85f, .275f, .45f, .22f, .046f, SEAL);
+                for (int slot = 0; slot < 3; slot++) {
+                    Color indicator = (Color[]){LIME, ICE, GOLD}[slot];
+                    panel(side, u + (slot - 1) * .13f, 1.85f, .302f, .082f, .115f, .026f,
+                          a->p.stock[slot] > 0 ? indicator : VOID);
+                }
             }
         }
         for (int i = 0; i < 4; i++) {
@@ -278,8 +380,11 @@ static void concourse(float t, bool docked) {
         counter(s, 5, s < 0 ? 1 : 3, t);
         for (int j = 0; j < 3; j++) {
             float z = j * 8 - 7;
-            room_box(s * 7.69f, 2.84f, z, .63f, 5.68f, .69f, SEAL);
-            room_box(s * 7.35f, 2.74f, z, .10f, 5.46f, .42f, LIGHT);
+            // The left observation bay houses the diner instead of a pillar.
+            if (s > 0 || j != 2) {
+                room_box(s * 7.69f, 2.84f, z, .63f, 5.68f, .69f, SEAL);
+                room_box(s * 7.35f, 2.74f, z, .10f, 5.46f, .42f, LIGHT);
+            }
             room_box(s * 6.59f, 5.07f, z, 1.57f, 1.13f, .64f, LIGHT);
             room_box(s * 5.41f, 5.46f, z, 1.14f, .77f, .58f, PLATE);
             room_box(s * 2.44f, 5.72f, z, 4.93f, .44f, .52f, SEAL);

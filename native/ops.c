@@ -11,17 +11,25 @@ void open_ops(App *a, int op) {
     if (!op && a->op != 5)
         save_profile(a);
     a->op = op;
+    a->fleet.batch = 0;
     a->cursor = a->column = a->option = 0;
     if (op == 7)
         a->cursor = a->p.freight ? a->p.destination : (a->p.port + 1) % 3;
     a->notice_until = 0;
 }
-void start_sortie(App *a, int mission) {
+static void launch_ship(App *a, int mission, bool cruise) {
+    a->cruising = cruise;
+    a->generator = a->overload = a->chat_until = 0;
+    a->speaker = -1;
+    a->walk = (Walk){0};
     a->copilot = (AutoState){0};
     memset(&a->crew, 0, sizeof a->crew);
     a->aft_view = a->front_view = false;
     a->tele = (Telemetry){0};
     a->stick = (Vec){0};
+    a->grip = 0;
+    a->pedals = 0;
+    a->mouse_stick = (MouseStick){0};
     a->console = (ConsoleState){0};
     a->op = 0;
     a->cinematic = a->walk.active = a->free_look = false;
@@ -30,7 +38,7 @@ void start_sortie(App *a, int mission) {
     a->notice_until = 0;
     memset(a->lod, 0, sizeof a->lod);
     a->mission = mission;
-    start_game(&a->g, a->p.model, mission);
+    start_game(&a->g, a->p.model, cruise ? 3 : mission);
     a->g.drive = a->p.drive;
     a->g.realistic = a->p.realistic;
     a->g.reactor = a->p.reactor;
@@ -39,18 +47,41 @@ void start_sortie(App *a, int mission) {
     a->page = FLIGHT;
     a->entered = a->time;
     a->row = 0;
-    battle_start(a);
+    if (!cruise)
+        battle_start(a);
+    else {
+        a->battle = (battleState){0};
+        a->bounty = (bountyState){0};
+    }
     fleet_start(a);
     career_start(a);
     arsenal_start(a);
     market_start(a);
     a->g.armor = (a->p.staff & 2) ? 20 : 0;
     a->interdict = (interdictState){0};
-    bounty_start(a);
+    if (!cruise)
+        bounty_start(a);
     radio_start(a);
     audio_event(2);
 }
+void start_sortie(App *a, int mission) { launch_ship(a, mission, false); }
+void free_flight(App *a) {
+    a->mode = 0;
+    launch_ship(a, a->p.freight ? a->p.destination : a->p.port, true);
+    Vec d = a->waypoint;
+    a->g.yaw = atan2f(d.x, d.z);
+    a->g.pitch = atan2f(d.y, hypotf(d.x, d.z));
+    a->g.vel = (Vec){0};
+}
 void operations_key(App *a, SDL_Keycode key) {
+    if (a->op == 6 && a->option) {
+        homestead_key(a, key);
+        return;
+    }
+    if (a->op == 2 && a->fleet.batch) {
+        fleet_key(a, key);
+        return;
+    }
     if (a->op == 4) {
         if (key == SDLK_TAB || (a->column && key == SDLK_ESCAPE)) {
             a->column = !a->column;
@@ -147,6 +178,10 @@ void simulate(App *a, Input in, float dt) {
         berth_tick(a, dt);
         return;
     }
+    bool steering = (a->grip == 2 || a->mouse_stick.active) && (in.turn || in.lift);
+    if (steering)
+        a->nav = 0;
+    bool handFlown = in.throttle > 0 && !a->nav;
     crew_ai(a, &in, dt);
     auto_tick(a, &in, dt);
     if (g->realistic && in.brake == 1) {
@@ -176,22 +211,38 @@ void simulate(App *a, Input in, float dt) {
     float response = 1 - expf(-dt * 13);
     a->stick.x += (in.turn - a->stick.x) * response;
     a->stick.y += (in.lift - a->stick.y) * response;
+    a->pedals += (in.bank - a->pedals) * response;
     a->stick.z += ((in.boost ? 1.f : in.throttle * .75f) - a->stick.z) * response;
     float previous_hp = g->hp, previous_shield = g->shield, previous_armor = g->armor;
     if (g->hyper > 0)
         ftl_tick(a, 0, false);
-    interdict_tick(a, in, dt);
+    if (!a->cruising)
+        interdict_tick(a, in, dt);
     arsenal_input(a, &in);
+    // Let the pilot take the stick without losing a latched tracking preference.
+    bool resume = steering && g->assist && in.action != 2;
+    if (resume)
+        g->assist = 0;
     step_game(g, in, dt);
+    if (resume)
+        g->assist = 1;
     arsenal_tick(a, in, dt);
+    engineering_tick(a, dt);
     fleet_tick(a, in, dt);
-    bounty_tick(a, in, dt);
-    battle_tick(a, in, dt);
-    market_tick(a, in, dt);
+    if (!a->cruising) {
+        bounty_tick(a, in, dt);
+        battle_tick(a, in, dt);
+    }
+    Input pilot = in;
+    if (!handFlown)
+        pilot.throttle = 0;
+    market_tick(a, pilot, dt);
     if (a->spool > 0)
         ftl_tick(a, dt, g->armor < previous_armor || g->hp < previous_hp || g->shield < previous_shield);
-    career_tick(a, in, dt);
-    radio_tick(a, dt);
+    if (!a->cruising) {
+        career_tick(a, in, dt);
+        radio_tick(a, dt);
+    }
     telemetry_sample(a);
     if (!a->op)
         finish(a);
@@ -199,11 +250,15 @@ void simulate(App *a, Input in, float dt) {
 void instruments(App *a) {
     market_hud(a);
     fleet_hud(a);
-    battle_hud(a);
-    career_hud(a);
+    if (!a->cruising) {
+        battle_hud(a);
+        career_hud(a);
+    }
     arsenal_hud(a);
-    radio_hud(a);
-    bounty_hud(a);
+    if (!a->cruising) {
+        radio_hud(a);
+        bounty_hud(a);
+    }
     interdict_hud(a);
     if (a->spool > 0) {
         char charge[32];

@@ -32,6 +32,19 @@ static void pedestal(float x, float z) {
     }
 }
 
+// The same local frames drive both geometry and pointer intersections.
+// Positive pitch pulls the stick toward the seat, positive roll in this
+// basis leans local up to the left, so right steering uses negative roll.
+static Mount cyclic_axis(Vec axis) {
+    return basis_at((Vec){.245f, .968f, 3.35f}, 0, .225f * axis.y - .035f, -.155f * axis.x);
+}
+static Mount throttle_axis(Vec axis, int side) {
+    return basis_at((Vec){-.250f + side * .031f, .940f, 3.36f}, 0, -axis.z * .448f, 0);
+}
+static Mount pedal_axis(float press, int side) {
+    return basis_at((Vec){.087f * side, .52f, 3.565f + .044f * press}, 0, -.39f - .135f * press, 0);
+}
+
 static void cyclic(const App *a, Vec axis, bool live) {
     pedestal(.245f, 3.35f);
     // Concertina boot narrows to a floating collar over the ball joint.
@@ -41,7 +54,7 @@ static void cyclic(const App *a, Vec axis, bool live) {
                  i % 2 ? RUBBER : LEATHER);
     }
     float shot = live ? SDL_clamp(a->g.shot, 0.f, 1.f) : 0;
-    Mount joint = basis_at((Vec){.245f, .968f, 3.35f}, 0, .225f * axis.y - .035f, -.155f * axis.x);
+    Mount joint = cyclic_axis(axis);
     const Mount *g = &joint;
     part(g, 0, 36, 0, 44, 56, 48, TITANIUM);
     part(g, 0, 61, 0, 56, 12, 62, RUBBER);
@@ -100,7 +113,7 @@ static void throttle(const App *a, Vec axis, bool live) {
         float x = -250 + s * 31;
         room_box(x * .001f, .943f, 3.36f, .039f, .014f, .207f, GRAPHITE);
         room_box(x * .001f, .951f, 3.36f, .025f, .002f, .190f, RUBBER);
-        Mount joint = basis_at((Vec){x * .001f, .940f, 3.36f}, 0, -axis.z * .448f, 0);
+        Mount joint = throttle_axis(axis, s);
         const Mount *g = &joint;
         part(g, 0, 82, 0, 18, 164, 36, TITANIUM);
         part(g, 0, 86, -19, 10, 122, 4, LEATHER);
@@ -123,9 +136,105 @@ static void throttle(const App *a, Vec axis, bool live) {
     }
 }
 
+static void pedals(float bank, bool live) {
+    for (int side = -1; side <= 1; side += 2) {
+        // Linked pedals: Q presses the left and brings the right one back.
+        float press = -side * bank;
+        Mount p = pedal_axis(press, side);
+        room_box(p.center.x, .52f, 3.68f, .054f, .072f, 3.74f - p.center.z, GRAPHITE);
+        part(&p, 0, 0, 0, 126, 253, 38, TITANIUM);
+        part(&p, 0, 0, -19, 117, 245, 6, GRAPHITE);
+        part(&p, 0, -119, -30, 121, 13, 28, LEATHER);
+        for (int n = 0; n < 7; ++n)
+            part(&p, 0, -88 + 29 * n, -25, 105, 15, 8, RUBBER);
+        part(&p, 0, 111, -24, 92, 8, 5, live && press > .08f ? ICE : LEATHER);
+    }
+}
+
+static float dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// Slab intersection in the moving handle frame. helm_ray is not normalized.
+static float hit(Mount m, Vec d, Vec offset, Vec half) {
+    Vec c = mounted(m, offset.x, offset.y, offset.z);
+    c.y -= 1.62f;
+    c.z -= 3;
+    Vec axes[] = {m.right, m.up, m.forward};
+    float h[] = {half.x, half.y, half.z};
+    float begin = 0, end = INFINITY;
+    for (int i = 0; i < 3; ++i) {
+        float center = dot(c, axes[i]), v = dot(d, axes[i]);
+        if (fabsf(v) < 1e-6f) {
+            if (fabsf(center) > h[i])
+                return INFINITY;
+            continue;
+        }
+        float a = (center - h[i]) / v, b = (center + h[i]) / v;
+        begin = fmaxf(begin, fminf(a, b));
+        end = fminf(end, fmaxf(a, b));
+        if (end < begin)
+            return INFINITY;
+    }
+    return begin;
+}
+
+int grip_pick(const App *a, Vec d) {
+    if (a->walk.active || a->walk.docked)
+        return 0;
+    Vec axis = a->stick;
+    Mount stick = cyclic_axis(axis);
+    float best = fminf(hit(stick, d, (Vec){0, .127f, 0}, (Vec){.032f, .056f, .039f}),
+                       hit(stick, d, (Vec){0, .212f, 0}, (Vec){.043f, .042f, .05f}));
+    int id = best < INFINITY ? 2 : 0;
+    for (int s = -1; s <= 1; s += 2) {
+        Mount lever = throttle_axis(axis, s);
+        float t = fminf(hit(lever, d, (Vec){0, .197f, 0}, (Vec){.033f, .041f, .051f}),
+                        hit(lever, d, (Vec){0, .089f, 0}, (Vec){.012f, .074f, .022f}));
+        if (t < best) {
+            best = t;
+            id = 1;
+        }
+        Mount p = pedal_axis(-s * a->pedals, s);
+        t = hit(p, d, (Vec){0, 0, -.006f}, (Vec){.063f, .127f, .026f});
+        if (t < best) {
+            best = t;
+            id = s < 0 ? 3 : 4;
+        }
+    }
+    return id;
+}
+
 void grips_draw(const App *a) {
     bool live = !a->walk.docked;
     Vec axis = live ? a->stick : (Vec){0};
     cyclic(a, axis, live);
     throttle(a, axis, live);
+    pedals(live ? a->pedals : 0, live);
+}
+
+static Vec seat_ray(Vec p) { return (Vec){p.x, p.y - 1.62f, p.z - 3}; }
+int grip_test(void) {
+    App a = {0};
+    for (int i = -4; i <= 4; ++i)
+        for (int j = -4; j <= 4; ++j) {
+            a.stick = (Vec){i * .25f, j * .25f, j * .25f};
+            a.pedals = i * .25f;
+            Mount stick = cyclic_axis(a.stick);
+            if (grip_pick(&a, seat_ray(mounted(stick, 0, .237f, 0))) != 2 ||
+                grip_pick(&a, seat_ray(mounted(stick, 0, .115f, -.03f))) != 2)
+                return 1;
+            for (int side = -1; side <= 1; side += 2) {
+                Mount lever = throttle_axis(a.stick, side);
+                Mount pedal = pedal_axis(-side * a.pedals, side);
+                if (grip_pick(&a, seat_ray(mounted(lever, 0, .215f, 0))) != 1 ||
+                    grip_pick(&a, seat_ray(pedal.center)) != (side < 0 ? 3 : 4))
+                    return 1;
+            }
+            if (grip_pick(&a, (Vec){0, 0, 1}) || grip_pick(&a, (Vec){0, -1.1f, .565f}) ||
+                grip_pick(&a, (Vec){0, 0, 0}) || grip_pick(&a, (Vec){0, 0, -1}))
+                return 1;
+            for (int n = 0; n < 25; ++n)
+                if (grip_pick(&a, helm_target(n)))
+                    return 1;
+        }
+    return 0;
 }

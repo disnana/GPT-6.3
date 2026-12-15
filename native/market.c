@@ -75,9 +75,9 @@ void berth_tick(App *a, float dt) {
     m->clamp_time = fminf(BERTH_TIME, m->clamp_time + dt);
     float t = m->clamp_time / BERTH_TIME;
     Vec offset = sub(m->capture_pos, haven[a->mission]);
-    float remaining = 1 - .48f * (1 - (1 - t) * (1 - t) * (1 - t));
+    float remaining = (1 - t) * (1 - t);
     g->pos = add(haven[a->mission], mul(offset, remaining));
-    g->vel = mul(offset, -1.44f * (1 - t) * (1 - t) / BERTH_TIME);
+    g->vel = mul(offset, -2.f * (1 - t) / BERTH_TIME);
     g->bank *= expf(-dt * 4);
     g->roll *= expf(-dt * 4);
     m->previous = g->pos;
@@ -89,6 +89,8 @@ void berth_tick(App *a, float dt) {
     a->arsenal.held = a->arsenal.tapped = 0;
     a->crew.orders = false;
     a->suppress_click = true;
+    if (a->walk.active && !a->walk.docked)
+        a->copilot = (AutoState){.mode = a->seated_ai};
     walk_enter(a, true);
     a->walk.z = -3.55f - deck_extension(a->p.model);
     a->walk.yaw = 3.14159265f;
@@ -109,9 +111,10 @@ void berth_hud(const App *a) {
     box(580, 236, 440, 77, 0x041222ea);
     text(800 - measure(20, buf) / 2, 243, 20, c, buf);
     const char *action =
-        dock          ? (english ? "Clamps engaged   /   Pressurizing" : "係留完了   /   連絡口を加圧中")
-        : m->approach ? (english ? "Inbound    ENTER   Cancel" : "入港許可   /   自動誘導中     ENTER   解除")
-                      : (english ? "ENTER   Dock and disembark" : "ENTER    着艦して港に降りる");
+        dock ? (english ? "Clamps engaged   /   Pressurizing" : "係留完了   /   連絡口を加圧中")
+        : m->approach
+            ? (english ? "Inbound    ENTER   Cancel" : "入港許可   /   自動誘導中     ENTER   解除")
+            : (english ? "W   Enter ring     ENTER   Auto dock" : "W   正面から進入     ENTER   自動着艦");
     text(800 - measure(17, action) / 2, 278, 17, WHITE, action);
     float f = dock ? m->clamp_time / BERTH_TIME : SDL_clamp(1 - (d - 104) / 600, 0, 1);
     box(580, 311, 440 * f, 3, c);
@@ -137,6 +140,8 @@ void market_key(App *a, SDL_Keycode key) {
     if (a->p.freight) {
         if (key == SDLK_BACKSPACE) {
             pay(a, bill);
+            if (a->cruising)
+                a->market.cargo = 0;
             a->p.freight = 0;
             a->column = 0;
             save_profile(a);
@@ -252,11 +257,16 @@ bool market_blocked(Vec from, Vec to) {
 
 void market_start(App *a) {
     a->nav = 0;
+    a->waypoint = haven[a->mission];
     a->market = (marketState){.carrier = {184, -79, 162}, .raider = -1, .previous = a->g.pos, .salvo = 2};
     if (a->p.freight > 0 && a->mission == a->p.destination) {
         a->market.cargo = a->p.freight;
-        a->p.freight = 0;
-        save_profile(a);
+        // Free flight has no cargo raids. Keep the invoice in the save until
+        // delivery, so restarting a trip cannot discard paid goods.
+        if (!a->cruising) {
+            a->p.freight = 0;
+            save_profile(a);
+        }
         notify(a, "貨物積載中   P で港へ誘導");
     }
 }
@@ -394,7 +404,7 @@ static void impact(App *a) {
 }
 
 void market_tick(App *a, Input in, float dt) {
-    (void)in;
+    bool piloted = in.throttle > .1f && a->nav == 0;
     marketState *m = &a->market;
     Game *g = &a->g;
     if (g->hp <= 0 || g->status == 2)
@@ -417,13 +427,22 @@ void market_tick(App *a, Input in, float dt) {
     bool docked = len(rel) < 104;
     if (m->approach && (a->nav != 1 || g->hyper > 0 || a->spool > 0 || completed || a->interdict.left > 0))
         m->approach = false;
+    // Capture the inbound corridor, not transverse fly-bys or a departure.
+    Vec axis = mul(haven[s], 1 / len(haven[s]));
+    float gap = -dot(rel, axis);
+    Vec lateral = add(rel, mul(axis, gap));
+    Vec fwd = {sinf(g->yaw) * cosf(g->pitch), sinf(g->pitch), cosf(g->yaw) * cosf(g->pitch)};
+    if (docked && !m->approach && piloted && gap > 25 && gap < 101 && len(lateral) < 23 &&
+        dot(fwd, axis) > .9f && dot(g->vel, axis) > 1 && !completed && !g->hyper && !a->spool &&
+        a->interdict.left <= 0 && dist(g->pos, m->previous) < 35 && !a->walk.active)
+        m->approach = true;
     if (docked && m->approach) {
         m->capture_pos = g->pos;
         m->clamp_time = .001f;
         a->cinematic = a->free_look = a->front_view = a->aft_view = a->crew.orders = false;
         audio_event(SOUND_RETRACT);
     }
-    if (!docked)
+    if (!docked && !a->cruising)
         raid(a, dt);
     if (docked) {
         if (a->nav == 1)
@@ -462,6 +481,8 @@ void market_tick(App *a, Input in, float dt) {
         m->salvage = 0;
         if (docked && m->cargo) {
             revenue += price(a, s) * m->cargo;
+            if (a->cruising)
+                a->p.freight = 0;
             m->cargo = 0;
             m->raider = -1;
             a->p.port = s;
@@ -615,6 +636,41 @@ void market_hud(App *a) {
     text(1030, 842, 18, DIM, b);
 }
 
+static int cruise_freight_test(Profile invoice) {
+    App a = {.preview = true, .p = invoice};
+    free_flight(&a);
+    free_flight(&a); // Restart before reaching HAVEN.
+    if (a.market.cargo != 2 || a.p.freight != 2 || a.p.port || a.p.credits || a.mission != 1)
+        return 1;
+
+    // Restore only persistent state, then take the chart route to the buyer.
+    Profile saved = a.p;
+    a.page = HUB;
+    open_ops(&a, 3);
+    market_key(&a, SDLK_BACKSPACE);
+    if (a.p.freight || a.market.cargo || a.p.credits != 2 * cost[0])
+        return 1;
+    a = (App){.preview = true, .p = saved, .cruising = true};
+    open_ops(&a, 7);
+    depart(&a, 2);
+    if (a.op != 7)
+        return 1;
+    depart(&a, 1);
+    passage_tick(&a, 10);
+    if (!a.cruising || a.op || a.p.port || a.market.cargo != 2 || a.p.freight != 2)
+        return 1;
+    int proceeds = 2 * price(&a, 1);
+    a.g.pos = haven[1];
+    market_tick(&a, (Input){0}, .1f);
+    market_tick(&a, (Input){0}, .1f);
+    if (a.p.credits != proceeds || a.p.port != 1 || a.p.trips != 1 || a.p.freight || a.market.cargo)
+        return 1;
+    free_flight(&a);
+    a.g.pos = haven[1];
+    market_tick(&a, (Input){0}, .1f);
+    return a.p.credits != proceeds || a.p.trips != 1 || a.market.cargo;
+}
+
 int market_test(void) {
     App a = {.preview = true};
     load_profile(&a);
@@ -627,6 +683,8 @@ int market_test(void) {
     a.p.credits = 70;
     market_key(&a, SDLK_RETURN);
     if (a.p.credits || a.p.freight != 2 || a.p.destination != 1)
+        return 1;
+    if (cruise_freight_test(a.p))
         return 1;
     a.page = FLIGHT;
     Game *g = &a.g;

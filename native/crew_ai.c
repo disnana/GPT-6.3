@@ -3,6 +3,13 @@
 #include <math.h>
 #include <string.h>
 
+// Capped practice bonuses apply only to hired seats. No action cost or
+// captain override time changes with seniority.
+static int training(const App *a, int role) {
+    const int member[] = {0, 2, 1};
+    return a->p.seat[role] == 2 ? SDL_min(4, a->p.experience[member[role]] / 3) : 0;
+}
+
 static bool automated(const App *a, int role) {
     static const int license[] = {1, 4, 2};
     int seat = a->p.seat[role];
@@ -45,7 +52,7 @@ static void tactical(App *a) {
     bool ena = a->p.seat[1] == 2;
     if (a->crew.timer[1] > 0 && valid_target(g))
         return;
-    a->crew.timer[1] = ena ? .25f : .5f;
+    a->crew.timer[1] = ena ? .25f - .025f * training(a, 1) : .5f;
     bool convoy = g->mission == 2 && g->unit_count > 0 && g->units[0].kind == 4;
     int mark = ena && a->bounty.price && !a->bounty.down && !a->bounty.settled ? a->bounty.target : -1;
     bool wing = false;
@@ -142,7 +149,7 @@ static void helm(App *a, Input *in) {
         return;
     // Iro closes long gaps autonomously. Pursuit also authorizes AI to boost.
     float d = distance(g->pos, target->pos);
-    if (d < (pursuit ? 380 : 460))
+    if (d < (pursuit ? 380 : 460) - 15 * training(a, 0))
         return;
     float c = cosf(g->pitch);
     float along = (target->pos.x - g->pos.x) * sinf(g->yaw) * c +
@@ -158,7 +165,7 @@ static void engineering(App *a) {
     if (a->crew.timer[2] > 0)
         return;
     bool noa = a->p.seat[2] == 2;
-    a->crew.timer[2] = noa ? .25f : .5f;
+    a->crew.timer[2] = noa ? .25f - .025f * training(a, 2) : .5f;
     // A captain's directive takes precedence over adaptive resource spending.
     // Action 7 retains the same cost and recharge delay as manual transfer.
     int directive = a->crew.directive[2];

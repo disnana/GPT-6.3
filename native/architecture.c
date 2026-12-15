@@ -76,19 +76,16 @@ static void cabin_wall(int s, Color signal) {
         room_box(s * 2.71f, 2.8f, z, .28f, .26f, .28f, CASE);
         room_box(s * 2.56f, 2.8f, z, .04f, .05f, .16f, signal);
     }
-    for (int j = -2; j < 2; j++) {
-        if (!j)
-            continue;
-        for (int k = -1; k <= 1; k += 2) {
-            float z = j * 2 + .4f * k;
-            room_box(s * 2.925f, .795f, z, .055f, .37f, .492f, RAIL);
-            for (int i = 0; i < 3; i++)
-                room_box(s * 2.889f, .70f + .09f * i, z, .034f, .043f, .40f, GAP);
-            for (int i = 0; i < 2; i++)
-                room_box(s * 2.91f, .57f + i * 1.47f, z + k * .31f, .089f, .15f, .071f, CASE);
-            room_box(s * 2.912f, 1.285f, z, .052f, .068f, .118f, RAIL);
-            room_box(s * 2.877f, 1.285f, z, .035f, .03f, .058f, signal);
-        }
+    // Retain the locker hardware only on the aft-most bay.
+    for (int k = -1; k <= 1; k += 2) {
+        float z = -4 + .4f * k;
+        room_box(s * 2.925f, .795f, z, .055f, .37f, .492f, RAIL);
+        for (int i = 0; i < 3; i++)
+            room_box(s * 2.889f, .70f + .09f * i, z, .034f, .043f, .40f, GAP);
+        for (int i = 0; i < 2; i++)
+            room_box(s * 2.91f, .57f + i * 1.47f, z + k * .31f, .089f, .15f, .071f, CASE);
+        room_box(s * 2.912f, 1.285f, z, .052f, .068f, .118f, RAIL);
+        room_box(s * 2.877f, 1.285f, z, .035f, .03f, .058f, signal);
     }
 
     // Window post annunciators, outboard of the bridge instrument bank.
@@ -142,12 +139,15 @@ static void station_frame(int s, Color signal) {
     room_box(s * 7.483f, 3.845f, 0, .14f, .113f, 21.6f, COPPER);
     for (int j = 0; j < 3; j++) {
         float z = j * 8 - 7;
-        room_box(s * 7.266f, 2.04f, z, .10f, 4.08f, .25f, CASE);
-        room_box(s * 7.20f, 2.77f, z, .063f, 1.958f, .066f, signal);
-        for (int i = 0; i < 3; i++) {
-            float y = .39f + i * 1.815f;
-            room_box(s * 7.544f, y, z, .74f, .214f, .80f, RAIL);
-            room_box(s * 7.168f, y, z, .074f, .115f, .54f, i == 0 ? OCHRE : EDGE);
+        // The left observation bay houses the diner instead of a pillar.
+        if (s > 0 || j != 2) {
+            room_box(s * 7.266f, 2.04f, z, .10f, 4.08f, .25f, CASE);
+            room_box(s * 7.20f, 2.77f, z, .063f, 1.958f, .066f, signal);
+            for (int i = 0; i < 3; i++) {
+                float y = .39f + i * 1.815f;
+                room_box(s * 7.544f, y, z, .74f, .214f, .80f, RAIL);
+                room_box(s * 7.168f, y, z, .074f, .115f, .54f, i == 0 ? OCHRE : EDGE);
+            }
         }
         room_box(s * 6.53f, 5.02f, z, 1.47f, 1.17f, .39f, CASE);
         room_box(s * 6.48f, 4.42f, z, 1.69f, .16f, .58f, RAIL);

@@ -40,6 +40,15 @@ static void launch(App *a) {
 void finish(App *a) {
     if (a->page != FLIGHT || !a->g.status || a->op)
         return;
+    a->walk.active = false;
+    if (a->cruising) {
+        page(a, HOME);
+        a->cruising = false;
+        notify(a, english ? "Ship recovered at home port" : "機体を母港に回収しました");
+        return;
+    }
+    if (a->g.status == 1)
+        social_reward(a);
     career_pay(a);
     bounty_pay(a);
     journal_finish(a);
@@ -131,10 +140,15 @@ void choose(App *a, int delta) {
     case PAUSE:
         if (i == 0)
             back(a);
-        else if (i == 1)
-            launch(a);
-        else
+        else if (i == 1) {
+            if (a->cruising)
+                free_flight(a);
+            else
+                launch(a);
+        } else {
+            a->cruising = false;
             page(a, HOME);
+        }
         break;
     case REPORT:
         if (i == 0)
@@ -303,6 +317,8 @@ void menu(App *a) {
     disk(1271, 62, 5, ICE);
     right(1480, 48, 22, PAPER, buf);
     if (p == HOME) {
+        box(930, 36, 290, 51, 0x104452ea);
+        text(953, 48, 21, ICE, english ? "F8   Free flight" : "F8   自由航行");
         logo(112, 173);
         spaced(102, 277, 18, 7, ICE, "ORBITAL MERCENARIES");
     } else {
@@ -394,7 +410,9 @@ void menu(App *a) {
                 snprintf(buf, sizeof buf, "%d CR", upgrades[a->p.reactor]);
         }
         if (p == PAUSE)
-            name = pause_rows[j];
+            name = a->cruising && j ? (j == 1 ? (english ? "Restart free flight" : "自由航行をやり直す")
+                                              : (english ? "Return home" : "母港へ戻る"))
+                                    : pause_rows[j];
         if (p == REPORT)
             name = j ? "再出撃" : "母港へ戻る";
         item(a, j, name, buf);

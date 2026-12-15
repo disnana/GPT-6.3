@@ -420,8 +420,8 @@ void arsenal_tick(App *a, Input in, float dt) {
     for (int i = 0; i < 6; i++)
         if (s->darts[i].target >= 0)
             guidance(g, &s->darts[i], dt);
-    bool held = SDL_WasInit(SDL_INIT_EVENTS) && (SDL_GetKeyboardState(NULL)[SDL_SCANCODE_N] ||
-                                                 (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_MMASK));
+    // The wheel button belongs to the virtual stick, including on release.
+    bool held = !a->walk.active && SDL_WasInit(SDL_INIT_EVENTS) && SDL_GetKeyboardState(NULL)[SDL_SCANCODE_N];
     scan(a, dt, held);
     if (g->kills > s->kills)
         s->charge = fminf(100, s->charge + 9 * (g->kills - s->kills));
@@ -553,7 +553,7 @@ void arsenal_hud(App *a) {
     else if (s->scanning)
         snprintf(buf, sizeof buf, "捕捉 %d / 6   離して発射", s->count);
     else
-        snprintf(buf, sizeof buf, "N / 中ボタン長押しで捕捉");
+        snprintf(buf, sizeof buf, english ? "Hold N to lock" : "N 長押しで捕捉");
     text(724 - measure(16, buf) * .5f, 829, 16, s->scanning ? amber : white, buf);
     for (int i = 0; i < 6; i++) {
         float x = 609 + i * 39;

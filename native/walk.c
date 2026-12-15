@@ -248,6 +248,10 @@ static void plan(const App *a, const Console *selected) {
         else
             center(px, py + (c->z > 0 ? -23 : 4), 14, ink, name);
     }
+    if (w->station) {
+        disk(1495, 75, 3.5f, AQUA);
+        text(1501, 63, 14, AQUA, L("ドック", "Dock"));
+    }
     float px = cx + w->x * k, py = cy - w->z * k, s = sinf(w->yaw), c = cosf(w->yaw);
     tri(px + 11 * s, py - 11 * c, px - 5 * s + 5 * c, py + 5 * c + 5 * s, px - 5 * s - 5 * c,
         py + 5 * c - 5 * s, AQUA);
@@ -269,8 +273,10 @@ void walk_hud(App *a) {
              ports[SDL_clamp(port, 0, 2)]);
     text(65, 49, 20, AQUA, w->docked ? label : L("船内デッキ", "Ship   /   Flight deck"));
     text(65, 84, 16, DIM,
-         w->docked ? L("停泊中   /   連絡口 開放", "Docked   /   Airlock open")
-                   : L("航行中   /   一時停止", "In flight   /   Simulation paused"));
+         w->docked              ? L("停泊中   /   連絡口 開放", "Docked   /   Airlock open")
+         : a->copilot.mode == 1 ? L("航行中   /   AI操縦   INS 切替", "In flight   /   INS   AI mode")
+         : a->copilot.mode == 2 ? L("航行中   /   AI射撃のみ", "In flight   /   Fire only")
+                                : L("航行中   /   戦闘AI 解除", "In flight   /   AI off"));
     ring(800, 450, c ? 7 : 5, 1.5f, c ? GOLD : WHITE);
     disk(800, 450, 1.5f, WHITE);
     if (c) {

@@ -50,9 +50,78 @@ static const char *blocked(const Profile *p, int i) {
         return J("Insufficient credit", "所持金が不足しています");
     return NULL;
 }
+static int hiring_total(const Profile *p) {
+    int total = 0;
+    for (int i = 3; i < 6; i++)
+        if (!owned(p, i))
+            total += offers[i].cost;
+    return total;
+}
+
+static const char *hiring_block(const Profile *p, bool assign) {
+    if (!hiring_total(p))
+        return assign ? NULL : J("All crew hired", "全員雇用済み");
+    for (int i = 3; i < 6; i++)
+        if (!owned(p, i) && blocked(p, i))
+            return blocked(p, i);
+    return hiring_total(p) > p->credits ? J("Insufficient credit", "所持金が不足しています") : NULL;
+}
+
+static void hiring_key(App *a, SDL_Keycode key) {
+    if (key == SDLK_ESCAPE || key == SDLK_b) {
+        a->option = 0;
+        audio_event(SOUND_RETRACT);
+    } else if (key == SDLK_TAB || key == SDLK_LEFT || key == SDLK_RIGHT) {
+        a->option = 3 - a->option;
+        audio_event(SOUND_ROCKER);
+    } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+        Profile *p = &a->p;
+        bool assign = a->option == 2;
+        if (hiring_block(p, assign))
+            return;
+        p->credits -= hiring_total(p);
+        p->staff |= 7;
+        if (assign)
+            for (int i = 0; i < 3; i++)
+                if (p->seat[i] != 3)
+                    p->seat[i] = 2;
+        a->option = 0;
+        save_profile(a);
+        audio_event(1);
+        notify(a, assign ? J("Crew assigned", "仲間を各担当に配置しました")
+                         : J("Crew hired", "仲間を一括雇用しました"));
+    }
+}
+
+bool homestead_tap(App *a, float x, float y) {
+    if (!a->option) {
+        if (x < 1180 || x >= 1520 || y < 774 || y >= 837)
+            return false;
+        homestead_key(a, SDLK_b);
+    } else if (x >= 408 && x < 1192 && y >= 436 && y < 512)
+        hiring_key(a, SDLK_TAB);
+    else if (y >= 646 && y < 710) {
+        if (x >= 408 && x < 680)
+            hiring_key(a, SDLK_ESCAPE);
+        else if (x >= 706 && x < 1192)
+            hiring_key(a, SDLK_RETURN);
+    }
+    return true;
+}
+
 void homestead_key(App *a, SDL_Keycode k) {
     if (a->op != 6)
         return;
+    if (a->option) {
+        hiring_key(a, k);
+        return;
+    }
+    if (k == SDLK_b) {
+        a->option = 1;
+        a->notice_until = 0;
+        audio_event(SOUND_DEPLOY);
+        return;
+    }
     int i = a->cursor;
     if (k == SDLK_UP || k == SDLK_DOWN)
         a->cursor = (i + (k == SDLK_UP ? 5 : 1)) % 6;
@@ -222,6 +291,52 @@ static void coast(const App *a) {
 static void right(float x, float y, int size, Color color, const char *s) {
     text(x - measure(size, s), y, size, color, s);
 }
+static void hiring_draw(const App *a) {
+    const Profile *p = &a->p;
+    bool assign = a->option == 2;
+    int total = hiring_total(p);
+    const char *reason = hiring_block(p, assign);
+    char buf[128];
+    box(0, 0, 1600, 900, 0x010713d4);
+    box(370, 143, 860, 606, 0x061529ff);
+    box(370, 143, 860, 4, CYAN);
+    text(408, 173, 32, PAPER, J("Hire crew", "乗員の一括雇用"));
+    right(1192, 185, 17, CYAN, "CREW    /    03");
+    for (int i = 0; i < 3; i++) {
+        int y = 246 + i * 59;
+        const Offer *o = offers + 3 + i;
+        bool hired = owned(p, i + 3);
+        box(408, y, 784, 52, 0x112940ff);
+        box(408, y, 4, 52, hired ? CYAN : GOLD);
+        text(431, y + 11, 21, PAPER, J(o->en, o->ja));
+        snprintf(buf, sizeof buf, "LV %d", 1 + SDL_min(4, p->experience[i] / 3));
+        text(799, y + 13, 18, DIM, buf);
+        snprintf(buf, sizeof buf, "%d CR", o->cost);
+        right(1166, y + 12, 20, hired ? CYAN : GOLD, hired ? J("Hired", "雇用済み") : buf);
+    }
+    box(408, 436, 784, 76, assign ? 0x144454ff : 0x0b2036ff);
+    text(430, 444, 20, CYAN, J("TAB    Assign crew to bridge", "TAB    乗員を自動配置"));
+    right(1166, 444, 20, assign ? CYAN : DIM, assign ? "ON" : "OFF");
+    text(430, 477, 17, DIM,
+         assign ? J("Iro pilots, Ena handles tactics, Noa runs power. P2/P3 keep their seats.",
+                    "イロが操縦、エナが戦術、ノアが機関を担当。P2・P3の席は維持。")
+                : J("Keep current bridge assignments.", "現在のブリッジ配置を維持します。"));
+    snprintf(buf, sizeof buf, J("Total   %d CR", "雇用費合計   %d CR"), total);
+    text(410, 538, 24, GOLD, buf);
+    snprintf(buf, sizeof buf, J("Balance   %d   →   %d CR", "所持金   %d   →   %d CR"), p->credits,
+             p->credits - total);
+    right(1190, 539, 21, p->credits < total ? GOLD : PAPER, buf);
+    text(410, 595, 19, reason ? GOLD : DIM,
+         reason ? reason : J("Only new hires are billed.", "新たに雇う仲間の費用のみ支払います。"));
+    box(408, 646, 272, 64, 0x152e46ff);
+    text(440, 664, 21, PAPER, J("ESC   Cancel", "ESC   取消"));
+    box(706, 646, 486, 64, reason ? 0x192c3bff : 0x166173ff);
+    text(748, 664, 21, reason ? DIM : PAPER,
+         assign ? (total ? J("ENTER   Hire and assign", "ENTER   雇用して配置")
+                         : J("ENTER   Assign", "ENTER   配置する"))
+                : J("ENTER   Confirm hire", "ENTER   一括雇用を確定"));
+}
+
 void homestead_draw(App *a) {
     const Profile *p = &a->p;
     char tmp[160];
@@ -264,9 +379,34 @@ void homestead_draw(App *a) {
     text(80, 791, 20, CYAN,
          J("UP / DOWN   Select       TAB   Property / crew       ENTER   Buy or hire       ESC   Back",
            "上下    選択        TAB    不動産・仲間を切替        ENTER    購入・雇用        ESC    戻る"));
+    box(1180, 774, 340, 63, 0x12485aff);
+    text(1211, 790, 21, CYAN, J("B    Hire crew", "B    一括雇用・自動配置"));
+    if (a->option)
+        hiring_draw(a);
 }
 int homestead_test(void) {
     App a = {.preview = true, .op = 6};
+    a.p.credits = 3000;
+    if (!homestead_tap(&a, 1240, 790) || !a.option)
+        return 1;
+    homestead_key(&a, SDLK_RETURN);
+    if (a.p.staff || a.p.credits != 3000)
+        return 1;
+    homestead_key(&a, SDLK_ESCAPE);
+    a.p.estate = 1;
+    a.p.staff = 1;
+    a.p.credits = 1749;
+    a.p.seat[1] = 3;
+    homestead_key(&a, SDLK_b);
+    homestead_key(&a, SDLK_RETURN);
+    if (a.p.credits != 1749 || a.p.staff != 1)
+        return 1;
+    a.p.credits = 1750;
+    homestead_tap(&a, 600, 449);
+    homestead_tap(&a, 900, 665);
+    if (a.option || a.p.credits || a.p.staff != 7 || a.p.seat[0] != 2 || a.p.seat[1] != 3 || a.p.seat[2] != 2)
+        return 1;
+    a = (App){.preview = true, .op = 6};
     a.p.credits = 7300;
     homestead_key(&a, SDLK_RETURN);
     if (a.p.estate || a.p.credits != 7300)

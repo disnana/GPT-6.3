@@ -226,6 +226,30 @@ impl Game {
         (r * a + u * b, u * a - r * b, v(s * t, h, c * t))
     }
 
+    // Keep the existing C ABI while integrating steering in the cockpit frame.
+    // atan2 keeps the horizontal component accurate even near vertical flight.
+    fn orient(&mut self, ray: Vec, side: Vec) {
+        self.yaw = ray.x.atan2(ray.z);
+        self.pitch = ray.y.atan2(ray.x.hypot(ray.z));
+        self.bank = 0.;
+        let (r, u, _) = self.basis();
+        self.bank = side.dot(u).atan2(side.dot(r));
+    }
+
+    fn steer(&mut self, x: f32, y: f32, step: f32) {
+        let magnitude = x.hypot(y);
+        if magnitude < 1e-6 {
+            return;
+        }
+        let (right, up, front) = self.basis();
+        let direction = (right * x + up * y) * (1. / magnitude);
+        let (s, c) = (step * magnitude).sin_cos();
+        // Rotate both forward and right in the same plane, carrying roll over the poles.
+        let ray = front * c + direction * s;
+        let side = right + (direction * (c - 1.) - front * s) * (x / magnitude);
+        self.orient(ray, side);
+    }
+
     fn spawn(&mut self, kind: i32, pos: Vec) {
         let shield = match kind {
             1 => 35.,
@@ -467,9 +491,17 @@ impl Game {
             self.yaw += std::f32::consts::PI * (curve(last / 0.52) - curve(self.pivot / 0.52));
             self.roll = std::f32::consts::TAU * curve(self.pivot / 0.52);
         } else {
-            self.yaw += turn.clamp(-1., 1.) * dt * agility;
-            self.pitch = (self.pitch + lift.clamp(-1., 1.) * dt * agility).clamp(-1.53, 1.53);
-            self.roll += (-turn.clamp(-1., 1.) * 0.67 - input.strafe * 0.32 - self.roll) * dt * 7.;
+            let lean = if tracking || input.brake == 2 {
+                // Automatic navigation supplies world-space heading and elevation errors.
+                self.yaw += turn.clamp(-1., 1.) * dt * agility;
+                self.pitch = (self.pitch + lift.clamp(-1., 1.) * dt * agility)
+                    .clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
+                turn.clamp(-1., 1.)
+            } else {
+                self.steer(input.turn, input.lift, dt * agility);
+                input.turn
+            };
+            self.roll += (-lean * 0.67 - input.strafe * 0.32 - self.roll) * dt * 7.;
         }
         let (right, up, forward) = self.basis();
         let manual =
@@ -999,7 +1031,7 @@ impl Game {
         }
         if self.hp <= 0. || self.mission == 2 && self.units[0].hp <= 0. {
             self.status = 2;
-        } else if self.target < 0 {
+        } else if self.target < 0 && self.mission != 3 {
             self.status = 1;
         }
     }
@@ -1010,7 +1042,7 @@ fn new_game(model: i32, mission: i32) -> Game {
     let mut g: Game = unsafe { std::mem::zeroed() };
     g.model = model.clamp(0, 4);
     g.difficulty = 1;
-    g.mission = mission.clamp(0, 2);
+    g.mission = mission.clamp(0, 3);
     g.hp = 100.;
     g.shield = 100.;
     g.energy = 100.;
@@ -1024,7 +1056,7 @@ fn new_game(model: i32, mission: i32) -> Game {
             g.spawn(3, pos);
         }
     }
-    for i in 0..[6, 13, 11][g.mission as usize] {
+    for i in 0..[6, 13, 11, 0][g.mission as usize] {
         let angle = i as f32 * 2.39;
         let spread = if i == 0 { 0. } else { 128. + i as f32 * 28. };
         let z = 302. + (i % 5) as f32 * 111. + (i / 5) as f32 * 158.;
@@ -1631,6 +1663,63 @@ mod tests {
                 step_game(&mut guided, Input::default(), dt);
             }
             assert!(guided.rescued >= 1);
+        }
+    }
+}
+
+// Compose local head pose with the rolled flight frame on a render-only copy.
+#[no_mangle]
+pub extern "C" fn deck_camera(g: &mut Game, x: f32, z: f32, yaw: f32, pitch: f32) {
+    let (right, up, front) = g.basis();
+    g.pos = g.pos + right * x + front * (z - 3.);
+    let (s, c) = yaw.sin_cos();
+    let (h, t) = pitch.sin_cos();
+    let ray = (front * c + right * s) * t + up * h;
+    let side = right * c - front * s;
+    g.orient(ray, side);
+}
+
+#[test]
+fn rolled_window_and_empty_sector() {
+    let mut g = new_game(0, 3);
+    for _ in 0..1200 {
+        step_game(&mut g, Input::default(), 0.1);
+    }
+    assert_eq!(g.status, 0);
+    g.yaw = -0.7;
+    g.pitch = 0.36;
+    g.bank = 1.13;
+    let (r, u, f) = g.basis();
+    let eye = g.pos + r * 2. - f * 4.;
+    deck_camera(&mut g, 2., -1., std::f32::consts::FRAC_PI_2, 0.);
+    let (side, up, ray) = g.basis();
+    assert!((eye - g.pos).len() < 0.001);
+    assert!(ray.dot(r) > 0.999 && side.dot(f) < -0.999 && up.dot(u) > 0.999);
+}
+
+#[test]
+fn continuous_cockpit_turns() {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    for model in 0..5 {
+        for (bank, turn, lift) in [(0., 0., 1.), (FRAC_PI_2, -1., 0.), (0.7, 0.6, -0.8)] {
+            let mut g = new_game(model, 3);
+            g.bank = bank;
+            let (r, u, f) = g.basis();
+            let dt = TAU / (360. * 2.35 * TURN[model as usize]);
+            for i in 1..=720 {
+                g.fly(
+                    Input {
+                        turn,
+                        lift,
+                        ..Default::default()
+                    },
+                    dt,
+                );
+                let (s, c) = (i as f32 * TAU / 360.).sin_cos();
+                let (right, up, front) = g.basis();
+                assert!((front - (f * c + (r * turn + u * lift) * s)).len() < 0.001);
+                assert!((right * lift - up * turn - (r * lift - u * turn)).len() < 0.001);
+            }
         }
     }
 }

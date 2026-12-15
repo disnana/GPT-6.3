@@ -44,7 +44,10 @@ void passage_tick(App *a, float dt) {
     // Cargo remains invoiced at origin prices until docking at the destination.
     if (!a->p.freight)
         a->p.port = a->arrival;
-    start_sortie(a, a->arrival);
+    if (a->cruising)
+        free_flight(a);
+    else
+        start_sortie(a, a->arrival);
     if (gate)
         a->market.raided = true;
     save_profile(a);

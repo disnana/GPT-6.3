@@ -266,6 +266,7 @@ void capital_ship(float x, float y, float span, float yaw, float pitch, float ro
     if (span <= 0 || (unsigned)type >= 4)
         return;
     Hull h;
+    h.yard = false;
     h.part = OUTER;
     h.n = 0;
     h.x = x;

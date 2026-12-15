@@ -78,8 +78,8 @@ void canopy_draw(const App *a) {
         // Side glazing rails run aft from the arch.
         angled_box((Vec){.575f * s, 2.23f, 3.27f}, (Vec){.08f, .086f, 1.35f}, -.023f * s, 0, 0, FRAME);
         angled_box((Vec){.575f * s, 2.184f, 3.27f}, (Vec){.037f, .008f, 1.32f}, -.023f * s, 0, 0, BAND);
-        room_box(.833f * s, 1.23f, 3.31f, .078f, .105f, .80f, FRAME);
-        room_box(.833f * s, 1.286f, 3.31f, .05f, .01f, .79f, METAL);
+        room_box(.942f * s, 1.23f, 3.31f, .078f, .105f, .80f, FRAME);
+        room_box(.942f * s, 1.286f, 3.31f, .05f, .01f, .79f, METAL);
         room_box(.553f * s, 2.226f, 3.94f, .103f, .113f, .109f, BAND);
         room_box(.553f * s, 2.168f, 3.94f, .084f, .006f, .064f, FRAME);
         room_box(.553f * s, 2.164f, 3.94f, .014f, .004f, .014f, INLAY);

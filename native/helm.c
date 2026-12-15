@@ -84,7 +84,7 @@ typedef struct {
     SDL_Keycode key;
     const char *jp, *en;
 } Function;
-static const Function actions[] = {{SDLK_t, "配電優先先", "Power priority"},
+static const Function actions[] = {{SDLK_t, "配電優先", "Power priority"},
                                    {SDLK_j, "緊急給電", "Transfer power"},
                                    {SDLK_c, "慣性制御", "Inertia"},
                                    {SDLK_RIGHTBRACKET, "動力パネル", "Reactor panel"},
@@ -96,7 +96,7 @@ static const Function actions[] = {{SDLK_t, "配電優先先", "Power priority"}
                                    {SDLK_k, "両面展開・収納", "Both panels"},
                                    {SDLK_y, "編隊変更", "Formation"},
                                    {SDLK_9, "指示一覧", "Crew commands"},
-                                   {SDLK_t, "配電優先先", "Power priority"},
+                                   {SDLK_t, "配電優先", "Power priority"},
                                    {SDLK_j, "緊急給電", "Transfer power"},
                                    {SDLK_h, "超光速航行", "FTL drive"},
                                    {SDLK_RIGHTBRACKET, "動力パネル", "Reactor panel"},
@@ -107,9 +107,9 @@ static const Function actions[] = {{SDLK_t, "配電優先先", "Power priority"}
                                    {SDLK_j, "緊急給電", "Transfer power"},
                                    {SDLK_c, "慣性制御", "Inertia"},
                                    {SDLK_l, "自動操縦", "Autopilot"},
-                                   {SDLK_t, "配電優先先", "Power priority"},
+                                   {SDLK_t, "配電優先", "Power priority"},
                                    {SDLK_TAB, "目標切替", "Cycle contact"},
-                                   {SDLK_t, "配電優先先", "Power priority"},
+                                   {SDLK_t, "配電優先", "Power priority"},
                                    {SDLK_p, "帰港誘導", "Dock guidance"}};
 static int pick_ray(Vec d) {
     int bay = rack_pick(d);
@@ -173,8 +173,70 @@ bool helm_lit(const App *a, int i) {
         return g->pivot > 0;
     }
 }
+static int grip_focus(const App *a) {
+    if (!a->free_look || a->p.view != 1 || a->walk.active || a->crew.orders || a->console.hover ||
+        a->market.clamp_time > 0 || a->market.approach)
+        return 0;
+    float x = 800 + a->helm.dx, y = 450 + a->helm.dy, u, v;
+    for (int i = 0; i < 3; ++i)
+        if (a->console.travel[i] > .1f && glass_uv(a, i, x, y, &u, &v))
+            return 0;
+    return grip_pick(a, helm_ray(a, x, y));
+}
+
+void helm_drag(App *a, Input *in, float dx, float dy) {
+    float gain = a->p.sensitivity / (620.f * (1 + a->helm.zoom));
+    a->drag_x = SDL_clamp(a->drag_x + dx * gain, -1.f, 1.f);
+    a->drag_y = SDL_clamp(a->drag_y - dy * gain, -1.f, 1.f);
+    switch (a->grip) {
+    case 1:
+        in->throttle = a->drag_y;
+        break;
+    case 2:
+        in->turn = a->drag_x;
+        in->lift = a->drag_y;
+        break;
+    case 3:
+    case 4:
+        in->bank = a->grip == 3 ? 1 : -1;
+        break;
+    }
+}
+
+static void grip_hint(const App *a, int id, float x, float y) {
+    const char *tips[] = {"", L("推力レバー    上下にドラッグ", "Throttle    Drag up / down"),
+                          L("操縦桿    ドラッグで旋回・上昇", "Stick    Drag to steer"),
+                          L("左ペダル    長押しで左ロール", "Left pedal    Hold to roll left"),
+                          L("右ペダル    長押しで右ロール", "Right pedal    Hold to roll right")};
+    char label[180];
+    if (!a->grip)
+        snprintf(label, sizeof label, "%s", tips[id]);
+    else if (id == 1)
+        snprintf(label, sizeof label, L("推力レバー    %+d%%", "Throttle    %+d%%"), (int)(100*a->drag_y));
+    else if (id == 2)
+        snprintf(label, sizeof label, L("旋回    %+d%%     上下    %+d%%", "Turn    %+d%%     Pitch    %+d%%"),
+                 (int)(100*a->drag_x), (int)(100*a->drag_y));
+    else
+        snprintf(label, sizeof label, "%s", id == 3 ? L("左ロール", "Rolling left") : L("右ロール", "Rolling right"));
+    float width = measure(18, label) + 36, l = SDL_clamp(x - width/2, 12, 1588-width);
+    float top = y < 155 ? y + 85 : fminf(760, y - 124);
+    box(l, top, width, 40, 0x061624e9);
+    box(l, top, 3, 40, GOLD);
+    text(l+18, top+8, 18, 0xedffffff, label);
+    if (a->grip && id < 3) {
+        float tx = x + (id == 2 ? 52*a->drag_x : 0), ty = y - 52*a->drag_y;
+        line(x,y,tx,ty,2,GOLD);
+        disk(tx,ty,5,GOLD);
+    }
+}
+
 SDL_Keycode helm_select(App *a) {
     int i = helm_focus(a);
+    if (i < 0 && (a->grip = grip_focus(a))) {
+        a->drag_x = a->drag_y = 0;
+        audio_event(SOUND_ROCKER);
+        return 0;
+    }
     if (i < 0)
         return console_hit(a, 800 + a->helm.dx, 450 + a->helm.dy);
     a->helm.pressed = i + 1;
@@ -182,12 +244,37 @@ SDL_Keycode helm_select(App *a) {
     audio_event(SOUND_ROCKER);
     return actions[i].key;
 }
+// Keep the tooltip outside the whole active instrument, including the
+// switch row, even when a pitched or zoomed view skews its silhouette.
+static float tooltip_top(const App *a, int id, float y) {
+    float upper = y - 44, lower = y + 39;
+    if (id < 25) {
+        Mount m = instrument(id < 20 ? id / 4 : id - 20);
+        Eye e = eye(a);
+        for (int i = 0; i < 4; ++i) {
+            float dx = (i & 1 ? 1 : -1) * (.5f * m.width + .032f);
+            float dy = i & 2 ? .5f * m.height + .04f : -.5f * m.height - .107f;
+            Vec p = mounted(m, dx, dy, -.02f);
+            float z = e.s * p.x + e.c * (p.z - 3), h = p.y - 1.62f;
+            float py = 450 - e.f * (e.p * h - e.q * z) / fmaxf(.05f, e.p * z + e.q * h);
+            upper = fminf(upper, py - 12);
+            lower = fmaxf(lower, py + 12);
+        }
+    }
+    if (lower < 770 && (id < 20 || upper < 55))
+        return lower;
+    if (upper >= 55)
+        return upper - 40;
+    return y > 411 ? 14 : 766;
+}
+
 void helm_draw(const App *a) {
     if (a->p.view != 1)
         return;
     float x = 800 + a->helm.dx, y = 450 + a->helm.dy;
     int i = helm_focus(a);
-    bool hot = i >= 0 || a->console.hover;
+    int grip = a->grip ? a->grip : i < 0 ? grip_focus(a) : 0;
+    bool hot = grip || i >= 0 || a->console.hover;
     Color color = hot ? GOLD : AQUA;
     if (a->helm.hand) {
         line(1110, 900, x, y, 3, 0x49dcff36);
@@ -195,6 +282,10 @@ void helm_draw(const App *a) {
     }
     ring(x, y, hot ? 11 : 6, 1.6f, color);
     disk(x, y, 2, color);
+    if (grip) {
+        grip_hint(a, grip, x, y);
+        return;
+    }
     if (i < 0)
         return;
     char label[160];
@@ -208,13 +299,28 @@ void helm_draw(const App *a) {
     snprintf(label, sizeof label, L("左クリック    %s    /    %s", "LMB    %s    /    %s"),
              L(actions[i].jp, actions[i].en), status);
     float width = measure(18, label) + 36, l = SDL_clamp(x - width / 2, 12, 1588 - width),
-          top = y > 156 ? y - 84 : y + 39;
+          top = tooltip_top(a, i, y);
     box(l, top, width, 40, 0x061624e9);
     box(l, top, 3, 40, GOLD);
     text(l + 18, top + 8, 18, 0xedffffff, label);
     line(x, y + (top < y ? -14 : 14), l + width / 2, top + (top < y ? 40 : 0), 1.3f, GOLD);
 }
 int helm_test(void) {
+    App hands = {.free_look = true, .p.view = 1, .p.sensitivity = 5};
+    Vec points[] = {{-.25f, -.47f, .36f}, {.245f, -.43f, .357f},
+                    {-.087f, -1.1f, .565f}, {.087f, -1.1f, .565f}};
+    for (int i = 0; i < 4; i++) {
+        Vec p = points[i];
+        hands.look_yaw = atan2f(p.x, p.z);
+        hands.look_pitch = atan2f(p.y, hypotf(p.x, p.z));
+        if (helm_select(&hands) || hands.grip != i + 1)
+            return 1;
+        Input input = {0};
+        helm_drag(&hands, &input, 150, -150);
+        if (input.fire || input.throttle != (i == 0) || input.turn != (i == 1) ||
+            input.lift != (i == 1) || input.bank != (i == 2) - (i == 3))
+            return 1;
+    }
     App a = {.free_look = true, .p.view = 1};
     for (int n = 0; n < 25; n++) {
         Vec aim = helm_target(n);
@@ -223,6 +329,23 @@ int helm_test(void) {
         if (helm_focus(&a) != n || helm_select(&a) != actions[n].key)
             return 1;
     }
+    // The two outer consoles are viewed obliquely from the seat.
+    // Project all switches back into the pointer plane, not just its centre.
+    for (int side = -1; side <= 1; side += 2) {
+        a.look_yaw = side * 1.08f;
+        a.look_pitch = -.625f;
+        for (int j = 0; j < 4; j++) {
+            int id = (side < 0 ? 0 : 16) + j;
+            Vec target = helm_target(id);
+            Eye e = eye(&a);
+            float z = e.s * target.x + e.c * target.z, depth = e.p * z + e.q * target.y;
+            a.helm.dx = e.f * (e.c * target.x - e.s * target.z) / depth;
+            a.helm.dy = e.f * (e.q * z - e.p * target.y) / depth;
+            if (helm_focus(&a) != id || helm_select(&a) != actions[id].key)
+                return 1;
+        }
+    }
+    a.helm.dx = a.helm.dy = 0;
     a.g.pivot = 1;
     if (helm_lit(&a, 11))
         return 1;

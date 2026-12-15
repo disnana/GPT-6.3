@@ -28,7 +28,7 @@ void telemetry_sample(App *a) {
     t->time = fmaxf(t->time + .1f, g->time + .001f);
 }
 bool wrist_mission_active(const App *a) {
-    return a->p.wrist_mission && a->page == FLIGHT && a->p.view == 1 && !a->aft_view && !a->front_view &&
+    return !a->cruising && a->p.wrist_mission && a->page == FLIGHT && a->p.view == 1 && !a->aft_view && !a->front_view &&
            !a->cinematic && !a->walk.active;
 }
 void console_tick(App *a, float dt) {

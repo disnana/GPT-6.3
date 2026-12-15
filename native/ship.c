@@ -1,4 +1,4 @@
-#include "app.h"
+#include "interior.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -16,6 +16,7 @@ typedef struct {
     float x, y, k, cy, sy, cp, sp, cr, sr;
     int n, detail, model;
     Color paint;
+    bool yard;
     float unit, beam, roof, engine_x;
     enum { OUTER, PRESSURE, GLASS, SPINE } part;
     Plate faces[320];
@@ -56,6 +57,9 @@ static Vec fit_deck(const Hull *h, Vec p) {
     return p;
 }
 // Depth ordering within each assembly. Draw detached mirrored assemblies far to near.
+static Vec berth_point(const Hull *h, Vec p) {
+    return v(p.x * h->unit, h->y + p.y * h->unit, h->x + p.z * h->unit);
+}
 static void face(Hull *h, Vec a, Vec b, Vec c, Vec d, Color color, int seam) {
     if (h->n >= (int)SDL_arraysize(h->faces))
         return;
@@ -64,6 +68,11 @@ static void face(Hull *h, Vec a, Vec b, Vec c, Vec d, Color color, int seam) {
         b = fit_deck(h, b);
         c = fit_deck(h, c);
         d = fit_deck(h, d);
+    }
+    if (h->yard) {
+        room_hull_face(berth_point(h, a), berth_point(h, b), berth_point(h, c), berth_point(h, d),
+                       color == ice ? 0x84fafffe : color);
+        return;
     }
     Vec n = cross(sub(b, a), sub(d, a));
     float m = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
@@ -113,7 +122,7 @@ static int compare(const void *a, const void *b) {
     return (d > 0) - (d < 0);
 }
 static void flush(Hull *h) {
-    if (detailed)
+    if (detailed || h->yard)
         return;
     qsort(h->faces, h->n, sizeof(Plate), compare);
     for (int i = 0; i < h->n; i++) {
@@ -213,9 +222,11 @@ static void wing(Hull *h, float side) {
         face(h, root, tip, trailing, base, h->paint, 1);
         face(h, root, tip, tip, v(side * (extent - 3), 6, z - 9), iron, 0);
         flush(h);
-        Vec a = project_ship(h, tip), b = project_ship(h, trailing);
-        line(a.x, a.y, b.x, b.y, 1.8f * h->k, ice);
-        glow(a.x, a.y, 4 * h->k, 0x7beaffed);
+        if (!h->yard) {
+            Vec a = project_ship(h, tip), b = project_ship(h, trailing);
+            line(a.x, a.y, b.x, b.y, 1.8f * h->k, ice);
+            glow(a.x, a.y, 4 * h->k, 0x7beaffed);
+        }
     }
     // Swept vertical stabilizer and position light.
     float lean = x + side * 4;
@@ -223,11 +234,13 @@ static void wing(Hull *h, float side) {
     face(h, v(x, y, back), v(x - side * 2, y, back), v(lean - side, y + 8, back - 7),
          v(lean, y + 8, back - 7), white, 1);
     flush(h);
+    if (h->yard)
+        return;
     Vec lamp = project_ship(h, v(lean, y + 8, back - 4));
     glow(lamp.x, lamp.y, 1.8f * h->k, 0x56ffffff);
 }
 static void turbine(Hull *h, float x, float z, float power, float t) {
-    if (h->cy < 0)
+    if (h->yard || h->cy < 0)
         return;
     Vec p = project_ship(h, v(x, 0, z)), q = project_ship(h, v(x, 0, z - 6 - 23 * power));
     Color c = h->model == 3 ? 0xff573abb : 0x28dcffb9;
@@ -308,7 +321,7 @@ static void center_body(Hull *h, float thrust, float t) {
         panel(h, 0, 10.2, -23, .48, 11, ice);
         flush(h);
     }
-    if (detailed && h->detail && h->unit) {
+    if ((detailed || h->yard) && h->detail && h->unit) {
         h->part = PRESSURE;
         cabin_detail(h, ribs);
     }
@@ -376,8 +389,8 @@ static void formation_mesh(Hull *h, bool medium, float power) {
     }
     flush(h);
 }
-void ship(float x, float y, float span, float yaw, float pitch, float roll, int model, float thrust,
-          float time) {
+static void build_ship(bool yard, float x, float y, float span, float yaw, float pitch, float roll, int model,
+                       float thrust, float time) {
     // IDs 7..11 are allied variants of the five flyable hulls.
     // Bit 4 forces the projected silhouette for crowded battle scenes.
     bool compact = (model & 16) != 0;
@@ -387,6 +400,7 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
     if (ally)
         model = model >= 10 ? model - 5 : model - 7;
     Hull h;
+    h.yard = yard;
     h.x = x;
     h.y = y;
     h.k = span / 112.f;
@@ -425,6 +439,15 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
     engine(&h, far, thrust, time);
     center_body(&h, thrust, time);
     engine(&h, -far, thrust, time);
-    if (detailed && span >= 220)
+    if ((detailed || yard) && span >= 220)
         hull_detail(&h);
+}
+
+void ship(float x, float y, float span, float yaw, float pitch, float roll, int model, float thrust,
+          float time) {
+    build_ship(false, x, y, span, yaw, pitch, roll, model, thrust, time);
+}
+void yard_ship(const App *a, float height, float z) {
+    int model = a->p.model;
+    build_ship(true, z, height, 448, 0, .2f, 0, model >= 3 ? model + 2 : model, 0, a->time);
 }

@@ -73,7 +73,7 @@ void room_stream_close(void) {
 void room_begin(const App *a, bool adjacent) {
     camera.eye = (Vec){a->walk.x, 1.62f + a->walk.bob, a->walk.z};
     camera.adjacent = adjacent;
-    camera.room = &rooms[!!a->walk.station];
+    camera.room = &rooms[a->walk.yard ? 2 : !!a->walk.station];
     camera.sill = a->walk.station ? -10.9f : -5.f - deck_extension(a->p.model);
     camera.room->count = 0;
     camera.next = camera.staging.n = 0;
@@ -160,6 +160,26 @@ static void face(const Vec *corners, int first, int u, int v, Vec normal, Color 
         batch[used++] = vertices[i];
         batch[used++] = vertices[i + 1];
     }
+}
+
+// Use the same near plane and depth buffer for the touring deck and the full-size ship.
+void room_hull_face(Vec a, Vec b, Vec c, Vec d, Color color) {
+    Vec p[] = {local(a.x, a.y, a.z), local(b.x, b.y, b.z), local(d.x, d.y, d.z), local(c.x, c.y, c.z)};
+    Vec u = offset(p[1], p[0], -1), v = offset(p[2], p[0], -1);
+    Vec n = {u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+    float length = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+    if (length < 1e-7f || mesh_count >= MAX_MESHES)
+        return;
+    n = offset((Vec){0}, n, (n.z > 0 ? -1 : 1) / length);
+    int start = used;
+    face(p, 0, 1, 2, n, color);
+    if (start == used)
+        return;
+    if (mesh_count && !meshes[mesh_count - 1].monitor &&
+        meshes[mesh_count - 1].first + meshes[mesh_count - 1].count == start)
+        meshes[mesh_count - 1].count += used - start;
+    else
+        meshes[mesh_count++] = (MeshRun){start, used - start, false};
 }
 
 // Conservative camera-space AABB. Expanding it in metres gives the

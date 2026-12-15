@@ -156,7 +156,7 @@ void auto_tick(App *a, Input *in, float dt) {
     s->firing_hold = fmaxf(0, s->firing_hold - dt);
     s->activity = s->mode == COP_FIRE_ONLY && valid(g) ? COP_STANDBY : COP_SEEK;
     if (a->nav || a->market.approach || a->market.clamp_time > 0 || a->spool > 0 || g->hyper > 0 ||
-        a->walk.active || a->op) {
+        (a->walk.active && a->walk.docked) || a->op) {
         s->activity = COP_TRANSIT;
         return;
     }
