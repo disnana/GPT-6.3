@@ -1,5 +1,6 @@
 #pragma once
 #include "arsenal_state.h"
+#include "auto.h"
 #include "battle_state.h"
 #include "bounty_state.h"
 #include "career_state.h"
@@ -55,6 +56,7 @@ typedef struct {
         bool hand;
     } helm;
     Walk walk;
+    AutoState copilot;
     Vec stick;
     unsigned char lod[256];
     struct Attitude {

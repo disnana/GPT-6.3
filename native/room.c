@@ -331,17 +331,49 @@ void room_end(void) {
     r->count = 0;
 }
 
+// In-world wayfinding uses the same depth-tested typography as the cockpit.
+// The lettering is on both faces of the gantry, never mirrored.
+enum { GANTRY = 16 };
+static void transit_board(const App *a, bool reverse) {
+    static const char *const ports[] = {"MERIDIAN", "RING", "UMBRA"};
+    int port = a->page == FLIGHT ? a->mission : a->p.port;
+    Color accent = (Color[]){0x56e6ffff, 0xffad53ff, 0xc399ffff}[port];
+    const Color white = 0xf5fbffff;
+    box(0, 0, 600, 150, 0x061627ff);
+    box(0, 0, 128, 150, accent);
+    text(18, 10, 25, 0x122233ff, "DOCK");
+    text(13, 25, 88, 0x071227ff, "07");
+    text(148, 4, 65, white, ports[port]);
+    // A stylised orbit, with a moving light tracking the local shuttle.
+    float theta = a->time * .72f;
+    ring(540, 52, 33, 3, accent);
+    disk(540, 52, 18, accent);
+    line(492, 71, 588, 33, 4, white);
+    disk(540 + 33 * cosf(theta), 52 + 33 * sinf(theta), 5, white);
+    box(148, 94, 435, 2, 0x577087ff);
+    for (int side = -1; side <= 1; side += 2) {
+        int x = side < 0 ? 159 : 568;
+        line(x, 123, x - side * 12, 112, 5, accent);
+        line(x, 123, x - side * 12, 134, 5, accent);
+        line(x, 123, x - side * 24, 123, 5, accent);
+        const char *destination =
+            reverse ? (side < 0 ? (english ? "HANGAR" : "格納庫") : (english ? "TRADE" : "交易所"))
+                    : (side < 0 ? (english ? "GUILD" : "傭兵ギルド") : (english ? "CREW" : "居住区"));
+        text(side < 0 ? 196 : 528 - measure(29, destination), 101, 29, white, destination);
+    }
+}
+
 // Project the existing text/line batch onto a physical screen in the room.
 // Each vertex retains reciprocal depth for perspective-correct atlas sampling.
 static void monitor(const App *a, int id, Vec center, int side, float width, float height) {
     Vec mid = local(center.x, center.y, center.z);
     if (mid.z < .06f || camera.focal * width < mid.z * 40 || mesh_count >= MAX_MESHES)
         return;
-    Vec h = side ? camera.axis[2] : camera.axis[0];
-    if (side == 1)
+    Vec h = (side == -1 || side == 1) ? camera.axis[2] : camera.axis[0];
+    if (side > 0)
         h = (Vec){-h.x, -h.y, -h.z};
     Vec v = camera.axis[1];
-    if (id >= 6) {
+    if (id >= 6 && id != GANTRY) {
         Mount m = instrument((id - 6) % 5);
         h = offset(offset(offset((Vec){0}, camera.axis[0], m.right.x), camera.axis[1], m.right.y),
                    camera.axis[2], m.right.z);
@@ -351,7 +383,9 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
     if (!visible(mid, (Vec){width / 2, height / 2, width / 2}, 0, 0))
         return;
     int first = used;
-    if (id < 6)
+    if (id == GANTRY)
+        transit_board(a, side == 2);
+    else if (id < 6)
         display_panel(a, id);
     else if (id < 11)
         bridge_panel(a, id - 6);
@@ -367,15 +401,13 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
     }
     int stop = used;
     used = first;
+    float canvas = id == GANTRY ? 150.f : id < 6 ? 330.f : id < 11 ? 220.f : 40.f;
     for (int i = first; i < stop; i += 3) {
         Vertex tri[3];
         bool keep = true;
         for (int j = 0; j < 3; j++) {
             Vertex t = batch[i + j];
-            float dx = (t.x / 600.f - .5f) * width, dy = (.5f - t.y / (id < 6    ? 330.f
-                                                                       : id < 11 ? 220.f
-                                                                                 : 40.f)) *
-                                                         height;
+            float dx = (t.x / 600.f - .5f) * width, dy = (.5f - t.y / canvas) * height;
             Vec p = offset(offset(mid, h, dx), v, dy);
             if (p.z < NEAR_PLANE) {
                 keep = false;
@@ -395,6 +427,10 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
 }
 void room_monitors(const App *a) {
     bool hall = a->walk.station;
+    if (hall && a->p.structures) {
+        bool reverse = camera.eye.z > 1;
+        monitor(a, GANTRY, (Vec){0, 4.46f, reverse ? 1.13f : .87f}, reverse ? 2 : 0, 5.46f, 1.41f);
+    }
     for (int s = -1; s <= 1; s += 2) {
         float x = s * ((hall ? 8.f : 3.2f) - .42f);
         if (hall) {

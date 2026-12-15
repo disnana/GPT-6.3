@@ -17,6 +17,7 @@ void open_ops(App *a, int op) {
     a->notice_until = 0;
 }
 void start_sortie(App *a, int mission) {
+    a->copilot = (AutoState){0};
     memset(&a->crew, 0, sizeof a->crew);
     a->aft_view = a->front_view = false;
     a->tele = (Telemetry){0};
@@ -142,7 +143,12 @@ void operation_screen(App *a) {
 }
 void simulate(App *a, Input in, float dt) {
     Game *g = &a->g;
+    if (a->market.clamp_time > 0) {
+        berth_tick(a, dt);
+        return;
+    }
     crew_ai(a, &in, dt);
+    auto_tick(a, &in, dt);
     if (g->realistic && in.brake == 1) {
         a->nav = 0;
         g->assist = 0;

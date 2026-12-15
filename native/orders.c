@@ -98,6 +98,10 @@ void orders_key(App *a, SDL_Keycode k) {
         audio_event(SOUND_DEPLOY);
         return;
     }
+    if (k == SDLK_INSERT) {
+        auto_key(a);
+        return;
+    }
     int step = a->crew.step;
     if (k == SDLK_9 || k == SDLK_ESCAPE) {
         if (k == SDLK_ESCAPE && step)
@@ -155,6 +159,15 @@ void orders_mouse(App *a, float x, float y, bool click) {
     }
     if (click && x > 322 && x < 531 && y >= 736 && y <= 807) {
         orders_key(a, SDLK_ESCAPE);
+        return;
+    }
+    if (!a->crew.step && click && y >= 462 && y < 518) {
+        if (x >= 330 && x < 790)
+            auto_key(a);
+        else if (x >= 810 && x < 1270) {
+            a->crew.orders = false;
+            berth_request(a);
+        }
         return;
     }
     if (a->crew.step == 2) {
@@ -227,6 +240,14 @@ void orders_draw(const App *a) {
             }
         }
         if (!step) {
+            box(330, 462, 460, 56, 0x12404bff);
+            box(810, 462, 460, 56, 0x15354aff);
+            const char *modes[] = {L("解除", "Off"), L("全自動", "Full"), L("射撃のみ", "Fire only")};
+            text(349, 476, 19, AQUA, L("INS   戦闘AI 切替", "INS   Combat AI"));
+            text(621, 476, 19, GOLD, modes[a->copilot.mode]);
+            text(830, 476, 19, AQUA,
+                 a->market.approach ? L("入港申請を取り消す", "Cancel docking")
+                                    : L("ステーションに着艦して降りる", "Dock and disembark"));
             text(330, 529, 18, AQUA,
                  L("最近の指示    /    R で直前の指示を確認", "Recent orders    /    R to review last"));
             for (int i = 0; i < 3; i++) {

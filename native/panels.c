@@ -43,7 +43,7 @@ static const char *port(int id) {
 
 static void power(const App *a) {
     const Game *g = &a->g;
-    bool dock = a->walk.docked;
+    bool dock = a->walk.docked && a->page != FLIGHT;
     int en = dock ? 100 : (int)g->energy;
     Color tint = en < 25 ? ALERT : AQUA;
     char b[40];
@@ -83,7 +83,7 @@ static void navigation(const App *a) {
     float speed = dock ? 0 : hypotf(hypotf(g->vel.x, g->vel.z), g->vel.y);
     snprintf(b, sizeof b, "%.0f m/s", speed);
     text(26, 78, 53, PALE, b);
-    right(565, 95, 32, AQUA, port(dock ? a->p.port : a->mission));
+    right(565, 95, 32, AQUA, port(a->page == FLIGHT ? a->mission : a->p.port));
     // Heading tape. Do not show the previous flight's heading while docked.
     float deg = dock ? 0 : fmodf(g->yaw * 57.29578f, 360.f) + 360;
     for (int i = -10; i <= 10; i++) {
@@ -172,6 +172,30 @@ static void crew(const App *a) {
     }
 }
 void display_panel(const App *a, int id) {
+    if (a->page == FLIGHT && a->walk.docked && id >= 2 && id <= 5) {
+        const Game *g = &a->g;
+        const char *names[] = {L("Recharge", "電力補給"), L("Guild", "ギルド"), L("Repairs", "船体修理"),
+                               L("Armor", "追加装甲")};
+        frame(names[id - 2], port(a->mission), AQUA);
+        char buf[64];
+        if (id == 3) {
+            snprintf(buf, sizeof buf, "%d", g->kills);
+            row(98, L("Kills", "撃破"), buf, AQUA);
+            snprintf(buf, sizeof buf, "%d", g->rescued);
+            row(170, L("Rescued", "救助"), buf, PALE);
+        } else {
+            float v = id == 2 ? g->energy : id == 4 ? g->hp : g->armor;
+            float limit = id == 5 ? 20 : 100;
+            snprintf(buf, sizeof buf, "%.0f / %.0f", v, limit);
+            row(87, L("Current", "現在値"), buf, PALE);
+            strip(29, 146, 540, v / limit, AQUA);
+            snprintf(buf, sizeof buf, "%d CR", service_price(a, id == 2 ? 3 : id == 4 ? 2 : 6));
+            row(180, L("Cost", "費用"), buf, AMBER);
+        }
+        snprintf(buf, sizeof buf, "%d CR", a->p.credits);
+        row(247, L("Balance", "所持金"), buf, AQUA);
+        return;
+    }
     switch (id) {
     case 0:
         power(a);

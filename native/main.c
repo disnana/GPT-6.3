@@ -40,6 +40,15 @@ static void command(App *a, SDL_Keycode key) {
         walk_key(a, key);
         return;
     }
+    if (a->page == HOME && key == SDLK_p) {
+        walk_enter(a, true);
+        a->walk.station = true;
+        a->walk.z = -8.4f;
+        audio_event(SOUND_SEAL);
+        return;
+    }
+    if (a->page == FLIGHT && a->market.clamp_time > 0 && key != SDLK_ESCAPE)
+        return;
     if (key == SDLK_BACKSPACE && (a->page == HOME || a->page == PAUSE || a->page == FLIGHT)) {
         crew_key(a, key);
         return;
@@ -48,6 +57,14 @@ static void command(App *a, SDL_Keycode key) {
         bool keypad = key >= SDLK_KP_1 && key <= SDLK_KP_PERIOD;
         if ((a->crew.orders && !keypad) || key == SDLK_9) {
             orders_key(a, key);
+            return;
+        }
+        if (key == SDLK_INSERT) {
+            auto_key(a);
+            return;
+        }
+        if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+            berth_request(a);
             return;
         }
         if (key == SDLK_HOME || key == SDLK_END) {
@@ -67,6 +84,8 @@ static void command(App *a, SDL_Keycode key) {
         key = crew_input(a, key);
     }
     if (a->page == FLIGHT && console_key(a, key))
+        return;
+    if (key == SDLK_F10 && a->page == PAUSE && a->market.clamp_time > 0)
         return;
     if (key == SDLK_F10 && (a->page == HOME || a->page == FLIGHT || a->page == PAUSE)) {
         if (a->page == PAUSE)
@@ -163,6 +182,8 @@ static void command(App *a, SDL_Keycode key) {
     }
     if (key == SDLK_g)
         a->spool = 0;
+    if (key == SDLK_TAB)
+        a->copilot.retarget = 4;
     arsenal_key(a, key);
     market_key(a, key);
     if (key == SDLK_l || key == SDLK_c)
@@ -207,7 +228,7 @@ static void tap(App *a, float x, float y, bool press) {
     }
     if (press && !a->op && (a->page == HOME || a->page == PAUSE) && x >= 1024 && x <= 1501 && y >= 573 &&
         y <= 622) {
-        command(a, a->page == PAUSE && x < 1250 ? SDLK_F2 : SDLK_F10);
+        command(a, x < 1250 ? (a->page == PAUSE ? SDLK_F2 : SDLK_p) : SDLK_F10);
         return;
     }
     if (a->page == OPTIONS) {
@@ -487,6 +508,11 @@ static void flight_view(App *a) {
             crew_strip(a, false);
         if (overlay)
             interdict_hud(a);
+        if (!a->crew.orders && !a->market.approach)
+            auto_hud(a);
+    }
+    if (!a->crew.orders) {
+        berth_hud(a);
     }
 }
 static bool frame(App *a, const char *path) {
@@ -552,7 +578,7 @@ static bool frame(App *a, const char *path) {
     }
     return gpu_frame(batch, used,
                      (Sky){a->time, yaw, pitch,
-                           walking && a->walk.docked ? 1 + a->p.port
+                           walking && a->walk.docked ? 1 + (a->page == FLIGHT ? a->mission : a->p.port)
                            : live || walking         ? 1 + a->mission
                                                      : 0,
                            a->p.quality * (detailed ? 1 - a->budget_scale : 1), a->p.glow * .25f,
@@ -564,6 +590,48 @@ static bool frame(App *a, const char *path) {
 }
 // Exercise the same C inputs, settlement code and Rust AI used in live sorties.
 // Each scenario owns disposable coordinates, money and progression.
+static int berth_test(void) {
+    App a = {.preview = true};
+    load_profile(&a);
+    tap(&a, 1100, 599, true);
+    if (!a.walk.active || !a.walk.station || !a.walk.docked)
+        return 1;
+    for (int i = 0; i < 6; i++) {
+        a.p.realistic = i / 3;
+        start_sortie(&a, i % 3);
+        command(&a, SDLK_9);
+        orders_mouse(&a, 650, 486, true);
+        orders_mouse(&a, 905, 486, true);
+        if (a.crew.orders || a.copilot.mode != 1)
+            return 1;
+        if (!a.market.approach || a.nav != 1)
+            return 1;
+        command(&a, SDLK_RETURN);
+        if (a.market.approach || a.nav)
+            return 1;
+        command(&a, SDLK_RETURN);
+        for (int j = 0; j < 1200 && !a.walk.active && a.page == FLIGHT; j++)
+            simulate(&a, (Input){0}, 1.f / 60);
+        if (!a.walk.active || !a.walk.docked || a.page != FLIGHT || a.walk.station || a.nav || a.g.kills) {
+            fprintf(stderr, "berth %d page %d nav %d kills %d time %.2f\n", i, a.page, a.nav, a.g.kills,
+                    a.g.time);
+            return 1;
+        }
+        float t = a.g.time;
+        walk_tick(&a, 0, 0, 1, 0, .8f);
+        if (!a.walk.station)
+            return 1;
+        walk_tick(&a, 0, 0, -1, 0, 1.f);
+        if (a.walk.station || a.g.time != t)
+            return 1;
+        command(&a, SDLK_ESCAPE);
+        simulate(&a, (Input){0}, 1.f / 60);
+        if (a.walk.active || a.g.time <= t || a.g.mission != i % 3)
+            return 1;
+    }
+    return 0;
+}
+
 static int drive_test(void) {
     App run = {.preview = true};
     load_profile(&run);
@@ -1012,7 +1080,53 @@ static bool gallery(App *a) {
     return a->cinematic && frame(a, "orbit.ppm") && !memcmp(&snapshot, &a->g, sizeof snapshot);
 }
 
+static bool dock_gallery(void) {
+    App a = {.preview = true};
+    load_profile(&a);
+    a.p.detailed = a.p.structures = 1;
+    start_sortie(&a, 1);
+    command(&a, SDLK_F6);
+    command(&a, SDLK_INSERT);
+    for (int i = 0; i < 360; i++) {
+        a.time += 1.f / 60;
+        simulate(&a, (Input){0}, 1.f / 60);
+        if (i > 150 && a.copilot.flash > .19f)
+            break;
+    }
+    if (!a.copilot.last_mask || !frame(&a, "auto.ppm"))
+        return false;
+    start_sortie(&a, 1);
+    command(&a, SDLK_RETURN);
+    for (int i = 0; i < 900 && a.market.clamp_time < .45f; i++) {
+        a.time += 1.f / 60;
+        simulate(&a, (Input){0}, 1.f / 60);
+    }
+    if (!a.market.clamp_time || !frame(&a, "docking.ppm"))
+        return false;
+    for (int i = 0; i < 120 && !a.walk.active; i++) {
+        a.time += 1.f / 60;
+        simulate(&a, (Input){0}, 1.f / 60);
+    }
+    if (!a.walk.docked || !frame(&a, "gangway.ppm"))
+        return false;
+    walk_tick(&a, 0, 0, 1, 0, 1.89f);
+    if (!a.walk.station || !frame(&a, "ringport.ppm"))
+        return false;
+    a.walk.x = 6.4f;
+    a.walk.z = 5;
+    a.walk.yaw = 1.5707963f;
+    if (!frame(&a, "service.ppm"))
+        return false;
+    a.page = HOME;
+    a.walk.active = false;
+    a.p.port = 2;
+    command(&a, SDLK_p);
+    return a.walk.station && frame(&a, "umbra.ppm");
+}
+
 static int capture(App *a) {
+    if (!dock_gallery())
+        return 1;
     a->time = 1;
     if (!frame(a, "home.ppm"))
         return 1;
@@ -1081,6 +1195,8 @@ static int test(App *a) {
         fprintf(stderr, #name " failed\n");                                                                  \
         return 1;                                                                                            \
     }
+    CHECK(auto)
+    CHECK(berth)
     CHECK(crew)
     CHECK(crew_ai)
     CHECK(orders)

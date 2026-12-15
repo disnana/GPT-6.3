@@ -266,8 +266,8 @@ void console_draw(const App *a) {
                  "K   Close     [  ]   Sides     ALT + Click   Operate     F12   Display"));
     } else if (g->time < 8) {
         center(800, 114, 16, A,
-               L("9   指示      F1   手元      K   計器展開      F12   副画面",
-                 "9   Orders     F1   Palm     K   Instruments     F12   Display"));
+               L("INS  戦闘AI    ENTER  着艦    9  指示    F1  手元    K  計器    F12  副画面",
+                 "INS  AI    ENTER  Dock    9  Orders    F1  Palm    K  Panels    F12  Display"));
     }
     if (g->counter > 0) {
         box(650, 337, 300, 43, 0x031522ec);

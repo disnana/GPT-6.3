@@ -1,4 +1,5 @@
 #include "interior.h"
+#include <math.h>
 
 // The low byte distinguishes luminous strips (fe) from painted metal (ff).
 #define GAP 0x09121bffu
@@ -183,9 +184,118 @@ static void station_power(int s, Color signal) {
     }
 }
 
-void architectural_detail(const App *a) {
+// The far skyline and guideway are geometry, so the view shifts continuously
+// as the pilot crosses the gallery. The clear central sightline frames traffic.
+static void skyline(int port, Color accent) {
+    for (int side = -1; side <= 1; side += 2) {
+        for (int j = 0; j < 11; ++j) {
+            unsigned seed = 51u * port + 13u * j + (side > 0 ? 8u : 0u);
+            float x = side * (6.f + j * 5.7f);
+            float z = 36 + (seed % 4) * 7;
+            float top = (seed % 11) - 2.f + (j == 2 ? 5 : 0);
+            room_box(x, top - 17, z, 5.4f, 34, 7, CASE);
+            room_box(x, top - .36f, z, 5.8f, .68f, 7.4f, RAIL);
+            room_box(x, top + .41f, z, 3.35f, .89f, 5, GAP);
+            if (seed % 3 == 1) {
+                room_box(x + 1, top + 1.36f, z, 1.1f, 2.6f, 2.6f, RAIL);
+                room_box(x + 1, top + 2.49f, z, 1.15f, .16f, 2.7f, accent);
+                room_box(x + 1, top + 3.8f, z, .17f, 2.48f, .19f, EDGE);
+            }
+            room_box(x - 1, top + 2, z, .16f, 3, .16f, EDGE);
+            room_box(x - 1, top + 3.5f, z, .19f, .22f, .18f, 0xf83120fe);
+            room_box(x, top - .25f, z - 3.73f, 4.85f, .105f, .11f, accent);
+            room_box(x + side * 1.97f, top - 6, z - 3.53f, .34f, 10, .12f, RAIL);
+            for (int row = 0; row < 12; row++) {
+                if ((row + seed) % 5 == 0)
+                    continue;
+                float y = top - 1.45f - row * .78f;
+                room_box(x - side * .84f, y, z - 3.54f, (row + seed) % 4 ? 2.59f : 1.46f, .135f, .10f,
+                         (row + seed) % 3 ? 0x567c9afe : AMBER);
+                room_box(x + side * 1.15f, y, z - 3.54f, .56f, .135f, .10f, row % 4 ? 0x7796acfe : accent);
+            }
+        }
+    }
+    room_box(0, .12f, 23, 240, .60f, 1.06f, RAIL);
+    room_box(0, .34f, 22.4f, 240, .07f, .17f, accent);
+    for (int j = -10; j <= 10; j++)
+        room_box(j * 11, -13, 23, 1.85f, 26, 1.14f, CASE);
+}
+
+// Symmetric cabs and a cosine turnaround keep the tram continuous even
+// when viewed from an extreme angle against the gallery window.
+static void skytrain(float t, Color accent) {
+    float mid = 54 * sinf((t - 2) * .145f);
+    for (int i = -2; i <= 2; ++i) {
+        float x = mid + i * 5.8f;
+        room_box(x, 1.55f, 23, 5.67f, 1.95f, 2.43f, SKIN);
+        room_box(x, 1.8f, 23, 5.70f, .96f, 2.55f, GAP);
+        room_box(x, 1.14f, 23, 5.72f, .19f, 2.5f, accent);
+        room_box(x, 2.57f, 23, 4.15f, .32f, 1.77f, RAIL);
+        room_box(x, .66f, 23, 5.56f, .37f, 2.06f, CASE);
+        for (int k = -2; k <= 2; k++) {
+            room_box(x + k * 1.03f, 1.82f, 21.71f, .80f, .69f, .067f, 0x476683fe);
+            room_box(x + k * 1.03f, 2.09f, 21.67f, .78f, .068f, .052f, LAMP);
+        }
+        if (i == -2 || i == 2) {
+            int dir = i / 2;
+            angled_box((Vec){x + dir * 3.02f, 1.47f, 23}, (Vec){.88f, 1.68f, 2.31f}, 0, 0, dir * .42f, EDGE);
+            room_box(x + dir * 3.03f, 1.04f, 23, 1.1f, .61f, 2.42f, CASE);
+            room_box(x + dir * 3.11f, 1.21f, 21.77f, .73f, .11f, .13f, LAMP);
+        }
+        if (i)
+            room_box(x + (i > 0 ? -2.9f : 2.9f), 1.55f, 23, .23f, 1.7f, 2.14f, CASE);
+    }
+}
+
+// Couriers use the two overhead lanes, above walking and service-counter
+// height. Gentle pitch and roll follow the turnarounds at each end.
+static void courier(float t, int side, Color accent) {
+    float phase = .43f * t + side * 1.7f;
+    float x = side * 4.84f + .55f * sinf(phase), z = 8.65f * cosf(phase);
+    float y = 3.04f + .09f * sinf(t * 2 + side);
+    Mount pod = basis_at((Vec){x, y, z}, atan2f(.55f * cosf(phase), -8.65f * sinf(phase)), .05f * sinf(phase),
+                         .10f * cosf(phase));
+    mount_box(pod, 0, 0, 0, .59f, .37f, .72f, SKIN);
+    mount_box(pod, 0, .048f, .28f, .61f, .22f, .25f, GAP);
+    mount_box(pod, 0, 0, -.38f, .44f, .14f, .08f, CASE);
+    mount_box(pod, 0, .03f, -.43f, .28f, .04f, .04f, AMBER);
+    mount_box(pod, 0, -.33f, 0, .54f, .31f, .57f, OCHRE);
     for (int s = -1; s <= 1; s += 2) {
-        Color signal = s < 0 ? AMBER : AZURE;
+        mount_box(pod, s * .14f, .065f, .417f, .085f, .095f, .038f, accent);
+        mount_box(pod, s * .17f, -.33f, 0, .07f, .34f, .60f, CASE);
+        mount_box(pod, s * .38f, .04f, 0, .27f, .21f, .63f, RAIL);
+        mount_box(pod, s * .42f, -.077f, 0, .19f, .054f, .49f, accent);
+        mount_box(pod, s * .42f, .16f, 0, .16f, .04f, .47f, EDGE);
+    }
+}
+
+static void transit_hall(const App *a, int port, Color accent) {
+    // Departure gantry suspended from the transverse rib at z=1.
+    room_box(0, 4.46f, 1, 5.57f, 1.58f, .24f, GAP);
+    room_box(0, 3.67f, 1, 5.48f, .045f, .25f, accent);
+    for (int s = -1; s <= 1; s += 2) {
+        room_box(s * 2.42f, 5.32f, 1, .14f, .49f, .17f, EDGE);
+        room_box(s * 2.83f, 4.46f, 1, .17f, 1.64f, .36f, RAIL);
+        room_box(s * 2.83f, 4.46f, .81f, .07f, 1.10f, .04f, accent);
+        for (int i = 0; i < 3; i++) {
+            float z = -7 + i * 8;
+            angled_box((Vec){s * 6.35f, 4.63f, z}, (Vec){2.72f, .34f, .35f}, 0, 0, -s * .61f, EDGE);
+            angled_box((Vec){s * 6.35f, 4.57f, z - .19f}, (Vec){2.46f, .063f, .063f}, 0, 0, -s * .61f,
+                       accent);
+        }
+        courier(a->time, s, accent);
+    }
+    skyline(port, accent);
+    skytrain(a->time, accent);
+}
+
+void architectural_detail(const App *a) {
+    int port = a->page == FLIGHT ? a->mission : a->p.port;
+    Color accent = (Color[]){0x39cdf5fe, 0xff8832fe, 0x9658ecfe}[port];
+    if (a->walk.station)
+        transit_hall(a, port, accent);
+    for (int s = -1; s <= 1; s += 2) {
+        Color signal = a->walk.station ? accent : s < 0 ? AMBER : AZURE;
         trunk(s, a->walk.station, signal);
         if (a->walk.station) {
             station_frame(s, signal);

@@ -116,6 +116,70 @@ void walk_tick(App *a, float dx, float dy, float forward, float strafe, float dt
     }
 }
 
+int service_price(const App *a, int op) {
+    float v = op == 2 ? a->g.hp : op == 3 ? a->g.energy : a->g.armor;
+    float limit = op == 6 ? 20 : 100;
+    return (int)ceilf(fmaxf(0, limit - v) * (op == 2 ? .5f : op == 3 ? .2f : 1.5f));
+}
+
+// During a sortie the station services the live ship. Never enter a home
+// operation that could change the active contract, destination or crew.
+static void service(App *a, int op, char *msg, size_t size, bool confirm) {
+    Game *g = &a->g;
+    if (op == 1) {
+        int target = a->bounty.target;
+        if (a->bounty.price && !a->bounty.down && !a->bounty.settled &&
+            (unsigned)target < (unsigned)g->unit_count && g->units[target].hp > 0) {
+            snprintf(msg, size,
+                     confirm ? L("賞金首を追跡対象に設定   /   %d CR", "Bounty selected   /   %d CR")
+                             : L("E   ギルド   /   賞金首を選択   /   報奨 %d CR",
+                                 "E   Guild   /   Select bounty   /   Reward %d CR"),
+                     a->bounty.price);
+            if (confirm) {
+                g->target = target;
+                a->copilot.retarget = 4;
+                a->crew.hold[1] = 4;
+            }
+        } else {
+            int hostiles = 0;
+            for (int i = 0; i < g->unit_count; ++i)
+                hostiles += g->units[i].kind <= 1 && g->units[i].hp > 0;
+            snprintf(msg, size,
+                     L("ギルド情報   /   敵機 %d   撃破 %d   救助 %d",
+                       "Guild intel   /   Hostiles %d   Kills %d   Rescued %d"),
+                     hostiles, g->kills, g->rescued);
+        }
+        return;
+    }
+    float *value = op == 2 ? &g->hp : op == 3 ? &g->energy : &g->armor;
+    float limit = op == 6 ? 20 : 100;
+    const char *name = op == 2   ? L("格納庫・船体修理", "Hangar / Hull repair")
+                       : op == 3 ? L("交易所・電力補給", "Trade / Recharge")
+                                 : L("居住区・整備班の追加装甲", "Crew / Armor plating");
+    if (*value >= limit) {
+        snprintf(msg, size, L("%s   /   最大値 %.0f", "%s   /   Full %.0f"), name, limit);
+        return;
+    }
+    int price = service_price(a, op);
+    if (!confirm) {
+        snprintf(msg, size,
+                 L("E   %s    %.0f → %.0f    /    %d CR    所持 %d CR",
+                   "E   %s    %.0f → %.0f    /    %d CR    Balance %d CR"),
+                 name, *value, limit, price, a->p.credits);
+    } else if (a->p.credits < price) {
+        snprintf(
+            msg, size,
+            L("所持金が不足しています   /   残り %d CR 必要", "Insufficient funds   /   Need %d more CR"),
+            price - a->p.credits);
+    } else {
+        a->p.credits -= price;
+        *value = limit;
+        save_profile(a);
+        snprintf(msg, size, L("%s 完了   /   残高 %d CR", "%s complete   /   Balance %d CR"), name,
+                 a->p.credits);
+    }
+}
+
 void walk_key(App *a, SDL_Keycode key) {
     Walk *w = &a->walk;
     if (!w->active || a->op)
@@ -136,8 +200,14 @@ void walk_key(App *a, SDL_Keycode key) {
             w->yaw = atan2f(-w->x, console_z(c, deck_extension(a->p.model)) - w->z - .3f);
             w->pitch = 0;
         }
-    } else if (w->docked) {
+    } else if (w->docked && a->page != FLIGHT) {
         open_ops(a, c->op);
+    } else if (w->station) {
+        char msg[192];
+        service(a, c->op, msg, sizeof msg, true);
+        notify(a, msg);
+    } else if (w->docked && c->op == 7) {
+        notify(a, L("停泊中   /   操縦席で作戦を再開", "Docked   /   Return to the helm to resume"));
     } else if (c->op == 4) {
         step_game(&a->g, (Input){.action = 3}, 0);
     } else if (c->op == 7) {
@@ -191,9 +261,13 @@ void walk_hud(App *a) {
     plan(a, c);
     box(46, 40, 368, 79, INK);
     box(46, 40, 3, 79, AQUA);
-    text(65, 49, 20, AQUA,
-         w->station ? L("港湾ステーション", "HAVEN   /   Concourse")
-                    : L("船内デッキ", "Ship   /   Flight deck"));
+    const char *ports[] = {L("メリディアン", "Meridian"), L("リング", "Ring"), L("アンブラ", "Umbra")};
+    int port = a->page == FLIGHT ? a->mission : a->p.port;
+    char label[96];
+    snprintf(label, sizeof label, "%s   /   %s",
+             w->station ? L("ステーション", "Station") : L("船内デッキ", "Flight deck"),
+             ports[SDL_clamp(port, 0, 2)]);
+    text(65, 49, 20, AQUA, w->docked ? label : L("船内デッキ", "Ship   /   Flight deck"));
     text(65, 84, 16, DIM,
          w->docked ? L("停泊中   /   連絡口 開放", "Docked   /   Airlock open")
                    : L("航行中   /   一時停止", "In flight   /   Simulation paused"));
@@ -206,7 +280,12 @@ void walk_hud(App *a) {
                                 : w->station ? L("W   自機へ戻る", "W   Board ship")
                                              : L("W   港に降りる", "W   Enter station");
             snprintf(msg, sizeof msg, "%s", label);
-        } else if (!w->docked && c->op == 4) {
+        } else if (a->page == FLIGHT && w->station) {
+            service(a, c->op, msg, sizeof msg, false);
+        } else if (a->page == FLIGHT && w->docked && c->op == 7) {
+            snprintf(msg, sizeof msg, "%s",
+                     L("停泊中   /   操縦席で作戦を再開", "Docked   /   Return to the helm to resume"));
+        } else if ((!w->docked || a->page == FLIGHT) && c->op == 4) {
             const char *modes[] = {L("均等", "Balanced"), L("推進", "Drive"), L("冷却", "Cooling"),
                                    L("防壁", "Shield")};
             snprintf(msg, sizeof msg, L("E   電力配分を変更    /    現在 %s", "E   Cycle power    /    %s"),
@@ -227,8 +306,10 @@ void walk_hud(App *a) {
     }
     const char *help =
         w->station
-            ? L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   自機を向く",
-                "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Face ship")
+            ? L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   自機を向く "
+                "→ W   乗船",
+                "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Face ship → W   "
+                "Board")
             : L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   操縦席へ",
                 "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Return to seat");
     float width = measure(17, help) + 42;
@@ -358,5 +439,36 @@ int walk_test(void) {
     if (a.nav != 1 || a.op)
         return 1;
     walk_key(&a, SDLK_ESCAPE);
-    return w->active;
+    if (w->active)
+        return 1;
+    walk_enter(&a, true);
+    w->z = 0;
+    w->x = 1.7f;
+    w->yaw = PI_F / 2;
+    walk_key(&a, SDLK_e);
+    if (a.nav != 1 || a.op)
+        return 1;
+    w->station = true;
+    a.g.hp = 80;
+    a.g.energy = 50;
+    a.g.armor = 0;
+    a.bounty = (bountyState){.target = 0, .price = 120};
+    a.g.target = -1;
+    a.g.unit_count = 1;
+    a.g.units[0].hp = 100;
+    for (int i = 5; i <= 8; ++i) {
+        w->x = consoles[i].x * .85f;
+        w->z = consoles[i].z;
+        w->yaw = w->x > 0 ? PI_F / 2 : -PI_F / 2;
+        a.p.credits = 0;
+        walk_key(&a, SDLK_e);
+        if (a.op || a.p.credits)
+            return 1;
+        a.p.credits = 50;
+        walk_key(&a, SDLK_e);
+        walk_key(&a, SDLK_e);
+        if (a.op || a.p.credits != (i == 6 ? 50 : i == 8 ? 20 : 40))
+            return 1;
+    }
+    return a.g.hp != 100 || a.g.energy != 100 || a.g.armor != 20 || a.g.target != 0;
 }

@@ -315,10 +315,11 @@ void menu(App *a) {
         text(1046, 525, 19, GOLD,
              english ? "BACKSPACE    Bridge assignments" : "BACKSPACE    ブリッジ配置・担当変更");
         box(1024, 573, 477, 49, 0x06121fea);
+        box(1024, 573, 226, 49, 0x164653e8);
         text(1046, 585, 19, ICE,
-             p == HOME ? (english ? "F10   Board ship   /   Explore port" : "F10   乗船・ステーション探索")
-                       : (english ? "F2   Flight settings      F10   Cabin"
-                                  : "F2   操縦設定       F10   船内を歩く"));
+             p == HOME ? (english ? "P   Enter station" : "P   港に降りる")
+                       : (english ? "F2   Settings" : "F2   操縦設定"));
+        text(1272, 585, 19, PAPER, english ? "F10   Board ship" : "F10   船内を歩く");
     }
     if (p == CONTRACT) {
         const char *modes[] = {"通常作戦", "無限迎撃", "ボス連戦", "軌道戦役"};

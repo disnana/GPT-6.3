@@ -47,8 +47,80 @@ static void navigate(App *a, int nav) {
         a->g.inertia = 0;
     }
 }
+// P is a fly-by resupply. Enter explicitly reserves a berth and hands off
+// to the station tug when the ordinary delivery radius is reached.
+void berth_request(App *a) {
+    marketState *m = &a->market;
+    if (m->approach) {
+        m->approach = false;
+        a->nav = 0;
+        notify(a, english ? "Docking cancelled" : "入港申請を取り消しました");
+        return;
+    }
+    if (a->g.hyper > 0 || a->spool > 0 || a->g.status || a->interdict.left > 0) {
+        notify(a, english ? "Docking unavailable during transit" : "航行制限中は入港できません");
+        return;
+    }
+    a->cinematic = a->free_look = a->front_view = a->aft_view = false;
+    if (a->nav != 1)
+        navigate(a, 1);
+    m->approach = true;
+    audio_event(SOUND_DEPLOY);
+}
+
+#define BERTH_TIME 1.65f
+void berth_tick(App *a, float dt) {
+    marketState *m = &a->market;
+    Game *g = &a->g;
+    m->clamp_time = fminf(BERTH_TIME, m->clamp_time + dt);
+    float t = m->clamp_time / BERTH_TIME;
+    Vec offset = sub(m->capture_pos, haven[a->mission]);
+    float remaining = 1 - .48f * (1 - (1 - t) * (1 - t) * (1 - t));
+    g->pos = add(haven[a->mission], mul(offset, remaining));
+    g->vel = mul(offset, -1.44f * (1 - t) * (1 - t) / BERTH_TIME);
+    g->bank *= expf(-dt * 4);
+    g->roll *= expf(-dt * 4);
+    m->previous = g->pos;
+    if (t < 1)
+        return;
+    m->clamp_time = 0;
+    m->approach = false;
+    g->vel = (Vec){0};
+    a->arsenal.held = a->arsenal.tapped = 0;
+    a->crew.orders = false;
+    a->suppress_click = true;
+    walk_enter(a, true);
+    a->walk.z = -3.55f - deck_extension(a->p.model);
+    a->walk.yaw = 3.14159265f;
+    audio_event(SOUND_SEAL);
+}
+
+void berth_hud(const App *a) {
+    const marketState *m = &a->market;
+    float d = dist(a->g.pos, haven[a->mission]);
+    if (!m->approach && (d >= 104 || a->free_look))
+        return;
+    bool dock = m->clamp_time > 0;
+    int s = a->mission;
+    char buf[160];
+    const char *name = english ? (const char *[]){"MERIDIAN", "RING", "UMBRA"}[s] : port[s];
+    snprintf(buf, sizeof buf, "%s    /    %.0f m", name, d);
+    Color c = tint[s];
+    box(580, 236, 440, 77, 0x041222ea);
+    text(800 - measure(20, buf) / 2, 243, 20, c, buf);
+    const char *action =
+        dock          ? (english ? "Clamps engaged   /   Pressurizing" : "係留完了   /   連絡口を加圧中")
+        : m->approach ? (english ? "Inbound    ENTER   Cancel" : "入港許可   /   自動誘導中     ENTER   解除")
+                      : (english ? "ENTER   Dock and disembark" : "ENTER    着艦して港に降りる");
+    text(800 - measure(17, action) / 2, 278, 17, WHITE, action);
+    float f = dock ? m->clamp_time / BERTH_TIME : SDL_clamp(1 - (d - 104) / 600, 0, 1);
+    box(580, 311, 440 * f, 3, c);
+}
+
 void market_key(App *a, SDL_Keycode key) {
     if (a->page == FLIGHT) {
+        if (key == SDLK_p || (key == SDLK_o && a->p.carrier))
+            a->market.approach = false;
         if (key == SDLK_p)
             navigate(a, 1);
         if (key == SDLK_o) {
@@ -343,6 +415,14 @@ void market_tick(App *a, Input in, float dt) {
     m->kills = g->kills;
     Vec rel = sub(g->pos, haven[s]);
     bool docked = len(rel) < 104;
+    if (m->approach && (a->nav != 1 || g->hyper > 0 || a->spool > 0 || completed || a->interdict.left > 0))
+        m->approach = false;
+    if (docked && m->approach) {
+        m->capture_pos = g->pos;
+        m->clamp_time = .001f;
+        a->cinematic = a->free_look = a->front_view = a->aft_view = a->crew.orders = false;
+        audio_event(SOUND_RETRACT);
+    }
     if (!docked)
         raid(a, dt);
     if (docked) {

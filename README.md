@@ -2,7 +2,13 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.1.0](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.1.0) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.2.0](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.2.0) ・ [日本語の操作ガイド](native/README.md)
+
+[自動戦闘から着艦・下船まで（20秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-docking.mp4)
+
+母港の **P** で港を歩けます。出撃中は **9** の[ブリッジ指示](docs/native-order-list.jpg)で戦闘AIと着艦を操作できます。**Insert** で全自動 → 射撃のみ → 解除。**Enter** で入港を申請し、係留後に **W** で連絡口を通って下船します。
+
+![アンブラ港](docs/native-umbra.jpg)
 
 母港で **E → Tab** を押すと[12種類の装備](docs/native-modules.jpg)を組み替えられます。**I** で[連動射撃](docs/native-linked.jpg)、飛行中に **0** で[個別射撃](docs/native-direct.jpg)を有効にすると、左クリックで連射しながら **1～4** で別の装備を使えます。
 

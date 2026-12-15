@@ -325,6 +325,18 @@ void guide_draw(App *a) {
             if (i == 2)
                 n = &dodge[english];
         }
+        static const Note ai[] = {{"L / SPACE / INS", "自動操縦・戦闘AI",
+                                   "L は操縦補助、SPACE は追尾。INS で全自動 → 射撃のみ → 解除。"},
+                                  {"L / SPACE / INS", "Combat AI",
+                                   "L assist, Space track. Insert cycles full AI, fire only, off."}};
+        static const Note port[] = {
+            {"P / ENTER / O", "港に降りる", "母港は P。飛行中は Enter で自動着艦。P は補給、O は母船。"},
+            {"P / ENTER / O", "Visit station",
+             "P at home. In flight Enter docks, P resupplies, O tracks carrier."}};
+        if (a->row == 0 && i == 4)
+            n = &ai[english];
+        if (a->row == 2 && i == 4)
+            n = &port[english];
         box(96, y, 1408, 62, INK);
         text(122, y + 16, 21, GOLD, n->key);
         text(410, y + 16, 21, CYAN, n->action);
