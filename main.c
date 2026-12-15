@@ -11,6 +11,8 @@ static const Color gold = {248, 207, 132, 255}, fog = {177, 191, 213, 255},
 static Game g;
 enum { TITLE, PLAY, PAUSE, RELICS, FORGE, OPTIONS, GUIDE, HEROES };
 static int special, champion;
+static char mastery[101];
+static int mastered, attempt_hits;
 static int screen, focus, back, capture, saveError;
 static int shards, level[3], music = 6, volume = 7, assist, quality = 1, best;
 static const char *savePath = "godbreak.sav";
@@ -26,6 +28,8 @@ static void save(void) {
   }
   int n = fprintf(fp, "GB1 %d %d %d %d %d %d %d %d %d\n", shards, level[0],
                   level[1], level[2], music, volume, assist, quality, best);
+  if (fprintf(fp, "M1 %s\n", mastery) < 0)
+    n = -1;
   saveError = fclose(fp) != 0 || n < 0;
 }
 static void load(void) {
@@ -35,6 +39,9 @@ static void load(void) {
   int a[9] = {0};
   int n = fscanf(fp, "GB1 %d %d %d %d %d %d %d %d %d", a, a + 1, a + 2, a + 3,
                  a + 4, a + 5, a + 6, a + 7, a + 8);
+  char history[101] = {0};
+  int valid =
+      fscanf(fp, " M1 %100[01]", history) == 1 && strlen(history) == 100;
   fclose(fp);
   if (n != 9)
     return;
@@ -51,6 +58,11 @@ static void load(void) {
   assist = a[6];
   quality = a[7];
   best = a[8];
+  if (valid) {
+    memcpy(mastery, history, 101);
+    for (int j = 0; j < 100; j++)
+      mastered += mastery[j] == '1';
+  }
 }
 void label(const char *s, float x, float y, float size, Color c, int align) {
   if (align >= 0)
@@ -67,6 +79,18 @@ static void start(int mirror) {
   if (mirror)
     action(&g, 7);
   action(&g, 8 + champion);
+  goto_screen(PLAY);
+}
+static void rehearsal(int n) {
+  reset(&g, 71, 0, 0, 0);
+  action(&g, 7);
+  action(&g, 8 + champion);
+  g.phase = 0;
+  attempt_hits = 0;
+  g.practice = (n + 99) % 100 + 1;
+  g.cd = .01f;
+  g.gold = 0;
+  g.mana = 100;
   goto_screen(PLAY);
 }
 static void panel(int top, int h, const char *s) {
@@ -134,6 +158,15 @@ static int menus(float t) {
       label("鏡に映った青い時計を避けろ。老化は回避で解除。", 887, 766, 22,
             WHITE, -1);
     }
+    Rectangle lab = {620, 825, 390, 51};
+    bool hovered = CheckCollisionPointRec(mouse, lab);
+    DrawRectangleRec(lab, hovered ? gold : navy);
+    label("M    鏡の稽古場    /    百の魔術", 815, 838, 21,
+          hovered ? navy : aqua, 0);
+    if (IsKeyPressed(KEY_M) || (hovered && click)) {
+      rehearsal(1);
+      break;
+    }
     if (a == 0 || a == 1) {
       special = a == 1;
       goto_screen(HEROES);
@@ -149,7 +182,7 @@ static int menus(float t) {
       return 1;
     label(TextFormat("星晶  %d     /     最高討伐数  %d", shards, best), 112,
           837, 22, gold, -1);
-    label("F11    全画面切替     /     0.3.0", 1547, 840, 18, fog, 1);
+    label("F11    全画面切替     /     0.5.0", 1547, 840, 18, fog, 1);
     break;
   }
   case HEROES: {
@@ -362,6 +395,26 @@ static int test(void) {
   return 0;
 }
 static void play(V aim, float dt, float t) {
+  if (g.practice) {
+    if (IsKeyPressed(KEY_ESCAPE)) {
+      g.practice = 0;
+      goto_screen(TITLE);
+      return;
+    }
+    int advance = IsKeyPressed(KEY_RIGHT) - IsKeyPressed(KEY_LEFT) +
+                  10 * (IsKeyPressed(KEY_UP) - IsKeyPressed(KEY_DOWN));
+    if (IsKeyPressed(KEY_N)) {
+      for (int j = 1; j <= 100; j++)
+        if (mastery[(g.practice - 1 + j) % 100] == '0') {
+          advance = j;
+          break;
+        }
+    }
+    if (advance || IsKeyPressed(KEY_ENTER)) {
+      rehearsal(g.practice + advance);
+      return;
+    }
+  }
   if (IsKeyPressed(KEY_ESCAPE) && (g.phase < 4 || g.phase >= 7)) {
     goto_screen(PAUSE);
     return;
@@ -436,9 +489,21 @@ static void play(V aim, float dt, float t) {
       steps = 1;
     for (int j = 0; j < steps; j++) {
       int prev = g.phase;
+      float before = g.timer;
       simulate(&g, i, dt / steps);
+      if (g.practice) {
+        if (before <= 0 && g.timer > 0)
+          attempt_hits = g.hits;
+        if (before > 0 && g.timer <= 0 && g.hits == attempt_hits &&
+            mastery[g.practice - 1] != '1') {
+          mastery[g.practice - 1] = '1';
+          mastered++;
+          save();
+          sfx(26);
+        }
+      }
       i.smite = i.sanctuary = i.build = i.dash = i.ult = 0;
-      if (prev == 0 && g.phase == 3) {
+      if (!g.practice && prev == 0 && g.phase == 3) {
         shards += g.stage;
         if (best < g.stage)
           best = g.stage;
@@ -446,6 +511,14 @@ static void play(V aim, float dt, float t) {
       }
     }
     hud(&g, aim, assist);
+    if (g.practice) {
+      DrawRectangle(32, 390, 346, 79, navy);
+      label(TextFormat("無傷達成   %03d / 100", mastered), 49, 398, 20, gold,
+            -1);
+      label(mastery[g.practice - 1] == '1' ? "達成済   /   N  次の未達成へ"
+                                           : "N   次の未達成へ",
+            49, 431, 19, aqua, -1);
+    }
   }
   for (int j = 0; j < 27; j++)
     if (g.events & (1 << j))
@@ -480,6 +553,11 @@ static void showcase(int frame) {
                        .spell = j == 163},
                1.f / 60);
   }
+  if (frame >= 21) {
+    rehearsal((int[]){1, 32, 51, 60, 68, 85, 100}[frame - 21]);
+    for (int j = 0; j < 50; j++)
+      simulate(&g, (Input){0}, 1.f / 60);
+  }
   if (frame == 19 || frame == 20) {
     if (frame == 19) {
       reset(&g, 71, 0, 0, 0);
@@ -487,6 +565,8 @@ static void showcase(int frame) {
       action(&g, 1);
       action(&g, 2);
       action(&g, 5);
+      g.god.tier = 6;
+      g.cd = 2.6f;
       for (int j = 0; j < 215; j++)
         simulate(&g, (Input){.move = {j < 32 ? 1 : 0, j < 55 ? -1 : 0}},
                  1.f / 60);
@@ -512,6 +592,8 @@ static void showcase(int frame) {
     for (int j = 0; j < 2; j++)
       simulate(&g, (Input){.aim = {j ? 6 : -6, 1}, .build = 1}, .01f);
     action(&g, 5);
+    g.god.tier = 6;
+    g.cd = 2.6f;
     for (int j = 0; j < 207; j++)
       simulate(&g,
                (Input){.move = {j < 38 ? 1 : 0, j < 65 ? -1 : 0},
@@ -561,6 +643,7 @@ static void showcase(int frame) {
   }
 }
 int main(int argc, char **argv) {
+  memset(mastery, '0', 100);
   if (argc > 1 && !strcmp(argv[1], "--test"))
     return test();
   if (abi() != sizeof(Game))
@@ -576,7 +659,7 @@ int main(int argc, char **argv) {
 #endif
   boot_begin();
   SetTraceLogCallback(boot_log);
-  TraceLog(LOG_INFO, "GODBREAK 0.3.0 / startup / safe %d", safe_mode);
+  TraceLog(LOG_INFO, "GODBREAK 0.5.0 / startup / safe %d", safe_mode);
   if (!capture)
     load();
   if (safe_mode)
@@ -608,19 +691,20 @@ int main(int argc, char **argv) {
   reset(&g, 71, 0, 0, 0);
   float t = 0;
   int stop = 0;
-  const char *pics[] = {"title.png",    "draft.png",  "plan.png",
-                        "battle.png",   "night.png",  "collection.png",
-                        "forge.png",    "mirror.png", "echo.png",
-                        "knight.png",   "blades.png", "witch.png",
-                        "junction.png", "raid.png",   "moon.png",
-                        "roads.png",    "slayer.png", "judgment.png",
-                        "usurper.png",  "timing.png", "counter.png"};
+  const char *pics[] = {
+      "title.png",    "draft.png",      "plan.png",    "battle.png",
+      "night.png",    "collection.png", "forge.png",   "mirror.png",
+      "echo.png",     "knight.png",     "blades.png",  "witch.png",
+      "junction.png", "raid.png",       "moon.png",    "roads.png",
+      "slayer.png",   "judgment.png",   "usurper.png", "timing.png",
+      "counter.png",  "clock.png",      "blaze.png",   "beacon.png",
+      "dash.png",     "seal.png",       "hunt.png",    "finale.png"};
   for (int frame = 0; !stop && !WindowShouldClose(); frame++) {
     if (capture)
       showcase(frame);
     if (IsKeyPressed(KEY_F11))
       ToggleBorderlessWindowed();
-    if (!capture && !IsWindowFocused() && screen == PLAY &&
+    if (!capture && !g.practice && !IsWindowFocused() && screen == PLAY &&
         (g.phase < 4 || g.phase >= 7))
       goto_screen(PAUSE);
     float dt = capture ? 0 : fminf(.1f, GetFrameTime());

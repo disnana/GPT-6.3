@@ -86,7 +86,7 @@ pub struct Game {
     core: Unit,
     mob: [Unit; 48],
     tower: [Unit; 10],
-    fx: [Effect; 128],
+    fx: [Effect; 160],
     time: f32,
     spawn: f32,
     warn: f32,
@@ -130,6 +130,20 @@ pub struct Game {
     kill_start: i32,
     counter: f32,
     blessing: f32,
+    deck: [u8; 100],
+    left: i32,
+    last_spell: i32,
+    practice: i32,
+    spell: i32,
+    timer: f32,
+    span: f32,
+    condition: i32,
+    met: i32,
+    hits: i32,
+    anchor: V,
+    source: V,
+    title: [u8; 96],
+    hint: [u8; 96],
 }
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -174,14 +188,14 @@ impl Game {
     }
     fn fx(&mut self, k: i32, a: V, b: V, r: f32, t: f32) {
         // Hazard and healing lifetimes drive gameplay. Never overwrite them with particles.
-        let idx = if matches!(k, 10 | 12 | 18 | 19 | 20 | 21 | 22 | 23) {
-            let Some(j) = self.fx[..40].iter().position(|f| f.life <= 0.) else {
+        let idx = if matches!(k, 10 | 12 | 18 | 19 | 20 | 21 | 22 | 23 | 28..=33) {
+            let Some(j) = self.fx[..72].iter().position(|f| f.life <= 0.) else {
                 return;
             };
             j
         } else {
             self.slot = (self.slot + 1) % 88;
-            40 + self.slot as usize
+            72 + self.slot as usize
         };
         self.fx[idx] = Effect {
             a,
@@ -206,6 +220,8 @@ impl Game {
     }
     fn next(&mut self) {
         self.age = 0.;
+        self.timer = 0.;
+        self.condition = 0;
         self.fulfilled = 0;
         self.kill_start = self.kills;
         self.oath = (self.stage - 1) % 3;
@@ -242,7 +258,10 @@ impl Game {
         } else if self.stage % 4 == 0 {
             self.god.kind = 4;
         }
-        self.raid = if self.god.kind != 4 && self.rand(100) < 35 {
+        if self.god.kind == 4 {
+            self.cd = 0.8;
+        }
+        self.raid = if self.god.kind != 4 && self.rand(100) < 45 {
             1
         } else {
             0
@@ -407,9 +426,15 @@ impl Game {
         let radius = 2.45 + 0.09 * wave as f32;
         if self.god.kind == 4 {
             // Lock both positions now. Crossing the centre later cannot retarget the echo.
-            self.cd = self.cd.max(2.55);
+            self.cd = (3.1 - 0.05 * wave as f32).max(2.7);
+            if self.practice > 0 || (self.god.tier - 1) % 6 != 0 {
+                self.cast(self.god.p);
+                self.warn = self.timer;
+                self.cd = self.cd.max(self.timer + 0.18);
+                return;
+            }
             self.warn = 2.;
-            let pattern = (self.god.tier - 2 + (self.stage - 1) % 3) % 3;
+            let pattern = ((self.god.tier - 1) / 6 - 1 + self.stage - 1) % 3;
             self.omen = 4 + pattern;
             if pattern == 1 {
                 // A broken clock face: the gap rotates each cast.
@@ -579,8 +604,8 @@ impl Game {
         self.phase == 0
             && self.dash <= 0.
             && self.god.hp > 0.
-            && self.fx[..40].iter().any(|e| {
-                matches!(e.kind, 10 | 12 | 18 | 21)
+            && self.fx[..72].iter().any(|e| {
+                matches!(e.kind, 10 | 12 | 18 | 21 | 32 | 33)
                     && e.life > 0.
                     && e.life <= 0.24
                     && self.hero.p.dist(e.a) < e.radius
@@ -783,9 +808,7 @@ impl Game {
             u.tick(dt);
             if u.kind == 9 {
                 if u.cd <= 0. {
-                    let q = v(-self.hero.p.x, self.hero.p.z);
-                    self.fx(12, q, q, 2.65, 1.65);
-                    self.fx(10, self.hero.p, self.hero.p, 1.85, 1.05);
+                    self.cast(u.p);
                     u.swing = 1.;
                     u.cd = 4.2;
                     self.emit(8);
@@ -879,7 +902,7 @@ impl Game {
                 self.raid = 2;
                 let p = v(if self.hero.p.x > 0. { -7. } else { 7. }, -4.);
                 let mut u = Unit::new(p, 105. + self.stage as f32 * 24., 9);
-                u.cd = 1.2;
+                u.cd = 0.45;
                 // At three seconds the only existing enemies are the opening waves.
                 if let Some(slot) = self.mob.iter_mut().find(|u| u.hp <= 0.) {
                     *slot = u;
@@ -918,6 +941,7 @@ pub extern "C" fn action(g: &mut Game, key: i32) {
     match (g.phase, key) {
         (1, 7) if g.stage == 1 && g.picks == 2 => {
             g.mirror = 1;
+            g.cd = 0.8;
             g.raid = 0;
             g.god = Unit::new(v(0., -9.), 1650., 4);
             g.gold = 145 + 20 * g.level[2];
@@ -1009,6 +1033,12 @@ pub extern "C" fn cost(g: &Game, p: V) -> i32 {
 }
 #[no_mangle]
 pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
+    if g.practice > 0 {
+        g.hero.hp = g.hero.maxhp;
+        g.core.hp = g.core.maxhp;
+        g.god.hp = g.god.maxhp;
+        g.spawn = 99.;
+    }
     if g.phase == 8 {
         g.death += dt;
         g.shake = (g.shake - 2. * dt).max(0.);
@@ -1022,7 +1052,7 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
             g.god = Unit::new(v(0., -9.), g.god.maxhp * 1.1, 4);
             g.death = 0.;
             g.phase = 0;
-            g.cd = 2.3;
+            g.cd = 0.8;
             g.spawn = 1.2;
             g.omen = 0;
             g.inv = 0.7;
@@ -1053,6 +1083,21 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         g.combo = 0;
     }
     g.warn = (g.warn - dt).max(0.);
+    if g.phase == 0 && g.timer > 0. && g.condition != 0 {
+        g.update_condition(i);
+        if g.timer <= dt {
+            if g.met != 0 {
+                g.solve(g.hero.p);
+            } else {
+                g.penalty();
+            }
+            g.condition = 0;
+        }
+    }
+    g.timer = (g.timer - dt).max(0.);
+    if g.phase == 0 && g.timer > 0. && (i.dash != 0 || i.attack != 0 || i.spell != 0) {
+        g.ritual_input(i);
+    }
     if i.dash != 0 && g.can_counter() {
         g.inv = g.inv.max(0.38);
         g.blast = 0.;
@@ -1062,7 +1107,7 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         g.damage(48, g.god.maxhp * 0.055, false);
         g.emit(25);
     }
-    for j in 0..128 {
+    for j in 0..160 {
         let e = &mut g.fx[j];
         if e.life <= 0. {
             continue;
@@ -1071,11 +1116,33 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         let span = e.life.min(dt);
         e.life -= dt;
         let expired = e.life <= 0.;
+        if matches!(e.kind, 31 | 32) {
+            e.a =
+                e.a.add(e.a.towards(e.b), e.a.dist(e.b) * span / previous_life);
+        } else if e.kind == 33 && previous_life > 0.6 {
+            e.a =
+                e.a.add(e.a.towards(g.hero.p), (3. * span).min(e.a.dist(g.hero.p)));
+            e.b = e.a;
+        }
+        let remaining = e.life;
+        let armed = e.duration - e.life >= 0.5;
         let (p, r, k) = (e.a, e.radius, e.kind);
         if g.phase != 0 {
             continue;
         }
-        if k == 22 && e.life <= 0.75 && previous_life > 0.75 {
+        if expired && matches!(k, 28..=30) {
+            if k == 28 && g.hero.p.dist(p) <= r {
+                g.solve(p);
+            } else {
+                g.penalty();
+            }
+        }
+        if k == 31 && armed && g.hero.p.dist(p) < r && g.inv <= 0. {
+            g.hero.hurt(10. + g.stage as f32);
+            g.inv = 0.55;
+            g.emit(7);
+        }
+        if k == 22 && remaining <= 0.75 && previous_life > 0.75 {
             let d = g.god.maxhp * (0.20 + 0.10 * g.slayer as f32);
             g.damage(48, d, false);
             g.shake = 1.;
@@ -1099,7 +1166,7 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
             g.inv = 0.55;
             g.emit(7);
         }
-        if expired && matches!(k, 10 | 12 | 18 | 21) {
+        if expired && matches!(k, 10 | 12 | 18 | 21 | 32 | 33) {
             if k == 18 && g.hero.p.dist(p) < r && g.inv <= 0. {
                 g.mana = (g.mana - 22.).max(0.);
             }
@@ -1134,6 +1201,8 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         g.age += dt;
         g.encounter(dt);
         if g.phase == 8 {
+            g.timer = 0.;
+            g.condition = 0;
             return;
         }
         g.cd -= dt;
@@ -1146,7 +1215,14 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
             g.attacks();
         }
         g.towers(dt);
-        g.check_oath();
+        if g.practice != 0 {
+            if g.hero.hp < g.hero.maxhp {
+                g.hits += 1;
+            }
+            g.god.hp = g.god.maxhp;
+        } else {
+            g.check_oath();
+        }
         if g.god.hp <= 0. {
             if g.raid == 3 {
                 g.gold += 80;
@@ -1154,7 +1230,7 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
                 g.emit(17);
             }
             g.phase = 3;
-            for e in &mut g.fx[..40] {
+            for e in &mut g.fx[..72] {
                 if e.kind != 22 {
                     *e = Effect::default();
                 }
@@ -1171,6 +1247,7 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         g.emit(12);
     }
 }
+include!("mirror_spells.rs");
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1275,6 +1352,7 @@ mod tests {
         assert_eq!(g.god.kind, 4);
         g.hero.p = v(6., 1.);
         g.phase = 0;
+        g.god.tier = 6;
         g.attacks();
         assert_eq!(g.fx[1].a.x, -6.);
         assert!(g.fx[0].life < g.fx[1].life);
@@ -1531,5 +1609,132 @@ mod tests {
         g.kills += 6;
         g.check_oath();
         assert_eq!((g.core.hp, g.tower[0].hp), (60., 0.));
+    }
+
+    #[test]
+    fn spell_catalogue_is_unique_and_fits_the_arena() {
+        let mut names = std::collections::HashSet::new();
+        let mut shapes = std::collections::HashSet::new();
+        for id in 0..100 {
+            let mut signature = vec![];
+            for p in [v(0., 3.), v(-12.6, 10.6), v(12.6, -8.6), v(4., -3.)] {
+                let marks = script(id, p);
+                assert!(
+                    !marks.is_empty() && marks.len() <= 24,
+                    "{id} {}",
+                    marks.len()
+                );
+                for m in marks {
+                    assert!(
+                        m.a.x.is_finite()
+                            && m.a.z.is_finite()
+                            && m.b.x.is_finite()
+                            && m.b.z.is_finite()
+                    );
+                    assert!(
+                        m.r > 0. && (0.8..=2.65).contains(&m.delay),
+                        "{id} {}",
+                        m.delay
+                    );
+                    if (28..=30).contains(&m.kind) {
+                        assert!(m.a.dist(m.a.bound()) < 0.01);
+                    }
+                    signature.push((
+                        m.kind,
+                        m.a.x.to_bits(),
+                        m.a.z.to_bits(),
+                        m.b.x.to_bits(),
+                        m.b.z.to_bits(),
+                        m.r.to_bits(),
+                        m.delay.to_bits(),
+                    ));
+                }
+            }
+            assert!(shapes.insert(signature), "duplicate script {id}");
+            let mut g = start();
+            g.phase = 0;
+            g.mirror = 1;
+            g.god.kind = 4;
+            g.practice = id + 1;
+            g.cd = 0.;
+            simulate(&mut g, Input::default(), 0.008);
+            assert_eq!(g.spell, id + 1);
+            assert!(names.insert(g.title) && g.title[0] != 0 && g.hint[0] != 0);
+            for _ in 0..340 {
+                simulate(&mut g, Input::default(), 0.008);
+            }
+            assert_eq!(g.phase, 0);
+            assert!(g.timer <= 0.);
+        }
+    }
+    #[test]
+    fn shuffled_spells_persist_across_battles() {
+        let mut g = start();
+        let mut prev = -1;
+        for _ in 0..3 {
+            let mut ids = std::collections::HashSet::new();
+            for i in 0..100 {
+                if i % 4 == 0 {
+                    g.advance();
+                }
+                let id = g.draw_spell();
+                assert_ne!(id, prev);
+                assert!(ids.insert(id));
+                prev = id;
+            }
+        }
+    }
+    #[test]
+    fn ritual_objects_require_the_correct_response() {
+        for kind in 28..=30 {
+            for solve in [false, true] {
+                let mut g = start();
+                g.phase = 0;
+                g.timer = 1.;
+                let q = g.hero.p.add(v(1., 0.), 2.);
+                g.fx(kind, q, q, 0.8, 0.05);
+                if kind == 28 && solve {
+                    g.hero.p = q;
+                }
+                let input = Input {
+                    aim: q,
+                    dash: (solve && kind == 29) as i32,
+                    attack: (solve && kind == 30) as i32,
+                    ..Input::default()
+                };
+                simulate(&mut g, input, 0.01);
+                for _ in 0..6 {
+                    simulate(&mut g, Input::default(), 0.01);
+                }
+                assert_eq!(g.hero.hp == g.hero.maxhp, solve, "{kind}");
+            }
+        }
+    }
+    #[test]
+    fn directive_checks_and_raid_chance() {
+        let mut g = start();
+        g.phase = 0;
+        g.condition = 1;
+        g.timer = 0.01;
+        simulate(
+            &mut g,
+            Input {
+                movement: v(1., 0.),
+                ..Input::default()
+            },
+            0.012,
+        );
+        assert!(g.hero.hp < 150.);
+        g.condition = 7;
+        g.timer = 0.01;
+        g.fx(20, g.hero.p, g.hero.p, 4., 1.);
+        simulate(&mut g, Input::default(), 0.012);
+        assert_eq!(g.met, 1);
+        let mut n = 0;
+        for seed in (1..=20000).step_by(2) {
+            reset(&mut g, seed, 0, 0, 0);
+            n += g.raid;
+        }
+        assert!((4300..4700).contains(&n), "{n}");
     }
 }

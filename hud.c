@@ -183,7 +183,7 @@ static void oath_panel(const Game *g) {
     label(TextFormat("達成  /  %s", prizes[n]), 1176, 219, 21, sea, -1);
     return;
   }
-  if (!g->fulfilled) {
+  if (!g->fulfilled && !g->practice) {
     int total[] = {1, 10, 6};
     int count[] = {0, g->combo, g->kills - g->kill_start};
     plaque(32, 601, 345, 78);
@@ -238,11 +238,53 @@ void hud(Game *g, V aim, int autoaim) {
       label("簒奪者撃破    +80 G    魔力 +35%", 800, 236, 22, brass, 0);
     return;
   }
+  if (g->practice) {
+    plaque(32, 244, 346, 143);
+    label("鏡の稽古場    /    百の魔術", 49, 258, 21, brass, -1);
+    label("左右  技変更     上下  10技移動", 49, 293, 19, ink, -1);
+    label("ENTER  再開     ESC  終了", 49, 323, 19, ink, -1);
+    label(TextFormat("被弾  %d 回", g->hits), 49, 352, 19, sea, -1);
+  }
   oath_panel(g);
+  if (g->timer > 0 || g->practice) {
+    plaque(1174, 103, 394, 110);
+    label(TextFormat("%03d   /   %s", g->spell, g->title), 1191, 113, 22, brass,
+          -1);
+    label(g->hint, 1191, 148, 19, ink, -1);
+    static const char *checks[] = {"",
+                                   "最後は移動を止める",
+                                   "最後は移動キーを押す",
+                                   "最後は照準を術者の逆へ",
+                                   "最後は術者を狙う",
+                                   "開始位置から6m離れる",
+                                   "残り0.38秒でSPACE",
+                                   "最後はRの聖域内へ",
+                                   "最後は攻撃ボタンを離す",
+                                   "術者に右クリック",
+                                   "最後は聖晶核に照準",
+                                   "最後は左右の反対側へ",
+                                   "最後は開始位置に戻る"};
+    int required = 0;
+    float due = 99;
+    for (int j = 0; j < 72; j++) {
+      Effect e = g->fx[j];
+      if (e.kind >= 28 && e.kind <= 30 && e.life > 0 && e.life < due) {
+        due = e.life;
+        required = e.kind;
+      }
+    }
+    const char *rule = required == 28   ? "金の内側で待つ"
+                       : required == 29 ? "紫をSPACEで横切る"
+                       : required == 30 ? "緑に照準を合わせて攻撃"
+                                        : checks[g->condition];
+    label(rule, 1191, 176, 18, g->condition && !g->met ? brass : sea, -1);
+    label(TextFormat("%.2f", g->timer), 1551, 177, 17, ink, 1);
+    meter(1174, 209, 394, 4, g->timer / fmaxf(.01f, g->span), sea, 1);
+  }
   if (g->god.kind == 4 && g->phase == 2) {
     plaque(32, 113, 435, 108);
-    label("青い時計は針が一周すると発動", 48, 126, 21, ink, -1);
-    label("老化で移動速度低下   /   SPACE で解除", 48, 155, 20, sea, -1);
+    label("金は中へ  /  紫は回避で横切る", 48, 126, 21, ink, -1);
+    label("緑は狙って攻撃  /  青は老化", 48, 155, 20, sea, -1);
     label("ENTER    戦闘開始", 48, 183, 23, brass, -1);
   } else if (g->phase == 2) {
     plaque(32, 113, 404, 70);
@@ -250,7 +292,9 @@ void hud(Game *g, V aim, int autoaim) {
                        : "防衛塔を配置して聖晶核を守れ",
           234, 120, 20, ink, 0);
     label("ENTER    戦闘開始", 234, 146, 24, brass, 0);
-  } else if (g->warn > 0) {
+  } else if (g->warn > 0 && g->god.kind != 4 && g->timer > 0) {
+    label(warning(g), 1350, 224, 20, ruby, 0);
+  } else if (g->warn > 0 && g->timer <= 0) {
     DrawRectangle(1220, 102, 258, 38, dusk);
     label(warning(g), 1349, 108, 21, ruby, 0);
     meter(1220, 137, 258, 3, g->warn / (g->god.kind == 4 ? 2.f : 1.45f), ruby,
@@ -273,8 +317,8 @@ void hud(Game *g, V aim, int autoaim) {
     meter(32, 146, 177, 3, g->streak / 2.f, brass, 1);
   }
   if (g->hero.slow > 0) {
-    plaque(1220, 155, 354, 55);
-    label(TextFormat("老化  %.1f 秒   SPACE で解除", g->hero.slow), 1236, 168,
+    plaque(1220, 258, 354, 55);
+    label(TextFormat("老化  %.1f 秒   SPACE で解除", g->hero.slow), 1236, 271,
           22, sea, -1);
   }
   if (g->slayer) {
@@ -299,7 +343,8 @@ void hud(Game *g, V aim, int autoaim) {
   label("WASD  移動      左長押し  連撃", 32, 871, 18, mist, -1);
   label(autoaim ? "F  自動照準 ON" : "F  自動照準 OFF", 363, 871, 18,
         autoaim ? sea : mist, -1);
-  label("TAB  遺物一覧      ESC  一時停止", 800, 871, 18, mist, 0);
+  label(g->practice ? "ESC  稽古を終える" : "TAB  遺物一覧      ESC  一時停止",
+        800, 871, 18, mist, 0);
   label(g->road == 6 ? "R  聖域   /   自身を回復し、近くの聖晶核を修復"
                      : "1 / 2 / 3  塔を選択      E  カーソル位置に建設・強化",
         1568, 871, 18, mist, 1);

@@ -19,7 +19,7 @@ typedef struct {
 } Effect;
 typedef struct {
   Unit hero, god, core, mob[48], tower[10];
-  Effect fx[128];
+  Effect fx[160];
   float time, spawn, warn, cd, dash, inv, blast, mana, death, shake, streak,
       age;
   int stage, gold, kills, combo, phase, selected, offers[3], relic[12], reroll,
@@ -29,6 +29,12 @@ typedef struct {
   int slayer, judgment;
   int oath, fulfilled, kill_start;
   float counter, blessing;
+  uint8_t deck[100];
+  int left, last_spell, practice, spell;
+  float timer, span;
+  int condition, met, hits;
+  V anchor, source;
+  char title[96], hint[96];
 } Game;
 typedef struct {
   V move, aim;

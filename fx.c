@@ -320,15 +320,16 @@ static void starfall(Vector3 p, float r, float u) {
 }
 
 static void omen(Vector3 p, float r, float u) {
-  Color ink = {83, 14, 186, 255};
+  Color ink = {99, 6, 25, 255}, iris = {255, 50, 32, 255};
   pool(p, r, ink, .12f, .36f + .28f * u);
-  arc(p, r, .095f, violet, 1, 0, 2 * PI);
+  arc(p, r, .095f, iris, 1, 0, 2 * PI);
   float hand = PI - 2 * PI * u;
   arc(p, r * .91f, .064f, holy, 1, PI, hand - PI);
   glint(radial(p, hand, r * .88f), .29f, holy, 1);
-  arc(p, r * .91f * u, .064f, rose, .95f, 0, 2 * PI);
-  crest(p, r, u * .47f, violet, .75f, 12);
-  // The lids open as the delay expires. An unlit slit separates the iris halves.
+  arc(p, r * .91f * u, .064f, sun, .95f, 0, 2 * PI);
+  crest(p, r, u * .47f, iris, .75f, 12);
+  // The lids open as the delay expires. An unlit slit separates the iris
+  // halves.
   for (int j = -1; j <= 1; j += 2) {
     Vector3 prev = p;
     prev.x -= r * .66f;
@@ -337,10 +338,10 @@ static void omen(Vector3 p, float r, float u) {
       Vector3 a = p;
       a.x += (2 * f - 1) * .66f * r;
       a.z += j * sinf(f * PI) * r * (.12f + .28f * u);
-      ray(prev, a, .033f, violet, 1);
+      ray(prev, a, .033f, iris, 1);
       prev = a;
     }
-    arc(p, r * (.095f + .18f * u), .066f, rose, 1, j * PI / 2 - 1.21f, 2.42f);
+    arc(p, r * (.095f + .18f * u), .066f, sun, 1, j * PI / 2 - 1.21f, 2.42f);
   }
 }
 
@@ -383,8 +384,8 @@ static void sanctuary(Vector3 p, float r, float u, float t) {
     ray(add(q, up, -.15f), add(q, up, .15f), .033f, aqua, sinf(PI * f));
   }
   float angle = fmodf(t * .64f, 1) * PI / 2;
-  arc(lift(p, r * sinf(angle)), r * cosf(angle), .04f, aqua,
-      .43f * cosf(angle), 0, 2 * PI);
+  arc(lift(p, r * sinf(angle)), r * cosf(angle), .04f, aqua, .43f * cosf(angle),
+      0, 2 * PI);
 }
 
 // The guard is solid obsidian, so temporarily leave the additive pass. Keep
@@ -445,8 +446,10 @@ static void celestial_blade(Vector3 base, float size, float angle, float open,
            s > 0 ? bronze : gold, k, k);
     }
     // Each wing opens from a pivot and carries a pair of hinged talons.
-    Vector3 elbow = blade_pt(pose, s * (1.1f + .34f * open), 5.1f + .57f * open);
-    Vector3 tip = blade_pt(pose, s * (1.68f + .81f * open), 4.2f + 1.67f * open);
+    Vector3 elbow =
+        blade_pt(pose, s * (1.1f + .34f * open), 5.1f + .57f * open);
+    Vector3 tip =
+        blade_pt(pose, s * (1.68f + .81f * open), 4.2f + 1.67f * open);
     for (int j = 0; j < 2; j++) {
       Vector3 a = j ? elbow : root, b = j ? tip : elbow;
       float w = j ? .33f : .53f;
@@ -454,8 +457,8 @@ static void celestial_blade(Vector3 base, float size, float angle, float open,
       facet(a, b, Vector3Scale(axis, w * .73f), slate, black, k);
       Vector3 spur = add(b, axis, .72f + .32f * open);
       facet(a, spur, Vector3Scale(lateral, s * .21f), gold, black, k);
-      facet(add(a, axis, -.24f), add(b, axis, -.63f),
-            Vector3Scale(axis, .14f), bronze, holy, k);
+      facet(add(a, axis, -.24f), add(b, axis, -.63f), Vector3Scale(axis, .14f),
+            bronze, holy, k);
     }
     facet(add(elbow, axis, -.33f), add(elbow, axis, .33f),
           Vector3Scale(lateral, .19f), gold, holy, k);
@@ -561,8 +564,8 @@ static void godslayer_loot(Vector3 p, float u) {
   arc(p, 1.88f * rise, .061f, holy, k, 0, 2 * PI);
   crest(p, 1.88f, u, sun, k, 8);
   glow(lift(tip, 1.6f), 2.14f, sun, .24f * k);
-  celestial_blade(tip, .51f * (.66f + .34f * rise), .18f * sinf(6 * u),
-                  rise, k);
+  celestial_blade(tip, .51f * (.66f + .34f * rise), .18f * sinf(6 * u), rise,
+                  k);
   for (int i = 0; i < 41; i++) {
     float f = fmodf(u * 1.48f + i * .618f, 1), a = i * 2.39996f;
     Vector3 b = radial(lift(p, 6 * (1 - f)), a + u, .62f + .27f * (i % 7));
@@ -608,6 +611,195 @@ static void counterlight(Vector3 from, Vector3 to, float r, float u) {
   glint(impact, r * .8f, holy, sat(1 - 2 * v));
   sparks(impact, r * 1.4f, v, aqua, 15);
 }
+// Suspended behind the caster, leaving the arena floor for strike telegraphs.
+static Vector3 dial(Vector3 p, float x, float y) {
+  p.x += x;
+  return add(p, up, y);
+}
+static void mirror_crown(Vector3 origin, Vector3 target, int kind, float u) {
+  Vector3 c = add(lift(origin, 3.3f), eye, -1.6f);
+  float k = sat(u * 9) * sat((1 - u) * 8);
+  float bloom = .45f + .55f * ease(sat(u * 4)) + .1f * sat((u - .83f) * 6);
+  if (kind == 25) {
+    // Counter-rotating dial, hour cuts and floating slivers of mirror.
+    float r = 4.25f * bloom;
+    for (int i = 0; i < 60; i++) {
+      float a = PI * i / 30 + u, x = cosf(a), y = sinf(a);
+      Vector3 p = dial(c, r * x, r * y);
+      Vector3 q = dial(c, r * cosf(a + PI / 30), r * sinf(a + PI / 30));
+      band(p, q, Vector3Lerp(q, c, .27f), Vector3Lerp(p, c, .27f), violet,
+           .56f * k, 0);
+      ray(p, q, .044f, violet, k);
+      ray(Vector3Lerp(p, c, .03f), Vector3Lerp(p, c, i % 5 ? .072f : .18f),
+          i % 5 ? .015f : .043f, holy, k);
+      if (i % 5)
+        continue;
+      float angle = a - 2.8f * u, h = r + .68f + .24f * sinf(i + 14 * u);
+      Vector3 b = dial(c, h * cosf(angle), h * sinf(angle));
+      Vector3 axis = dial((Vector3){0}, cosf(angle + .44f), sinf(angle + .44f));
+      Vector3 span =
+          Vector3Scale(Vector3CrossProduct(axis, eye), .29f * cosf(i + 8 * u));
+      facet(add(b, axis, -.47f), add(b, axis, .92f), span, pearl, violet, k);
+      glint(b, .58f, rose, k);
+    }
+    for (int i = 0; i < 2; i++) {
+      float a = u * PI * (i ? 2 : -4);
+      ray(c, dial(c, r * sinf(a), r * cosf(a)), .07f, holy, k);
+    }
+  } else if (kind == 26) {
+    // Slit pupils follow the horizontal bearing of the marked position.
+    float gaze = Clamp((target.x - origin.x) * .035f, -.21f, .21f);
+    Vector3 prev = c;
+    for (int i = -4; i <= 4; i++) {
+      float a = i * .385f, x = 7.9f * bloom * sinf(a);
+      Vector3 b = dial(c, x, 4.3f * bloom * cosf(a) - .45f);
+      if (i != -4)
+        ray(prev, b, .066f, red, .7f * k);
+      prev = b;
+      float open = ease(sat(u * 6 - .17f * fabsf((float)i))) * sat((1 - u) * 6);
+      glow(b, 1.92f, red, .85f * k);
+      for (int s = -1; s <= 1; s += 2) {
+        Vector3 last = dial(b, -1.05f, 0);
+        for (int j = 1; j <= 8; j++) {
+          float f = j * .125f;
+          Vector3 edge =
+              dial(b, 2.1f * f - 1.05f, s * open * .51f * sinf(PI * f));
+          ray(last, edge, .036f, s < 0 ? red : sun, k);
+          last = edge;
+        }
+      }
+      Vector3 pupil = dial(b, gaze, 0);
+      facet(add(pupil, up, -.46f * open), add(pupil, up, .46f * open),
+            (Vector3){.16f, 0, 0}, holy, sun, k);
+      glint(pupil, .85f * open, sun, k);
+    }
+  } else {
+    Vector3 prev = c;
+    for (int i = -5; i <= 5; i++) {
+      float a = i * .298f, x = sinf(a), y = cosf(a);
+      Vector3 axis = dial((Vector3){0}, x, y);
+      Vector3 side = dial((Vector3){0}, y, -x);
+      float h = 3.3f * bloom + .23f * sinf(13 * u + i);
+      Vector3 base = dial(c, x * h * 1.28f, y * h - .7f);
+      Vector3 tip = add(base, axis, (i % 2 ? 3.25f : 2.3f) * bloom);
+      facet(base, tip, Vector3Scale(side, .25f), pearl, frost, k);
+      ray(base, tip, .029f, aqua, k);
+      ray(add(base, side, -.52f), add(base, side, .52f), .05f, pearl, k);
+      ray(base, add(base, axis, -.65f), .06f, frost, k);
+      glint(tip, .86f, pearl, k);
+      if (i != -5) {
+        Vector3 m = Vector3Lerp(prev, base, .5f);
+        m = add(m, axis, .38f * sinf(i * 14 + floorf(u * 37)));
+        ray(prev, m, .042f, frost, k);
+        ray(m, base, .042f, aqua, k);
+      }
+      prev = base;
+    }
+  }
+}
+// The outside edge marks the exact trigger radius. The inner band winds
+// clockwise, leaving the centre free for the interaction symbol.
+static void mirror_hazard(int kind, Vector3 p, Vector3 end, float r, float u,
+                          int armed) {
+  const Color mint = {41, 255, 128, 255};
+  Color c = kind == 28   ? sun
+            : kind == 29 ? violet
+            : kind == 30 ? mint
+            : kind == 31 ? (armed ? red : holy)
+            : kind == 32 ? rose
+                         : red;
+  float a = PI + 2 * PI * u;
+  float w = fminf(.085f, r * .085f);
+  pool(p, r, c, .06f, .18f + .16f * u);
+  arc(p, r, w, c, 1, 0, 2 * PI);
+  arc(p, r * .84f, w * .88f, pearl, 1, PI, 2 * PI * u);
+  glint(radial(p, a, r * .8f), .32f, pearl, 1);
+  if (kind == 28) {
+    // A hollow column with four inward-pointing arrows.
+    for (int i = 0; i < 4; i++) {
+      float d = i * PI * .5f;
+      Vector3 tip = radial(p, d, r * .28f);
+      for (int s = -1; s <= 1; s += 2)
+        ray(tip, radial(p, d + s * .35f, r * .61f), .055f, holy, 1);
+      Vector3 foot = radial(p, d + PI * .25f, r * .76f);
+      ray(foot, lift(foot, 2.15f), .034f, sun, .64f);
+      glint(lift(foot, 2.15f * u), .51f, holy, 1);
+    }
+    arc(lift(p, 2.15f), r * .76f, .035f, sun, .76f, 0, 2 * PI);
+    return;
+  }
+  Vector3 b = lift(p, .84f + .13f * sinf(5 * a));
+  if (kind == 29) {
+    arc(lift(p, 1.6f), r * .8f, .048f, violet, .86f, 0, 2 * PI);
+    for (int i = 0; i < 4; i++) {
+      Vector3 foot = radial(p, i * PI / 2, r * .8f);
+      ray(foot, lift(foot, 1.6f), .036f, violet, .85f);
+    }
+    // A split diamond traversed by a double dash chevron.
+    facet(lift(b, -.66f), lift(b, .84f), (Vector3){.49f, 0, 0}, violet, rose,
+          .9f);
+    glow(b, 1.22f, violet, .72f);
+    for (int i = 0; i < 2; i++) {
+      Vector3 tip = dial(b, .18f + i * .45f, 0);
+      ray(dial(tip, -.41f, .37f), tip, .054f, pearl, 1);
+      ray(dial(tip, -.41f, -.37f), tip, .054f, pearl, 1);
+    }
+    return;
+  }
+  if (kind == 30) {
+    // Suspended mint target with a bright bullseye.
+    glow(b, 1.02f, mint, .63f);
+    for (int i = 0; i < 16; i++) {
+      float t = i * PI / 8;
+      Vector3 n = dial((Vector3){0}, cosf(t), sinf(t));
+      ray(add(b, n, .55f),
+          dial(b, .55f * cosf(t + PI / 8), .55f * sinf(t + PI / 8)), .033f,
+          mint, 1);
+      if (!(i % 4))
+        ray(add(b, n, .37f), add(b, n, .83f), .042f, pearl, 1);
+    }
+    glint(b, .39f, pearl, 1);
+    return;
+  }
+  // A short projected trail indicates direction without obscuring distant
+  // tells.
+  Vector3 dir = Vector3Subtract(end, p);
+  dir.y = 0;
+  float length = Vector3Length(dir);
+  if (length > .1f) {
+    dir = Vector3Scale(dir, 1 / length);
+    for (int j = 0; j < 4; j++) {
+      float d = r + .7f * j;
+      if (length > d)
+        ray(add(p, dir, d), add(p, dir, fminf(d + .38f, length)), .044f, c,
+            .86f - .13f * j);
+    }
+  }
+  glow(b, 1.26f, c, 1);
+  if (kind == 31) {
+    for (int i = 0; i < 8; i++) {
+      float t = i * PI / 4 + a * 2;
+      Vector3 axis = dial((Vector3){0}, cosf(t), sinf(t));
+      facet(b, add(b, axis, armed ? .85f : .43f),
+            Vector3Scale(Vector3CrossProduct(axis, eye), .16f), c, holy, 1);
+    }
+  } else if (kind == 32) {
+    // Tumbling mirrored bomb with a descending fuse.
+    facet(lift(b, -.57f), lift(b, .65f), (Vector3){.54f * cosf(a * 3), 0, 0},
+          pearl, rose, 1);
+    ray(b, lift(b, 2.1f * (1 - u)), .036f, sun, 1);
+    glint(lift(b, 2.1f * (1 - u)), .5f, holy, 1);
+  } else {
+    // The tracking eye closes its jaws as detonation approaches.
+    for (int s = -1; s <= 1; s += 2) {
+      Vector3 tip = dial(b, s * (1.2f - .38f * u), 0);
+      for (int h = -1; h <= 1; h += 2)
+        ray(tip, dial(b, 0, h * .43f), .044f, red, 1);
+    }
+    facet(dial(b, 0, -.41f), dial(b, 0, .41f), (Vector3){.15f, 0, 0}, sun, holy,
+          1);
+  }
+}
 void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
                  float t) {
   float u = sat(age), fade = 1 - u, r = fmaxf(.15f, radius);
@@ -615,6 +807,19 @@ void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
   Vector3 a = lift(q, 2.08f), b = lift(p, 1.12f);
   effects_begin();
   switch (kind) {
+  case 28:
+  case 29:
+  case 30:
+  case 31:
+  case 32:
+  case 33:
+    mirror_hazard(kind, q, p, fmaxf(.15f, fabsf(radius)), u, radius >= 0);
+    break;
+  case 25:
+  case 26:
+  case 27:
+    mirror_crown(q, p, kind, u);
+    break;
   case 24:
     counterlight(q, p, r, u);
     break;
@@ -638,6 +843,17 @@ void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
     break;
   case 18:
     omen(p, r, u);
+    break;
+  case 21:
+    pool(p, r, red, .14f, .34f + .24f * u);
+    arc(p, r, .098f, red, 1, 0, 2 * PI);
+    arc(p, r * u, .066f, sun, 1, 0, 2 * PI);
+    arc(p, r * .88f, .052f, holy, 1, PI, 2 * PI * u);
+    for (int j = 0; j < 9; j++) {
+      Vector3 base = radial(p, 2 * PI * j / 9, r * .75f);
+      facet(base, lift(base, .52f + .21f * sinf(13 * t + j)),
+            (Vector3){.14f, 0, 0}, sun, red, .86f);
+    }
     break;
   case 19:
     hellfire(p, r, u, t);

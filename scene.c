@@ -203,13 +203,21 @@ static void particles(Game *g, float t, int title) {
                      GOLD);
       DrawLine3D(point(u.p, 1.9f), point(g->god.p, 4), GOLD);
     }
+  if (!title && g->phase == 0 && (g->condition == 5 || g->condition == 12)) {
+    float radius = g->condition == 5 ? 6.f : 2.5f;
+    for (int j = 0; j < 2; j++)
+      DrawCircle3D(point(g->anchor, .16f), radius + j * .05f,
+                   (Vector3){1, 0, 0}, 90, g->met ? GREEN : GOLD);
+  }
   effects_begin();
   if (!title)
-    for (int i = 0; i < 128; i++) {
+    for (int i = 0; i < 160; i++) {
       Effect f = g->fx[i];
       if (f.life > 0 && f.duration > 0)
-        draw_effect(f.kind == 21 ? 10 : f.kind, point(f.a, 0), point(f.b, 0),
-                    f.radius, 1 - f.life / f.duration, t);
+        draw_effect(f.kind, point(f.a, 0), point(f.b, 0),
+                    (f.kind == 31 && f.duration - f.life < .5f) ? -f.radius
+                                                                : f.radius,
+                    1 - f.life / f.duration, t);
     }
   // Slow motes rise into the high vaults. No simulation RNG is consumed.
   for (int i = 0; i < 230; i++) {
