@@ -8,6 +8,8 @@
 
 [IRIS](docs/native-iris.jpg) ・ [MOLOCH](docs/native-moloch.jpg) ・ [ZENITH](docs/native-zenith.jpg) ・ [AEGIS](docs/native-aegis.jpg)
 
+[個別射撃と同時押し（12秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-direct.mp4)
+
 [新トレーラーを見る（30秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-trailer.mp4) ・ [ATLAS 船内](docs/native-atlas.jpg) ・ [近接視点](docs/native-heavy.jpg)
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で8 m、ATLAS で20 mです。

@@ -111,6 +111,8 @@ jobs:
         run: |
           Compress-Archive -Path Starfall-Windows-x64 -DestinationPath Starfall-Windows-x64.zip
           Expand-Archive Starfall-Windows-x64.zip -DestinationPath "$env:RUNNER_TEMP/flight-check"
+          $extracted = "$env:RUNNER_TEMP/flight-check/Starfall-Windows-x64/starfall.exe"
+          if ((Get-FileHash starfall.exe).Hash -ne (Get-FileHash $extracted).Hash) { throw 'Executable changed in transit' }
           (Get-FileHash Starfall-Windows-x64.zip -Algorithm SHA256).Hash
       - name: Exercise Windows presentation with SwiftShader on the hosted runner
         shell: pwsh
