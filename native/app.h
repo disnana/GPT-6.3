@@ -62,6 +62,7 @@ typedef struct {
     int hud_orbit[3]; // Horizontal position around the seat, in degrees.
     int furniture, annex, prizes, spares; // SF12: home layout and captured hulls.
     int parcel_from, parcel_to, deliveries, race_best[3], port_tier[3]; // SF13
+    int survey[3], deck_hidden, deck_left; // SF14
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -102,6 +103,7 @@ typedef struct {
     Observatory observatory;
     Walk walk, before_inspection;
     int port_ui, port_row;
+    int deck_pin[2]; // zero for automatic guidance, otherwise destination + 1
     PortRace race;
     Walk home_pose, carrier_pose;
     int home_draft;

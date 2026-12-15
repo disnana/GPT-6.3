@@ -46,6 +46,7 @@ void passage_tick(App *, float dt);
 void transit_draw(App *);
 int passage_test(void);
 void ftl_key(App *);
+void ftl_departure(App *);
 void warp_exit(App *a, enum WakeKind kind);
 void ftl_tick(App *, float dt, bool hit);
 int ftl_test(void);

@@ -10,6 +10,10 @@ void port_save(App *a) {
 }
 
 void port_key(App *a, SDL_Keycode key) {
+    if (a->port_ui == DECK_ATLAS) {
+        directory_key(a, key);
+        return;
+    }
     if (key == SDLK_ESCAPE) {
         a->port_ui = 0;
         a->port_row = 0;
@@ -23,6 +27,10 @@ void port_key(App *a, SDL_Keycode key) {
 }
 
 void port_click(App *a, float x, float y) {
+    if (a->port_ui == DECK_ATLAS) {
+        directory_click(a, x, y);
+        return;
+    }
     if (a->port_ui == 1 && x >= 272 && x < 1328) {
         if (y >= 294 && y < 418)
             port_key(a, SDLK_1);
@@ -45,6 +53,10 @@ void port_click(App *a, float x, float y) {
 }
 
 void port_draw(const App *a) {
+    if (a->port_ui == DECK_ATLAS) {
+        directory_draw(a);
+        return;
+    }
     if (a->port_ui == 1)
         dispatch_draw(a);
     else if (a->port_ui == 2)

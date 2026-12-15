@@ -246,14 +246,8 @@ void bazaar_key(App *a, SDL_Keycode key) {
 
 void bazaar_hud(App *a) {
     const Profile *p = &a->p;
-    if (!nearby(a)) {
-        // Add one marker in the free upper-left area of the station map.
-        if (a->walk.station && a->walk.active && !a->op && a->walk.z <= 10.45f) {
-            disk(1381, 75, 3.5f, HONEY);
-            text(1331, 63, 14, HONEY, L("食堂", "Diner"));
-        }
+    if (!nearby(a))
         return;
-    }
     char buf[64];
     box(46, 134, 368, 254, 0x071423ed);
     box(46, 134, 3, 254, HONEY);

@@ -132,6 +132,13 @@ static void command(App *a, SDL_Keycode key) {
         if ((a->console.mask & 4) && voyage_key(a, key))
             return;
     }
+    if (a->voyage.departing && a->market.outbound > 0 && key == SDLK_h) {
+        if (a->voyage.fast) {
+            a->voyage.fast = false;
+            notify(a, english ? "FTL request cancelled" : "超光速の予約を解除");
+        }
+        return;
+    }
     if (a->page == FLIGHT && a->voyage.departing && a->voyage.route && (key == SDLK_SEMICOLON || key == SDLK_BACKSLASH)) {
         a->voyage.departing = false;
         notify(a, english ? "Manual control after departure" : "出港後は手動操縦に切替");
@@ -143,6 +150,14 @@ static void command(App *a, SDL_Keycode key) {
         return;
     }
     if (a->walk.active) {
+        if (!a->walk.yard && !a->crew.orders && key == SDLK_TAB) {
+            directory_open(a);
+            return;
+        }
+        if (a->walk.station && !a->walk.yard && key == SDLK_r) {
+            survey_scan(a);
+            return;
+        }
         bool airborne = a->page == FLIGHT && !a->walk.docked;
         if (airborne && (a->crew.orders || key == SDLK_9)) {
             orders_key(a, key);
@@ -2787,7 +2802,56 @@ static bool services_gallery(void) {
     command(&a, SDLK_ESCAPE);
     return !a.port_ui && a.walk.station && a.walk.active && a.market.moored;
 }
+static bool directory_gallery(void) {
+    App a = {.preview = true};
+    load_profile(&a);
+    a.p.owned = 31;
+    a.p.model = 4;
+    a.p.detailed = 2;
+    a.p.port = 2;
+    a.p.hud_y[2] = -200;
+    a.p.hud_x[2] = 40;
+    free_flight(&a);
+    command(&a, SDLK_F10);
+    command(&a, SDLK_F1);
+    a.walk.z = 0;
+    a.time = 1;
+    console_tick(&a, .5f);
+    command(&a, SDLK_TAB);
+    command(&a, SDLK_DOWN);
+    if (a.port_ui != DECK_ATLAS || !frame(&a, "deck-atlas.ppm"))
+        return false;
+    command(&a, SDLK_RETURN);
+    if (a.port_ui || deck_target(&a) != 1 || !frame(&a, "deck-guide.ppm"))
+        return false;
+    a = (App){.preview = true};
+    load_profile(&a);
+    a.p.detailed = 2;
+    a.p.port = 2;
+    command(&a, SDLK_p);
+    a.time = 1;
+    command(&a, SDLK_TAB);
+    if (!frame(&a, "station-atlas.ppm"))
+        return false;
+    command(&a, SDLK_F3);
+    if (!frame(&a, "station-atlas-en.ppm"))
+        return false;
+    command(&a, SDLK_F3);
+    command(&a, SDLK_ESCAPE);
+    a.walk.x = -6;
+    a.walk.z = 5;
+    a.walk.yaw = -1.57f;
+    command(&a, SDLK_r);
+    if (a.p.survey[2] != 1 || deck_target(&a) != 9 || !frame(&a, "survey.ppm"))
+        return false;
+    a.time += 5;
+    a.walk.x = 0;
+    a.walk.yaw = 0;
+    return frame(&a, "skywalk-guide.ppm");
+}
 static int capture(App *a) {
+    if (!directory_gallery())
+        return 1;
     if (!services_gallery())
         return 1;
     if (!moored_gallery())
@@ -2926,6 +2990,8 @@ static int test(App *a) {
         fprintf(stderr, #name " failed\n");                                                                  \
         return 1;                                                                                            \
     }
+    CHECK(directory)
+    CHECK(survey)
     CHECK(dispatch)
     CHECK(port_parts)
     CHECK(port_race)
@@ -3548,7 +3614,12 @@ int main(int argc, char **argv) {
         }
         if (a.port_ui) {
             mx = my = 0;
-            if (a.port_ui == 3)
+            if (a.port_ui == DECK_ATLAS) {
+                bool station = a.walk.station;
+                deck_step(&a, 0, 0, 0, 0, dt);
+                if (!a.walk.active || a.walk.station != station || a.op)
+                    a.port_ui = 0;
+            } else if (a.port_ui == 3)
                 port_race_tick(&a, dt);
         } else if (a.residence) {
             const Uint8 *k = SDL_GetKeyboardState(NULL);

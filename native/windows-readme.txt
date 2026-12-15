@@ -1,4 +1,14 @@
-STARFALL / ARMADA    Windows x64    0.3.15
+STARFALL / ARMADA    Windows x64    0.3.16
+
+船内とステーションの案内
+
+- 歩行中の Tab で半透明の地図を展開。地図の施設名や右の一覧をクリックするか、上下キーと Enter で目的地を指定します。連絡橋を経由する経路と残りの距離が表示されます。
+- 地図の展開中に P でミニマップの位置を右上・左下に切り替え、I で表示を切り替えます。F1 の手元パネルが重なると反対側に移動します。Delete で手動指定を解除し、Tab または Esc で閉じます。飛行中は船内で地図を見ている間も時間が進みます。
+- ステーションで「調査」の地点へ行き、R で記録を読みます。各港に4地点ずつあり、メリディアン「消えた積荷」、リング「最後の一周」、アンブラ「夜側の灯」を追えます。完了報酬は港ごとに一度だけ受け取れます。現地での再読も可能です。
+
+出港時の超光速航行
+
+F1 で目的港を選んで H で予約した場合、港から220m以上離れて針路と機体状態が整った時点で一度だけ充填を始めます。H で予約を取り消せます。敵の干渉と目的港への接近では従来通り減速します。
 
 ステーションの展望デッキ
 
@@ -25,7 +35,7 @@ F1 で出港計画を開き、目的港を選ばずに「出港のみ」をク�
 - T で乗員を選択し、Y で個別の雑談、U で交代当直を開始・解除。45秒ごとに交代し、イロはダッシュ、ノアは放熱、エナは僚機への指示を支援します。
 - 母港 D → H で購入した自宅へ。F で家具編集、Tab で対象選択、矢印で移動、R で回転、Enter で保存。J → Enter で3,200 CRの専用格納庫を増築。左右で所有機を見比べ、E で搭乗機を選べます。出撃中は見学のみです。
 
-Windows 10 / 11 x64、Vulkan 対応。ZIP をすべて展開し starfall.exe を起動してください。SF12以前のセーブは次回保存時に SF13 へ移行します。旧版では SF13 を読み込めないため、更新前に pilot-rework.dat をバックアップしてください。
+Windows 10 / 11 x64、Vulkan 対応。ZIP をすべて展開し starfall.exe を起動してください。SF13以前のセーブは次回保存時に SF14 へ移行します。旧版では SF14 を読み込めないため、更新前に pilot-rework.dat をバックアップしてください。
 
 
 海辺の家と出港準備
@@ -53,7 +63,7 @@ ZIP 全体を展開して starfall.exe を起動してください。初回起�
 自由航行中は F10 で歩きながら F1 の「超光速」で充填、取消、減速ができます。
 母港で E → Tab で装備変更。I で連動射撃を切替。飛行中は Alt + 1～4 で連動枠を指定。
 飛行中に 0 で 1～4 を個別射撃に切替。左クリックとの併用、同時押し、長押しに対応。
-SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく次回保存時に SF13 に移行します。
+SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく次回保存時に SF14 に移行します。
 機体改修は各機 MK 1 から開始。格納庫で搭乗機を選び、「搭乗機改修」で Enter を押して内容を確認。
 再度 Enter で確定、Esc で取消。各段階で攻撃力 +12% と機種別の効果が加わり、最大 MK 4 です。
 射撃・高熱時の冷却・防壁の自然回復で電力を消費します。電力が0でも基本操縦と通常射撃は可能です。
@@ -101,7 +111,7 @@ Hangar H opens 3D inspection. Left/Right changes the ship, Space runs a launch t
 From home press P and walk straight across the skywalk. E at the far desk, A/D to tune, Space to record.
 In free flight the F1 wrist display lets you engage, cancel and brake FTL while walking.
 Use Esc to go back. Right-click no longer goes back.
-SF8 and both SF9 formats (with or without HUD offsets) as well as SF10 through SF12 upgrade to SF13 on the next save.
+SF8 and both SF9 formats (with or without HUD offsets) as well as SF10 through SF13 upgrade to SF14 on the next save.
 Each hull starts at MK 1. Select your ship in the hangar, then choose Hull refit.
 Enter reviews the cost and Enter again installs the refit. Esc cancels.
 Each step adds 12% base damage and a hull-specific bonus, up to MK 4.
@@ -156,3 +166,4 @@ Hold W facing the ring to ease drift. Release W before capture to cancel assista
 
 Station: press P at home or disembark, then cross the skywalk. Use E at the courier desk on the left, parts exchange on the right or race cabinet further ahead. Esc returns to the deck. Shift + Minus toggles layout tools.
 Open F1 and press semicolon with no destination selected to undock and stop 160 m from the berth. Select the origin row to clear an existing route.
+Tab on foot opens the directory. Click a facility or select with arrows and Enter. P switches map corners, I hides the minimap and Delete clears the destination. R scans at each survey site. H queues FTL on a planned flight and cancels a pending request.

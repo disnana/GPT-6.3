@@ -152,8 +152,51 @@ static bool ready(App *a, bool hit) {
     return false;
 }
 
+static void begin_charge(App *a) {
+    Game *g = &a->g;
+    if (g->hyper || a->spool || !ready(a, false))
+        return;
+    a->spool = a->p.estate == 3 ? .4f : .7f;
+    char msg[128];
+    snprintf(msg, sizeof msg,
+             english ? "Charging   %d EN    /    H to cancel" : "充填中   %d EN    /    H で解除",
+             ftl_cost(g->drive));
+    notify(a, msg);
+}
+
+void ftl_departure(App *a) {
+    Voyage *v = &a->voyage;
+    Game *g = &a->g;
+    if (!v->pending)
+        return;
+    // Only a planned flight may wait for alignment. Never resume a cancelled
+    // or interdicted burn, or arm a stale request on a different route.
+    if (!a->cruising || a->nav != 3 || !v->route || g->status || g->hyper || a->spool ||
+        final_approach(a, 1100) || a->interdict.left > 0) {
+        v->pending = false;
+        return;
+    }
+    if (gravity_well(a) || unsynced(g)) {
+        v->pending = false;
+        notify(a, english ? "FTL request interrupted" : "干渉検知   /   超光速予約解除");
+        return;
+    }
+    if (range_to(g, berth_center(a)) < 220 || heading_cosine(g, a->waypoint) < .985f ||
+        g->drive_cd > 0 || g->warp_cd > 7 || g->energy < ftl_cost(g->drive) || hazard(g))
+        return;
+    v->pending = false;
+    begin_charge(a);
+}
+
 void ftl_key(App *a) {
     Game *g = &a->g;
+    if (a->voyage.pending) {
+        a->voyage.pending = false;
+        if (!g->hyper && !a->spool) {
+            notify(a, english ? "H   /   FTL request cancelled" : "H   /   超光速予約解除");
+            return;
+        }
+    }
     if (g->hyper > 0) {
         disengage(g, a->cruising ? 137 : INFINITY);
         warp_exit(a, WAKE_DRIVE);
@@ -161,14 +204,8 @@ void ftl_key(App *a) {
     } else if (a->spool > 0) {
         a->spool = 0;
         notify(a, english ? "H    /    Charge cancelled" : "H    /    充填解除");
-    } else if (ready(a, false)) {
-        a->spool = a->p.estate == 3 ? .4f : .7f;
-        char msg[128];
-        snprintf(msg, sizeof msg,
-                 english ? "Charging   %d EN    /    H to cancel" : "充填中   %d EN    /    H で解除",
-                 ftl_cost(g->drive));
-        notify(a, msg);
-    }
+    } else
+        begin_charge(a);
 }
 
 void ftl_tick(App *a, float dt, bool hit) {
@@ -282,7 +319,51 @@ static int voyage_drive_test(int drive, bool hold) {
                 : (!a.walk.docked || a.p.port != 2);
 }
 
+static int departure_charge_test(void) {
+    App a = {.preview = true};
+    load_profile(&a);
+    free_flight(&a);
+    a.voyage = (Voyage){.route = 2, .fast = true};
+    a.g.pos = berth_center(&a);
+    clear_berth(&a);
+    ftl_departure(&a);
+    if (!a.voyage.pending || a.spool || a.g.hyper)
+        return 1;
+    ftl_key(&a);
+    if (a.voyage.pending || a.spool || a.g.energy != 100)
+        return 1;
+    a.g.pos = (Vec){3000, 0, 0};
+    a.waypoint = (Vec){3000, 0, 3000};
+    a.g.pitch = 0;
+    a.g.yaw = 1;
+    a.voyage.pending = true;
+    ftl_departure(&a);
+    if (!a.voyage.pending || a.spool)
+        return 1;
+    a.g.yaw = 0;
+    a.g.drive_cd = .2f;
+    ftl_departure(&a);
+    if (!a.voyage.pending || a.spool)
+        return 1;
+    a.g.drive_cd = 0;
+    ftl_departure(&a);
+    if (a.voyage.pending || !a.spool || a.g.energy != 100)
+        return 1;
+    float remaining = a.spool;
+    a.voyage.fast = true;
+    clear_berth(&a);
+    if (a.spool != remaining || a.voyage.pending)
+        return 1;
+    a.spool = 0;
+    a.g.hyper = 1;
+    a.voyage.fast = true;
+    clear_berth(&a);
+    return !a.g.hyper || a.voyage.pending || a.spool;
+}
+
 int ftl_test(void) {
+    if (departure_charge_test())
+        return 1;
     for (int drive = 0; drive < 3; drive++)
         if (voyage_drive_test(drive, false) || voyage_drive_test(drive, true))
             return 1;

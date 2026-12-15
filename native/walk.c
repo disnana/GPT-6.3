@@ -306,87 +306,38 @@ static void center(float x, float y, int size, Color color, const char *s) {
 // the same transform as rendering and picking. Discard the two probe triangles.
 static bool map_obstructed(const App *a) {
     if (a->console.travel[2] <= 0 || a->crew.open || a->crew.orders || a->aboard)
-        return false;
+        return a->p.deck_left;
     int first = used;
     float extra = wrist_height(a);
     box(0, -extra, 460, 260 + extra, WHITE);
     glass_project(a, 2, first);
-    float right = 0, top = 900;
+    float right = 0, top = 900, left = 1600, bottom = 0;
     for (int i = first; i < used; ++i) {
         right = fmaxf(right, batch[i].x);
         top = fminf(top, batch[i].y);
+        bottom = fmaxf(bottom, batch[i].y);
+        left = fminf(left, batch[i].x);
     }
     used = first;
     // Leave clearance for labels and the glowing rim.
-    return right > 1304 && top < 300;
+    return (right > 1170 && top < 306) || (a->p.deck_left && !(left < 430 && bottom > 503));
 }
 
-static void plan(const App *a, const Console *selected) {
-    const Walk *w = &a->walk;
-    const bool move = map_obstructed(a), berth = w->docked && !w->station;
-    // Keep the berth map under the deck status. In space and at the
-    // station this column belongs to engineering and the market.
-    const float cx = move ? (berth ? 164 : 552) : 1438;
-    const float top = move ? (berth ? 134 : 300) : 38;
-    box(cx - 118, top, 236, 220, INK);
-    if (w->station && w->z > 10.45f) {
-        const float k = 5.25f, cy = top + 257;
-        box(cx - 13*k, cy - 43*k, 26*k, 20*k, 0x16405aef);
-        box(cx - 3*k, cy - 23*k, 6*k, 13*k, 0x215575ef);
-        for (int i = 9; i < (int)SDL_arraysize(consoles); i++) {
-            const Console *c = &consoles[i];
-            Color tint = c == selected ? GOLD : WHITE;
-            disk(cx + k*c->x, cy - k*c->z, 3, tint);
-            center(cx + k*c->x, cy - k*c->z - 22, 14, tint, L(c->jp, c->en));
-        }
-        center(cx, top + 197, 14, GOLD, L("↓   港・自機", "↓   Ship"));
-        float x = cx + w->x*k, y = cy - w->z*k, u = sinf(w->yaw), v = cosf(w->yaw);
-        tri(x + 9*u, y - 9*v, x - 4*u + 4*v, y + 4*v + 4*u, x - 4*u - 4*v, y + 4*v - 4*u, AQUA);
-        return;
+Vec deck_point(const App *a, int id) {
+    if ((unsigned)id < SDL_arraysize(consoles)) {
+        const Console *c = &consoles[id];
+        return (Vec){c->x, 0, console_z(c, deck_extension(a->p.model))};
     }
-    float extra = w->station ? 0 : deck_extension(a->p.model);
-    const float k = w->station ? 8.f : 170.f / (10 + extra), cy = top + 110 - extra * .5f * k;
-    float x = (w->station ? 8.f : 3.2f) * k, y = (w->station ? 11.f : 5.f) * k;
-    box(cx - x, cy - y, 2 * x, 2 * y, 0x133554b0);
-    box(cx - x, cy - y, 2 * x, 1, DIM);
-    box(cx - x, cy + y, 2 * x, 1, DIM);
-    box(cx - x, cy - y, 1, 2 * y, DIM);
-    box(cx + x, cy - y, 1, 2 * y, DIM);
-    if (extra > 0) {
-        float half = 1.55f * k;
-        box(cx - half, cy + y, 2 * half, extra * k, 0x245465ff);
-        box(cx - half, cy + y + extra * k, 2 * half, 1, DIM);
-    }
-    for (int i = w->station ? 4 : 0; i < (w->station ? 9 : 4); i++) {
-        const Console *c = &consoles[i];
-        float px = cx + c->x * k, py = cy - console_z(c, extra) * k;
-        Color ink = c == selected ? GOLD : WHITE;
-        disk(px, py, 3.5f, ink);
-        const char *name = L(c->jp, c->en);
-        if (c->x < 0)
-            text(px - measure(14, name) - 7, py - 10, 14, ink, name);
-        else if (c->x > 0)
-            text(px + 7, py - 10, 14, ink, name);
-        else
-            center(px, py + (c->z > 0 ? -23 : 4), 14, ink, name);
-    }
-    if (w->station) {
-        center(cx, top, 14, GOLD, L("↑ 展望デッキ", "↑ Skywalk"));
-        disk(cx + 57, top + 37, 3.5f, AQUA);
-        text(cx + 63, top + 25, 14, AQUA, L("ドック", "Dock"));
-    }
-    if (!w->station) {
-        float aft = cy + 4.73f * k;
-        disk(cx - 2.07f * k, aft, 3, GOLD);
-        disk(cx + 2.07f * k, aft, 3, AQUA);
-        text(cx - 2.07f*k - 7 - measure(14, L("調理台", "Galley")), aft - 9, 14, GOLD, L("調理台", "Galley"));
-        text(cx + 2.07f*k + 7, aft - 9, 14, AQUA, L("娯楽", "Arcade"));
-        if (extra)
-            text(cx + 2.07f*k + 7, aft + 12, 14, WHITE, L("寝台 04", "Bunk 04"));
-    }
-    float px = cx + w->x * k, py = cy - w->z * k, s = sinf(w->yaw), c = cosf(w->yaw);
-    tri(px + 11 * s, py - 11 * c, px - 5 * s + 5 * c, py + 5 * c + 5 * s, px - 5 * s - 5 * c,
-        py + 5 * c - 5 * s, AQUA);
+    const Vec extras[] = {{-7.15f,0,9.12f}, {7.4f,0,9.05f}, {-2.07f,0,-4.73f}, {2.07f,0,-4.73f}};
+    return id >= 15 && id <= 18 ? extras[id-15] : (Vec){0};
+}
+
+const char *deck_label(int id) {
+    if ((unsigned)id < SDL_arraysize(consoles))
+        return L(consoles[id].jp, consoles[id].en);
+    const char *extra[] = {L("食堂","Diner"), L("整備ドック","Dry dock"),
+                           L("調理台","Galley"), L("娯楽","Arcade")};
+    return id >= 15 && id <= 18 ? extra[id-15] : "";
 }
 
 void walk_hud(App *a) {
@@ -394,7 +345,13 @@ void walk_hud(App *a) {
     if (!w->active || a->op)
         return;
     const Console *c = !w->station && quarters_focus(a) ? NULL : focus(a);
-    plan(a, c);
+    if (!a->p.deck_hidden && !a->crew.orders) {
+        bool move = map_obstructed(a);
+        deck_map(a, move ? 46 : 1186, move ? 519 : 40);
+    }
+    if (a->p.deck_hidden)
+        text(1370,48,18,AQUA,L("TAB   地図","TAB   Map"));
+    directory_hint(a);
     box(46, 40, 368, 79, INK);
     box(46, 40, 3, 79, AQUA);
     const char *ports[] = {L("メリディアン", "Meridian"), L("リング", "Ring"), L("アンブラ", "Umbra")};
@@ -414,16 +371,6 @@ void walk_hud(App *a) {
          : a->copilot.mode == 1 ? L("航行中   /   AI操縦   INS 切替", "In flight   /   INS   AI mode")
          : a->copilot.mode == 2 ? L("航行中   /   AI射撃のみ", "In flight   /   Fire only")
                                 : L("航行中   /   戦闘AI 解除", "In flight   /   AI off"));
-    if (w->station && !map_obstructed(a)) {
-        box(46, 128, 368, 75, INK);
-        text(65, 137, 16, AQUA, w->z < 23.5f ? L("連絡橋の先   /   展望デッキ", "Across the skywalk")
-                                            : L("左   港運局     右   市場・レース", "Left: courier   Right: parts & race"));
-        if (a->p.parcel_to) {
-            snprintf(label, sizeof label, L("配送先   %s   /   港運局", "Parcel   /   %s courier"), ports[a->p.parcel_to - 1]);
-            text(65, 169, 16, GOLD, label);
-        } else
-            text(65, 169, 16, DIM, L("配送契約   /   恒久改修   /   軌道レース", "Courier   /   Refits   /   Racing"));
-    }
     ring(800, 450, c ? 7 : 5, 1.5f, c ? GOLD : WHITE);
     disk(800, 450, 1.5f, WHITE);
     if (c) {

@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 
-// SF2 through SF13 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
+// SF2 through SF14 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
 _Static_assert(sizeof(int) == 4 && sizeof(Wing) == 24 && SDL_BYTEORDER == SDL_LIL_ENDIAN,
                "unsupported profile ABI");
 static uint32_t checksum(const Profile *p, size_t size) {
@@ -26,13 +26,15 @@ static void clamp_layout(Profile *p) {
     }
 }
 static bool valid(const Profile *p) {
+    if ((unsigned)p->deck_hidden > 1 || (unsigned)p->deck_left > 1)
+        return false;
     // Port IDs are one-based on an active waybill. Only the pair (0, 0) means no parcel.
     if ((unsigned)p->parcel_from > 3 || (unsigned)p->parcel_to > 3 ||
         ((p->parcel_from == 0) != (p->parcel_to == 0)) || (p->parcel_from && p->parcel_from == p->parcel_to) ||
         (unsigned)p->deliveries > 9999)
         return false;
     for (int i = 0; i < 3; ++i)
-        if ((unsigned)p->race_best[i] > 1000000 || (unsigned)p->port_tier[i] > 3)
+        if ((unsigned)p->race_best[i] > 1000000 || (unsigned)p->port_tier[i] > 3 || (unsigned)p->survey[i] > 4)
             return false;
     if ((unsigned)p->furniture > 0x3fffffffu || (unsigned)p->annex > 1 || (p->annex && p->estate < 2) ||
         (unsigned)p->prizes > 99 || (unsigned)p->spares > 999)
@@ -157,9 +159,10 @@ void load_profile(App *a) {
                       : (ok && !memcmp(magic, "SF10", 4)) ? offsetof(Profile, hud_yaw)
                       : (ok && !memcmp(magic, "SF11", 4)) ? offsetof(Profile, furniture)
                       : (ok && !memcmp(magic, "SF12", 4)) ? offsetof(Profile, parcel_from)
+                      : (ok && !memcmp(magic, "SF13", 4)) ? offsetof(Profile, survey)
                                                           : sizeof p;
         if (ok && size == sizeof p)
-            ok = !memcmp(magic, "SF13", 4);
+            ok = !memcmp(magic, "SF14", 4);
         else if (ok && size == offsetof(Profile, refit)) {
             // Early SF9 builds omitted HUD offsets. Select the exact prefix
             // before checking its checksum.
@@ -198,7 +201,7 @@ void save_profile(App *a) {
         return;
     uint32_t sum = checksum(&a->p, sizeof a->p);
     bool ok =
-        fwrite("SF13", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+        fwrite("SF14", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) == 0 && ok && replace_file(tmp, path) == 0)
         a->save_error = false;
 }
@@ -323,7 +326,20 @@ bool legacy_profile_test(App *a, const char *path) {
         if (valid(&a->p))
             return false;
         a->p.port_tier[i] = 3 - i;
+        for (int n = -1; n <= 5; ++n) {
+            a->p.survey[i] = n;
+            if (valid(&a->p) != (n >= 0 && n <= 4))
+                return false;
+        }
+        a->p.survey[i] = 4 - i;
     }
+    for (int n = -1; n <= 2; ++n) {
+        a->p.deck_hidden = n;
+        if (valid(&a->p) != (n == 0 || n == 1))
+            return false;
+    }
+    a->p.deck_hidden = 1;
+    a->p.deck_left = 1;
     Profile saved = a->p;
     saved.hud_x[0] = -1450;
     saved.hud_x[1] = 1450;
@@ -339,6 +355,12 @@ bool legacy_profile_test(App *a, const char *path) {
     load_profile(a);
     if (a->save_error || memcmp(&saved, &a->p, sizeof saved))
         return false;
+    if (!load_fixture(a, path, "SF13", offsetof(Profile, survey)) || a->p.deck_hidden || a->p.deck_left)
+        return false;
+    for (int i = 0; i < 3; ++i)
+        if (a->p.survey[i])
+            return false;
+    a->p = saved;
     if (!load_fixture(a, path, "SF12", offsetof(Profile, parcel_from)) ||
         a->p.parcel_from || a->p.parcel_to || a->p.deliveries)
         return false;

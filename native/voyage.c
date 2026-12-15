@@ -124,8 +124,11 @@ void clear_berth(App *a) {
     telemetry(a, 1);
     engage_route(a);
     notify(a, L("出港完了   /   目的港へ自動航行", "Clear of port   /   Course engaged"));
-    if (v->fast)
-        ftl_key(a);
+    // Never synthesize H here: it is a toggle and would stop a live drive.
+    v->pending = v->fast && !a->g.hyper && !a->spool;
+    v->fast = false;
+    if (v->pending)
+        notify(a, L("出港完了   /   針路調整中   H で予約解除", "Clear of port   /   Aligning   H to cancel FTL"));
 }
 
 static bool plan_departure(App *a, SDL_Keycode key) {
@@ -209,6 +212,7 @@ bool voyage_key(App *a, SDL_Keycode key) {
     }
     // A running drive stays under manual control. Releasing
     // guidance must not leave a delayed ignition on the previous heading.
+    v->pending = false;
     if (a->nav == 3 && a->spool > 0)
         ftl_key(a);
     if (select || key == SDLK_b) {
@@ -281,6 +285,8 @@ void voyage_tick(App *a, float dt) {
     if (next != a->mission)
         rebase(a, next);
     Voyage *v = &a->voyage;
+    if (v->pending)
+        ftl_departure(a);
     if (v->holding && (a->nav || length(a->g.vel) > .05f))
         v->holding = false;
     const bool arrived = (!a->market.approach || a->market.final_leg) && !a->g.hyper && length(sub(a->g.pos, berth_center(a))) < 104;

@@ -2,7 +2,19 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.15](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.15) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.16](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.16) ・ [日本語の操作ガイド](native/README.md)
+
+## 船内とステーションの案内
+
+- 歩行中の Tab で半透明の地図を展開。地図の施設名や右の一覧をクリックするか、上下キーと Enter で目的地を指定します。連絡橋を経由する経路と残りの距離が表示されます。
+- 地図の展開中に P でミニマップの位置を右上・左下に切り替え、I で表示を切り替えます。F1 の手元パネルが重なると反対側に移動します。Delete で手動指定を解除し、Tab または Esc で閉じます。飛行中は船内で地図を見ている間も時間が進みます。
+- ステーションで「調査」の地点へ行き、R で記録を読みます。各港に4地点ずつあり、メリディアン「消えた積荷」、リング「最後の一周」、アンブラ「夜側の灯」を追えます。完了報酬は港ごとに一度だけ受け取れます。現地での再読も可能です。
+
+## 出港時の超光速航行
+
+F1 で目的港を選んで H で予約した場合、港から220m以上離れて針路と機体状態が整った時点で一度だけ充填を始めます。H で予約を取り消せます。敵の干渉と目的港への接近では従来通り減速します。
+
+[船内HUD](docs/native-deck-guide.jpg) ・ [船内案内](docs/native-deck-atlas.jpg) ・ [港内案内](docs/native-station-atlas.jpg) ・ [現地調査](docs/native-survey.jpg)
 
 ## ステーションの展望デッキ
 
@@ -28,7 +40,7 @@ F1 で出港計画を開き、目的港を選ばずに「出港のみ」をク�
 
 **F10** で離席して、[調理](docs/native-galley.jpg)、[交代当直](docs/native-crew-watch.jpg)、[動力炉での修理](docs/native-repairs.jpg)ができます。手元の **F1** から[通信・補給](docs/native-comms.jpg)と[重艦の拿捕・解体・復元](docs/native-prizes.jpg)へ。自宅では **F** で[家具を配置](docs/native-furniture.jpg)、**J** で[専用格納庫](docs/native-annex.jpg)を増築できます。
 
-更新前にセーブをバックアップしてください。旧版は新しい SF13 形式を読み込めません。
+更新前にセーブをバックアップしてください。旧版は新しい SF14 形式を読み込めません。
 
 母港の **F1** から目的地を設定し、船内を歩いたまま自動出港できます。[出港からワープ復帰・自動着艦までの映像（音声付き・巡航の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.11/docs/native-autovoyage.mp4)
 
@@ -90,7 +102,7 @@ F1 で出港計画を開き、目的港を選ばずに「出港のみ」をク�
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.15 は **SF13** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
+v0.3.16 は **SF14** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 
