@@ -151,8 +151,8 @@ bool helm_lit(const App *a, int i) {
         return g->hyper > 0 || a->spool > 0;
     case SDLK_y:
         return g->formation != 0;
-    case SDLK_z:
-        return g->order;
+    case SDLK_9:
+        return a->crew.orders;
     case SDLK_m:
         return a->p.range != 3;
     case SDLK_TAB:
@@ -217,6 +217,14 @@ int helm_test(void) {
         if (helm_focus(&a) != n || helm_select(&a) != actions[n].key)
             return 1;
     }
+    a.g.pivot = 1;
+    if (helm_lit(&a, 11))
+        return 1;
+    a.crew.orders = true;
+    if (!helm_lit(&a, 11))
+        return 1;
+    a.crew.orders = false;
+    a.g.pivot = 0;
     a.look_yaw = a.look_pitch = 0;
     for (int f = 0; f < 3; f++) {
         a.g.focal = (float[]){500, 730, 1010}[f];
