@@ -2,6 +2,8 @@
 
 ## ネイティブ移植版
 
+v0.3.15 は SF13 継続。目的港未指定の自動出港は voyage.departing && !voyage.route。launch_tick の速度を位置の時間微分に合わせ、港外で停止。undock_test と home-max の日英キャプチャを追加。
+
 v0.3.14 は SF13。port_ui は歩行を維持したまま端末に入力を限定。港運局、部品市場、軌道レースを services_gallery で検証。port_tier は simulate から Rust へ同期。Alt とマイナス単独はポインター専用、Shift＋マイナスで配置調整。
 
 v0.3.13 は SF12 継続。係留時は berth_pose で位置・姿勢・僚機の待機隊形を確定。HOME からの船内散策では描画用コピーだけに適用。moored_gallery でアンブラの F1 → F10 のドック姿勢・視差と配置調整を検査。ポインターの自動表示と console_editing は別。

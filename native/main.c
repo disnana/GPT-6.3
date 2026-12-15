@@ -132,7 +132,7 @@ static void command(App *a, SDL_Keycode key) {
         if ((a->console.mask & 4) && voyage_key(a, key))
             return;
     }
-    if (a->page == FLIGHT && a->voyage.departing && (key == SDLK_SEMICOLON || key == SDLK_BACKSLASH)) {
+    if (a->page == FLIGHT && a->voyage.departing && a->voyage.route && (key == SDLK_SEMICOLON || key == SDLK_BACKSLASH)) {
         a->voyage.departing = false;
         notify(a, english ? "Manual control after departure" : "出港後は手動操縦に切替");
         return;
@@ -1111,6 +1111,39 @@ static int berth_test(void) {
     return 0;
 }
 
+static int undock_test(void) {
+    for (int i = 0; i < 12; ++i) {
+        App a = {.preview = true};
+        load_profile(&a);
+        int port = a.p.port = i % 3;
+        a.p.realistic = i / 6;
+        bool deck = (i / 3) % 2;
+        if (deck)
+            command(&a, SDLK_F10);
+        command(&a, SDLK_F1);
+        command(&a, SDLK_b);
+        command(&a, SDLK_h);
+        command(&a, SDLK_F13 + port);
+        if (a.voyage.route || a.voyage.fast)
+            return 1;
+        command(&a, SDLK_SEMICOLON);
+        if (!a.voyage.departing || !a.market.outbound)
+            return 1;
+        for (int j = 0; j < 80; ++j) {
+            if (deck)
+                deck_step(&a, 0, 0, 0, 0, .05f);
+            else
+                simulate(&a, (Input){0}, .05f);
+        }
+        Vec v = a.g.vel;
+        if (a.walk.active != deck || a.walk.docked || a.market.moored || a.market.outbound ||
+            a.voyage.departing || a.voyage.route || a.nav || a.g.hyper || a.spool ||
+            a.mission != port || fabsf(voyage_range(&a, port) - 160) > .5f ||
+            fabsf(v.x) + fabsf(v.y) + fabsf(v.z) > .1f)
+            return 1;
+    }
+    return 0;
+}
 static int departure_test(void) {
     for (int i = 0; i < 4; ++i) {
         App a = {.preview = true};
@@ -1122,9 +1155,6 @@ static int departure_test(void) {
         command(&a, SDLK_F1);
         console_tick(&a, .3f);
         if (!preflight(&a) || !wrist_navigation(&a) || !(a.console.mask & 4))
-            return 1;
-        command(&a, SDLK_SEMICOLON);
-        if (!preflight(&a))
             return 1;
         command(&a, SDLK_F13 + dest);
         if (fast)
@@ -2773,6 +2803,32 @@ static int capture(App *a) {
     a->time = 1;
     if (!frame(a, "home.ppm"))
         return 1;
+    {
+        App veteran = *a;
+        veteran.p.count = 120;
+        veteran.p.owned = 31;
+        veteran.p.model = 4;
+        veteran.p.rep = veteran.p.credits = 9999999;
+        veteran.p.missions = 999999;
+        veteran.p.detailed = 2;
+        for (int i = 0; i < veteran.p.count; i++)
+            veteran.p.wing[i].active = 1;
+        if (!frame(&veteran, "home-max.ppm"))
+            return 1;
+        veteran.p.language = 1;
+        if (!frame(&veteran, "home-max-en.ppm"))
+            return 1;
+        veteran.p.language = 0;
+        tap(&veteran, 700, 60, true);
+        command(&veteran, SDLK_SEMICOLON);
+        for (int i = 0; i < 43; ++i) {
+            veteran.time += .05f;
+            console_tick(&veteran, .05f);
+            simulate(&veteran, (Input){0}, .05f);
+        }
+        if (!veteran.voyage.departing || !frame(&veteran, "undock.ppm"))
+            return 1;
+    }
     command(a, SDLK_RETURN);
     a->time += 1;
     if (!frame(a, "contracts.ppm"))
@@ -2887,6 +2943,7 @@ static int test(App *a) {
     CHECK(auto)
     CHECK(quarters)
     CHECK(voyage)
+    CHECK(undock)
     CHECK(departure)
     CHECK(recovery)
     CHECK(residence)

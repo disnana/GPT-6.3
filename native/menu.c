@@ -448,9 +448,20 @@ void menu(App *a) {
         text(100, 276, 22, ICE, buf);
     }
     if (p == HOME) {
-        snprintf(buf, sizeof buf, "傭兵 %c    /    僚機  %d    /    信用  %d", "FEDCBAS"[grade(a)],
-                 fleet_active(a), a -> p.rep);
-        text(525, 52, 18, ICE, buf);
+        // Keep the roster below the header, inside the width of the menu column.
+        box(96, 103, 435, 39, 0x071827df);
+        box(96, 103, 3, 39, ICE);
+        box(207, 113, 1, 19, 0x95b3c266);
+        box(340, 113, 1, 19, 0x95b3c266);
+        text(111, 112, 16, DIM, english ? "Rank" : "傭兵");
+        snprintf(buf, sizeof buf, "%c", "FEDCBAS"[grade(a)]);
+        right(191, 110, 19, GOLD, buf);
+        text(223, 112, 16, DIM, english ? "Wing" : "僚機");
+        snprintf(buf, sizeof buf, "%d", fleet_active(a));
+        right(324, 110, 19, ICE, buf);
+        text(356, 112, 16, DIM, english ? "Rep" : "信用");
+        snprintf(buf, sizeof buf, "%d", a->p.rep);
+        right(516, 110, 19, ICE, buf);
         box(1024, 633, 477, 47, 0x06121fea);
         text(1047, 643, 19, ICE,
              english ? "N   Star chart        D   Home & crew"

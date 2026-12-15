@@ -312,7 +312,7 @@ SDL_Keycode console_hit(App *a, float x, float y) {
     if (i == 2) {
         SDL_Keycode route = wrist_nav_hit(a, u, v);
         if (route) {
-            c->hover = route == SDLK_h ? 22 : route == SDLK_SEMICOLON ? 21 : 17 + route - SDLK_F13;
+            c->hover = route == SDLK_b ? 20 : route == SDLK_h ? 22 : route == SDLK_SEMICOLON ? 21 : 17 + route - SDLK_F13;
             return route;
         }
         if (u >= 395 && v >= 0 && v < 56) {
@@ -723,7 +723,7 @@ int console_test(void) {
     const struct {
         int u, v;
         SDL_Keycode key;
-    } picks[] = {{155, -192, 0}, {155, -146, SDLK_F14}, {230, -44, SDLK_h},
+    } picks[] = {{155, -192, SDLK_F13}, {155, -146, SDLK_F14}, {230, -44, SDLK_h},
                  {370, -44, SDLK_SEMICOLON}, {60, 204, 0}, {421, 24, SDLK_F1}};
     for (int mode = 0; mode < 3; ++mode) {
         a = (App){.page = mode == 2 ? HOME : FLIGHT, .cruising = mode != 2,
@@ -752,6 +752,13 @@ int console_test(void) {
         for (size_t i = 0; i < SDL_arraysize(picks); ++i)
             if (!wrist_click_test(&a, picks[i].u, picks[i].v, picks[i].key))
                 return 1;
+        a.voyage.route = 0;
+        if (!wrist_click_test(&a, 370, -44, SDLK_SEMICOLON) ||
+            !wrist_click_test(&a, 90, -44, SDLK_b) || !wrist_click_test(&a, 230, -44, 0))
+            return 1;
+        a.walk.hatch = .5f;
+        if (!wrist_click_test(&a, 370, -44, 0))
+            return 1;
     }
     // The tab must win over header dragging. The supplies replace the
     // power buttons, including the dead space between adjacent controls.

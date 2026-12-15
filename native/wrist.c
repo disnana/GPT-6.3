@@ -64,11 +64,13 @@ SDL_Keycode wrist_nav_hit(const App *a, float u, float v) {
             v >= nav_buttons[i].y && v < nav_buttons[i].y + nav_buttons[i].height) {
             SDL_Keycode key = nav_buttons[i].key;
             if (preflight(a)) {
-                int origin = departure_port(a);
-                if (key == SDLK_F13 + origin)
-                    return 0;
-                if (key == SDLK_SEMICOLON && (!hatch_sealed(a) || !a->voyage.route ||
-                                               a->voyage.route == origin + 1))
+                if (!a->voyage.route || a->voyage.route == departure_port(a) + 1) {
+                    if (key == SDLK_F16)
+                        return SDLK_b;
+                    if (key == SDLK_h)
+                        return 0;
+                }
+                if (key == SDLK_SEMICOLON && !hatch_sealed(a))
                     return 0;
             }
             return key == SDLK_h && drive_locked(a) ? 0 : key;
@@ -143,7 +145,8 @@ static void navigation_leaf(const App *a) {
     int selected = inbound ? a->mission : v->route - 1;
     if (plan && selected == origin)
         selected = -1;
-    const bool ready = plan && selected >= 0 && hatch_sealed(a);
+    const bool local = plan && selected < 0;
+    const bool ready = plan && hatch_sealed(a);
     const Color muted = 0x9cbdd7ff;
     const float top = -NAV_HEIGHT;
     box(0, top, 460, NAV_HEIGHT - 10, 0x031728ed);
@@ -159,8 +162,8 @@ static void navigation_leaf(const App *a) {
     if (plan) {
         const char *status = a->walk.equalize ? L("気圧調整中", "Equalizing")
                              : !hatch_sealed(a) ? L("ハッチを閉鎖", "Seal airlock")
-                             : ready ? L("出港準備完了", "Launch ready")
-                                     : L("目的港を選択", "Select port");
+                             : local ? L("港外で停船", "Hold outside")
+                                     : L("出港準備完了", "Launch ready");
         snprintf(eta, sizeof eta, "%s", status);
     } else if (inbound)
         snprintf(eta, sizeof eta, "%s", L("着艦誘導中", "Docking"));
@@ -177,8 +180,16 @@ static void navigation_leaf(const App *a) {
     for (int i = 0; i < (int)SDL_arraysize(nav_buttons); ++i) {
         float x = nav_buttons[i].x, y = nav_buttons[i].y, w = nav_buttons[i].width;
         bool hover = a->console.hover == 17 + i;
+        if (local && i == 3) {
+            box(x, y, w, 56, hover ? 0x326285ee : 0x123450da);
+            label(x + w / 2, y + 13, 19, hover ? WHITE : CYAN, L("B  目的港", "B  Route"));
+            continue;
+        }
         if (nav_buttons[i].key == SDLK_h) {
-            drive_button(a, x, y, w, hover);
+            if (local)
+                label(x + w / 2, y + 13, 18, muted, L("停船 160 m", "Hold 160 m"));
+            else
+                drive_button(a, x, y, w, hover);
             continue;
         }
         bool accent = i < 3 ? i == selected : i == 4 && running;
@@ -187,7 +198,7 @@ static void navigation_leaf(const App *a) {
         if (plan && nav_buttons[i].key == SDLK_SEMICOLON) {
             if (ready)
                 box(x, y, w, 56, hover ? WHITE : CYAN);
-            label(x + w / 2, y + 13, 20, ready ? 0x061a2aff : muted, L(";  自動出港", ";  Launch"));
+            label(x + w / 2, y + 13, 20, ready ? 0x061a2aff : muted, local ? L(";  出港のみ", ";  Undock") : L(";  自動出港", ";  Launch"));
             continue;
         }
         if (i >= 3) {
@@ -217,16 +228,14 @@ static void navigation_leaf(const App *a) {
         field(61, y + 5, 23, 162, accent || hover ? WHITE : muted, ports[i][english]);
         if (a->p.parcel_to == i + 1) {
             box(25, y + 10, 9, 16, AMBER);
-            if (plan && i == origin) {
-                field(226, y + 9, 17, 62, AMBER, L("納品", "Claim"));
-                field(345, y + 6, 21, 86, muted, L("係留中", "Moored"));
-                continue;
-            }
         }
         if (plan && i == origin) {
             disk(39, cy, 4, CYAN);
-            field(226, y + 9, 17, 62, CYAN, L("出港地", "Origin"));
-            field(345, y + 6, 21, 86, muted, L("係留中", "Moored"));
+            bool claim = a->p.parcel_to == i + 1;
+            field(226, y + 9, 17, 62, claim ? AMBER : CYAN,
+                  claim ? L("納品", "Claim") : L("出港地", "Origin"));
+            field(326, y + 6, 20, 105, local ? muted : CYAN,
+                  local ? L("係留中", "Moored") : L("航路解除", "Clear route"));
             continue;
         }
         if (a->p.parcel_to == i + 1)

@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.14
+STARFALL / ARMADA    Windows x64    0.3.15
 
 ステーションの展望デッキ
 
@@ -10,7 +10,9 @@ STARFALL / ARMADA    Windows x64    0.3.14
 
 係留中も F10 で離席すると、船内の窓から同じドックと待機中の僚機が見えます。出港口を空けるため、僚機は港外に分散します。
 
-F1 で出港計画を開き、B で目的港を選び、セミコロンキーで自動出港します。配置を変えるときは Alt を押しながら見出しをドラッグします。Alt とマイナス単独では調整バーは出ません。角度調整は Shift＋マイナスで開閉します。船内マップは手元パネルが右上に重なると移動します。
+F1 で出港計画を開き、目的港を選ばずに「出港のみ」をクリックするかセミコロンキーを押すと、係留を解除し、ゲートを抜けて係留位置から160m先で停船します。F10 で船内にいる場合も利用できます。エアロックは先に閉じてください。B で目的港を選ぶと自動航行に切り替わります。出港地の行を押すと行き先を解除できます。
+
+配置を変えるときは Alt を押しながら見出しをドラッグします。Alt とマイナス単独では調整バーは出ません。角度調整は Shift＋マイナスで開閉します。船内マップは手元パネルが右上に重なると移動します。
 
 船内生活と母船格納庫
 
@@ -153,3 +155,4 @@ Home E then Tab opens all 16 modules. Link Brand and Echo to consume slow for ex
 Hold W facing the ring to ease drift. Release W before capture to cancel assistance.
 
 Station: press P at home or disembark, then cross the skywalk. Use E at the courier desk on the left, parts exchange on the right or race cabinet further ahead. Esc returns to the deck. Shift + Minus toggles layout tools.
+Open F1 and press semicolon with no destination selected to undock and stop 160 m from the berth. Select the origin row to clear an existing route.

@@ -111,6 +111,16 @@ void prepare_berth(App *a) {
 void clear_berth(App *a) {
     Voyage *v = &a->voyage;
     v->departing = false;
+    if (!v->route) {
+        // Neutral assisted flight would accelerate again. Hand over at rest.
+        a->g.vel = a->stick = (Vec){0};
+        a->g.inertia = !a->g.realistic;
+        a->g.assist = a->nav = 0;
+        a->pedals = 0;
+        notify(a, L("出港完了   /   港外で停船", "Clear of port   /   Holding position"));
+        audio_event(SOUND_RETRACT);
+        return;
+    }
     telemetry(a, 1);
     engage_route(a);
     notify(a, L("出港完了   /   目的港へ自動航行", "Clear of port   /   Course engaged"));
@@ -121,28 +131,30 @@ void clear_berth(App *a) {
 static bool plan_departure(App *a, SDL_Keycode key) {
     int port = a->page == HOME ? a->p.port : a->mission;
     Voyage *v = &a->voyage;
+    if (key == SDLK_h && (!v->route || v->route == port + 1)) {
+        notify(a, L("超光速航行には目的港を選択", "Select a port for FTL"));
+        return true;
+    }
     if (key == SDLK_h)
         v->fast = !v->fast;
     else if (key == SDLK_F16)
         v->hold_short = !v->hold_short;
     else if (key == SDLK_b || (key >= SDLK_F13 && key <= SDLK_F15)) {
         int dest = key == SDLK_b ? (v->route ? v->route : port + 1) % 3 : key - SDLK_F13;
-        if (key == SDLK_b && dest == port)
-            dest = (dest + 1) % 3;
-        if (dest != port) {
+        if (dest == port) {
+            *v = (Voyage){0};
+        } else {
             v->route = dest + 1;
             v->distance = voyage_range(a, dest);
         }
     } else if (key == SDLK_SEMICOLON || key == SDLK_BACKSLASH) {
         Walk deck = a->walk;
-        if (!v->route || v->route == port + 1) {
-            notify(a, L("B   目的港を選択", "B   Select a different port"));
-            return true;
-        }
         if (deck.opening || deck.hatch || deck.equalize) {
             notify(a, L("船尾のエアロックを閉じてください", "Seal the aft airlock first"));
             return true;
         }
+        if (!v->route || v->route == port + 1)
+            *v = (Voyage){0};
         if (a->page == HOME)
             prepare_berth(a);
         v->departing = true;

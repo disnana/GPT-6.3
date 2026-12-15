@@ -139,10 +139,14 @@ void launch_tick(App *a, Input in, float dt) {
     m->outbound = fminf(duration, m->outbound + dt);
     float t = fmaxf(0, (m->outbound-unlatch)/(duration-unlatch));
     Vec dock = haven[a->mission], axis = mul(dock,-1/len(dock));
-    g->pos = add(dock,mul(axis,160*t*t));
-    g->vel = mul(axis,320*t/(duration-unlatch));
+    bool local = a->voyage.departing && !a->voyage.route;
+    // Cubic ease in/out for local departure, with its exact velocity.
+    float distance = local ? 160*t*t*(3-2*t) : 160*t*t;
+    float speed = (local ? 960*t*(1-t) : 320*t)/(duration-unlatch);
+    g->pos = add(dock,mul(axis,distance));
+    g->vel = mul(axis,speed);
     m->previous = g->pos;
-    a->stick.z = t*.75f;
+    a->stick.z = local ? 3*t*(1-t) : t*.75f;
     if (m->outbound >= duration) {
         m->outbound = 0;
         if (a->voyage.departing) {
@@ -210,6 +214,8 @@ void berth_hud(const App *a) {
             : m->moored
             ? (english ? "W   Launch     F10   Return to deck" : "W   係留解除・発進     F10   船内に戻る")
             : m->outbound < .65f ? (english ? "Releasing clamps" : "係留アーム解除中")
+            : a->voyage.departing && !a->voyage.route && m->outbound > 1.825f
+            ? (english ? "Braking   /   Hold outside port" : "減速中   /   港外で停船")
             : (english ? "Outbound   /   Clearing the bay" : "発進   /   誘導灯に沿って出港中");
         box(540, 270, 520, 53, PANEL);
         text(800 - measure(20,status)/2,283,20,ICE,status);
