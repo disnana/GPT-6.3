@@ -139,9 +139,24 @@ jobs:
             foreach ($mode in '--test','--capture') {
               Write-Host "Testing extracted package $mode"
               $process = Start-Process -FilePath "$PWD/starfall.exe" -WorkingDirectory "$PWD" -ArgumentList $mode -PassThru -NoNewWindow
-              $limit = if ($mode -eq '--test') { 20 } else { 150 }
-              if (!$process.WaitForExit($limit * 1000)) {
-                Get-ChildItem *.ppm | Select-Object Name
+              # SwiftShader runs the full 4x MSAA gallery on shared CPUs.
+              # Keep the logic test short, with separate idle and total limits for rendering.
+              $limit = if ($mode -eq '--test') { 20 } else { 360 }
+              $clock = [Diagnostics.Stopwatch]::StartNew()
+              $last = $count = 0
+              while (!$process.WaitForExit(10000)) {
+                if ($mode -eq '--capture') {
+                  $frames = @(Get-ChildItem -Filter '*.ppm' -File)
+                  if ($frames.Count -gt $count) {
+                    $count = $frames.Count
+                    $last = $clock.Elapsed.TotalSeconds
+                  }
+                  Write-Host "Rendered $count scenes in $($clock.Elapsed)"
+                }
+                if ($clock.Elapsed.TotalSeconds -ge $limit -or ($clock.Elapsed.TotalSeconds - $last) -ge 120) { break }
+              }
+              if (!$process.HasExited) {
+                Get-ChildItem *.ppm | Select-Object Name | Out-Host
                 $process.Refresh()
                 Write-Host $process.MainWindowTitle
                 if ($process.MainWindowHandle) {
