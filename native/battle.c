@@ -128,10 +128,8 @@ static void impact(Game *g, float damage) {
     const float hull[] = {100, 76, 160, 85, 110}, shield[] = {60, 42, 90, 54, 50};
     float scale = (shield[g->model] + 15 * g->gear[2]) / 60;
     float absorbed = fminf(damage, g->shield * scale);
-    if (damage > absorbed)
-        g->hull_hits++;
     g->shield = fmaxf(0, g->shield - absorbed / scale);
-    g->hp = fmaxf(0, g->hp - (damage - absorbed) * 100 / hull[g->model]);
+    hull_damage(g, (damage - absorbed) * 100 / hull[g->model]);
     g->quiet = 3.7f;
     g->hurt = 1;
     if (g->hp <= 0)

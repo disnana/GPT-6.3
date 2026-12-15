@@ -2,9 +2,9 @@
 
 ## ネイティブ移植版
 
-対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan の15画面を検証する。配布物を作る game ジョブは従来の Godot 版用。
+対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan の21画面を検証する。配布物を作る game ジョブは従来の Godot 版用。
 
-pilot.cfg は --import-godot で初回のみ変換できる。新しいセーブは SF3。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
+pilot.cfg は --import-godot で初回のみ変換できる。新しいセーブは SF4。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
 
 ## 2026-12-15 JST 更新
 

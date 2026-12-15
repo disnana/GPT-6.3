@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 
-// SF2/SF3 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
+// SF2/SF3/SF4 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
 _Static_assert(sizeof(int) == 4 && sizeof(Wing) == 24 && SDL_BYTEORDER == SDL_LIL_ENDIAN,
                "unsupported profile ABI");
 static uint32_t checksum(const Profile *p, size_t size) {
@@ -16,6 +16,12 @@ static uint32_t checksum(const Profile *p, size_t size) {
     return hash;
 }
 static bool valid(const Profile *p) {
+    if ((unsigned)p->chapter > 5)
+        return false;
+    if ((unsigned)p->drive > 2 || (unsigned)p->route > 1)
+        return false;
+    if ((unsigned)p->estate > 3 || (unsigned)p->staff > 7 || (unsigned)p->claims > 999999)
+        return false;
     if (p->count < 0 || p->count > 120 || p->owned < 1 || p->owned > 31 || !(p->owned & 1) || p->model < 0 ||
         p->model > 4 || !(p->owned & (1 << p->model)))
         return false;
@@ -79,8 +85,10 @@ void load_profile(App *a) {
         ok = fscanf(f, "%9d %9d %9d %9d %9d %9d %9d %9d %9d %9d", &p.credits, &p.owned, &p.model, &p.missions,
                     &p.volume, &p.view, &p.range, &p.sensitivity, &p.limit, &p.reactor) == 10;
     } else {
-        size_t size = (ok && !memcmp(magic, "SF2 ", 4)) ? offsetof(Profile, music) : sizeof p;
-        ok = ok && (size < sizeof p || !memcmp(magic, "SF3 ", 4)) && fread(&p, size, 1, f) == 1 &&
+        size_t size = (ok && !memcmp(magic, "SF2 ", 4))   ? offsetof(Profile, music)
+                      : (ok && !memcmp(magic, "SF3 ", 4)) ? offsetof(Profile, estate)
+                                                          : sizeof p;
+        ok = ok && (size < sizeof p || !memcmp(magic, "SF4 ", 4)) && fread(&p, size, 1, f) == 1 &&
              fread(&sum, 4, 1, f) == 1 && checksum(&p, size) == sum && fgetc(f) == EOF;
     }
     fclose(f);
@@ -108,7 +116,7 @@ void save_profile(App *a) {
         return;
     uint32_t sum = checksum(&a->p, sizeof a->p);
     bool ok =
-        fwrite("SF3 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+        fwrite("SF4 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) == 0 && ok && replace_file(tmp, path) == 0)
         a->save_error = false;
 }
@@ -138,4 +146,21 @@ int import_profile(const char *filename) {
     }
     SDL_free(a.dir);
     return result;
+}
+
+bool legacy_profile_test(App *a, const char *path) {
+    if (!a->preview || !a->dir)
+        return false;
+    size_t n = offsetof(Profile, estate);
+    uint32_t sum = checksum(&a->p, n);
+    Profile saved = a->p;
+    FILE *f = profile_file(path, 1);
+    if (!f)
+        return false;
+    bool ok = fwrite("SF3 ", 1, 4, f) == 4 && fwrite(&saved, n, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+    if (fclose(f) || !ok)
+        return false;
+    load_profile(a);
+    return !a->save_error && !memcmp(&saved, &a->p, n) && !a->p.estate && !a->p.staff && !a->p.claims &&
+           !a->p.drive && !a->p.route && !a->p.chapter;
 }

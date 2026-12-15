@@ -12,6 +12,8 @@ void open_ops(App *a, int op) {
         save_profile(a);
     a->op = op;
     a->cursor = a->column = a->option = 0;
+    if (op == 7)
+        a->cursor = a->p.freight ? a->p.destination : (a->p.port + 1) % 3;
     a->notice_until = 0;
 }
 void start_sortie(App *a, int mission) {
@@ -22,6 +24,7 @@ void start_sortie(App *a, int mission) {
     a->notice_until = 0;
     a->mission = mission;
     start_game(&a->g, a->p.model, mission);
+    a->g.drive = a->p.drive;
     a->g.reactor = a->p.reactor;
     a->g.difficulty = a->p.level;
     memcpy(a->g.gear, a->p.gear, sizeof a->p.gear);
@@ -33,10 +36,21 @@ void start_sortie(App *a, int mission) {
     career_start(a);
     arsenal_start(a);
     market_start(a);
+    a->g.armor = (a->p.staff & 2) ? 20 : 0;
+    a->interdict = (interdictState){0};
+    bounty_start(a);
     radio_start(a);
     audio_event(2);
 }
 void operations_key(App *a, SDL_Keycode key) {
+    if (a->op == 8) {
+        if (key == SDLK_ESCAPE) {
+            a->passage = 0;
+            open_ops(a, 7);
+        } else if (key == SDLK_RETURN || key == SDLK_SPACE || key == SDLK_KP_ENTER)
+            passage_tick(a, a->passage);
+        return;
+    }
     if (key == SDLK_ESCAPE) {
         if (a->op == 5) {
             a->op = 0;
@@ -57,6 +71,15 @@ void operations_key(App *a, SDL_Keycode key) {
     case 3:
         market_key(a, key);
         break;
+    case 9:
+        journal_key(a, key);
+        break;
+    case 7:
+        navigation_key(a, key);
+        break;
+    case 6:
+        homestead_key(a, key);
+        break;
     case 5:
         battle_key(a, key);
         break;
@@ -73,6 +96,18 @@ void operation_screen(App *a) {
         break;
     case 3:
         market_draw(a);
+        break;
+    case 9:
+        journal_draw(a);
+        break;
+    case 8:
+        transit_draw(a);
+        break;
+    case 7:
+        navigation_draw(a);
+        break;
+    case 6:
+        homestead_draw(a);
         break;
     case 5:
         battle_draw(a);
@@ -97,25 +132,19 @@ void simulate(App *a, Input in, float dt) {
         in.turn = cs * t + sn * in.lift;
         in.lift = cs * in.lift - sn * t;
     }
-    float previous_hp = g->hp, previous_shield = g->shield;
-    if (g->hyper > 0) {
-        Vec ahead = {g->pos.x + g->vel.x * .31f, g->pos.y + g->vel.y * .31f, g->pos.z + g->vel.z * .31f};
-        if (market_blocked(g->pos, ahead) || hypotf(hypotf(ahead.x, ahead.z), ahead.y) > 1360)
-            step_game(g, (Input){.action = 4}, 0);
-    }
+    float previous_hp = g->hp, previous_shield = g->shield, previous_armor = g->armor;
+    if (g->hyper > 0)
+        ftl_tick(a, 0, false);
+    interdict_tick(a, in, dt);
     arsenal_input(a, &in);
     step_game(g, in, dt);
     arsenal_tick(a, in, dt);
     fleet_tick(a, in, dt);
+    bounty_tick(a, in, dt);
     battle_tick(a, in, dt);
     market_tick(a, in, dt);
-    if (a->spool > 0) {
-        if (g->hp < previous_hp || g->shield < previous_shield || g->energy < 35) {
-            a->spool = 0;
-            notify(a, "H   /   ABORT");
-        } else if ((a->spool -= dt) <= 0)
-            step_game(g, (Input){.action = 4}, 0);
-    }
+    if (a->spool > 0)
+        ftl_tick(a, dt, g->armor < previous_armor || g->hp < previous_hp || g->shield < previous_shield);
     career_tick(a, in, dt);
     radio_tick(a, dt);
     if (!a->op)
@@ -128,6 +157,8 @@ void instruments(App *a) {
     career_hud(a);
     arsenal_hud(a);
     radio_hud(a);
+    bounty_hud(a);
+    interdict_hud(a);
     if (a->spool > 0) {
         char charge[32];
         snprintf(charge, sizeof charge, "SPOOL    %.1f", a->spool);

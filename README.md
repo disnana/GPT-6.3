@@ -4,6 +4,8 @@
 
 C11・Rust・Vulkan で飛ぶ宇宙傭兵の世界。5機種から愛機を選び、最大120機の僚機を率いて救助や護衛、討伐連戦に挑む。3港を結ぶ交易で稼ぎ、母船を配備できる。[母港](docs/native-home.jpg) ・ [艦隊編成](docs/native-fleet.jpg) ・ [環境設定](docs/native-settings.jpg)
 
+母港の N で[星図](docs/native-chart.jpg)、J で[分岐物語「岬の灯」](docs/native-journal.jpg)、D で[住まいと乗員](docs/native-homestead.jpg)を開ける。
+
 ![ネイティブ版の戦闘](docs/native-hunt.jpg)
 
 ## Godot 版

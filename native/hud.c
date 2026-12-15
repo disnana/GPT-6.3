@@ -210,6 +210,11 @@ static void systems(const Game *g) {
     panel(55, 543, 337, 206, CYAN);
     snprintf(buf, sizeof buf, "%03d m/s", (int)length3(g->vel));
     text(76, 556, 25, PAPER, buf);
+    if (g->armor > 0) {
+        snprintf(buf, sizeof buf, "+%d", (int)ceilf(g->armor));
+        text(215, 560, 17, GOLD, buf);
+        bar(165, 596, 150, g->armor * 5, GOLD);
+    }
     right(369, 560, 18, CYAN, g->inertia ? "慣性飛行" : "巡航速度");
     for (int i = 0; i < 5; i++) {
         float y = 597 + 28 * i;
@@ -233,14 +238,14 @@ static void systems(const Game *g) {
     else
         snprintf(buf, sizeof buf, "準備完了");
     right(725, 705, 19, BLUE, buf);
-    text(870, 705, 19, PAPER, "H   ハイパー");
+    text(870, 705, 19, PAPER, english ? "H   FTL" : "H   超光速");
     if (g->hyper > 0)
         snprintf(buf, sizeof buf, "発動   %.1f s", g->hyper);
     else if (g->drive_cd > 0)
         snprintf(buf, sizeof buf, "%.1f s", g->drive_cd);
     else
-        snprintf(buf, sizeof buf, "35 EN");
-    right(1154, 705, 19, g->energy < 35 ? MUTED : GOLD, buf);
+        snprintf(buf, sizeof buf, "%d EN", ftl_cost(g->drive));
+    right(1154, 705, 19, g->energy < ftl_cost(g->drive) ? MUTED : GOLD, buf);
     const char *transfer[] = {"船体 +22", "推進 +65", "熱量 0", "シールド +54"};
     snprintf(buf, sizeof buf, "J   電力転送   /   40 EN    %s", transfer[g->priority]);
     text(56, 471, 17, g->energy >= 40 ? CYAN : MUTED, buf);

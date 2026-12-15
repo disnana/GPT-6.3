@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-_Static_assert(sizeof(Game) == 25380 && sizeof(Input) == 40, "C/Rust ABI mismatch");
+_Static_assert(sizeof(Game) == 25388 && sizeof(Input) == 40, "C/Rust ABI mismatch");
 static const SDL_Keycode commands[] = {0,      SDLK_TAB,    SDLK_l, SDLK_t,      SDLK_h,
                                        SDLK_y, SDLK_g,      SDLK_j, SDLK_c,      SDLK_v,
                                        SDLK_m, SDLK_ESCAPE, SDLK_f, SDLK_LSHIFT, SDLK_SPACE};
@@ -42,8 +42,18 @@ static void command(App *a, SDL_Keycode key) {
         a->row = 0;
         return;
     }
+    if ((a->page == HOME || a->page == HUB || a->page == REPORT) && key == SDLK_j) {
+        open_ops(a, 9);
+        return;
+    }
     if (a->page == HOME || a->page == HUB) {
-        int op = key == SDLK_k ? 1 : key == SDLK_l ? 2 : key == SDLK_m ? 3 : key == SDLK_e ? 4 : 0;
+        int op = key == SDLK_n   ? 7
+                 : key == SDLK_d ? 6
+                 : key == SDLK_k ? 1
+                 : key == SDLK_l ? 2
+                 : key == SDLK_m ? 3
+                 : key == SDLK_e ? 4
+                                 : 0;
         if (op) {
             open_ops(a, op);
             return;
@@ -71,13 +81,8 @@ static void command(App *a, SDL_Keycode key) {
     }
     if (key == SDLK_v)
         a->cinematic = false;
-    if (key == SDLK_h && a->g.hyper <= 0) {
-        if (a->spool > 0)
-            a->spool = 0;
-        else if (a->g.drive_cd <= 0 && a->g.energy >= 35 && a->g.warp_cd <= 7)
-            a->spool = .7f;
-        else
-            notify(a, "H   /   WAIT   •   35 EN");
+    if (key == SDLK_h) {
+        ftl_key(a);
         return;
     }
     if (key == SDLK_g)
@@ -120,7 +125,22 @@ static void tap(App *a, float x, float y, bool press) {
     if (a->op) {
         if (!press)
             return;
-        if ((a->op == 1 || a->op == 4) && x >= 105 && x <= 675 && y >= 220 && y < 736) {
+        if (a->op == 9) {
+            journal_tap(a, x, y);
+            return;
+        }
+        if (a->op == 7) {
+            navigation_tap(a, x, y);
+            return;
+        }
+        if (a->op == 8) {
+            command(a, SDLK_RETURN);
+            return;
+        }
+        if (a->op == 6 && x >= 80 && x <= 630 && y >= 195 && y < 723 && fmodf(y - 195, 88) < 78) {
+            a->cursor = (int)((y - 195) / 88);
+            command(a, SDLK_RETURN);
+        } else if ((a->op == 1 || a->op == 4) && x >= 105 && x <= 675 && y >= 220 && y < 736) {
             a->cursor = (int)((y - 220) / 86);
             command(a, SDLK_RETURN);
         } else if (a->op == 1 && x < 580 && y > 150 && y < 210)
@@ -149,6 +169,14 @@ static void tap(App *a, float x, float y, bool press) {
                     command(a, SDLK_SPACE);
             }
         }
+        return;
+    }
+    if ((a->page == HOME || a->page == REPORT) && press && x >= 580 && x < 1000 && y >= 690 && y < 790) {
+        command(a, SDLK_j);
+        return;
+    }
+    if (a->page == HOME && press && x >= 1024 && x < 1501 && y >= 633 && y < 680) {
+        command(a, x < 1250 ? SDLK_n : SDLK_d);
         return;
     }
     if (a->page == CONTRACT && y >= 260 && y < 321 && x >= 80 && x < 540) {
@@ -360,6 +388,45 @@ static bool gallery(App *a) {
     if (!frame(a, "english.ppm"))
         return false;
     command(a, SDLK_F3);
+    App sample = *a;
+    sample.p.credits = 8000;
+    sample.p.rep = 350;
+    sample.p.claims = 3;
+    command(&sample, SDLK_j);
+    if (sample.op != 9 || !frame(&sample, "journal.ppm"))
+        return false;
+    command(&sample, SDLK_ESCAPE);
+    command(&sample, SDLK_d);
+    for (int i = 0; i < 6; i++) {
+        command(&sample, SDLK_RETURN);
+        command(&sample, SDLK_DOWN);
+    }
+    sample.cursor = 1;
+    sample.notice_until = 0;
+    if (sample.p.staff != 7 || sample.p.estate != 3 || !frame(&sample, "homestead.ppm"))
+        return false;
+    command(&sample, SDLK_ESCAPE);
+    command(&sample, SDLK_n);
+    if (sample.op != 7 || !frame(&sample, "chart.ppm"))
+        return false;
+    command(&sample, SDLK_RETURN);
+    passage_tick(&sample, sample.travel * .48f);
+    if (sample.op != 8 || !frame(&sample, "lane.ppm"))
+        return false;
+    command(&sample, SDLK_ESCAPE);
+    command(&sample, SDLK_RIGHT);
+    sample.cursor = 2;
+    command(&sample, SDLK_RETURN);
+    passage_tick(&sample, sample.travel * .45f);
+    if (sample.op != 8 || !frame(&sample, "gateway.ppm"))
+        return false;
+    command(&sample, SDLK_RETURN);
+    command(&sample, SDLK_g);
+    simulate(&sample, (Input){0}, 1.f / 60);
+    sample.time += 1;
+    sample.notice_until = 0;
+    if (sample.interdict.left <= 0 || !frame(&sample, "ambush.ppm"))
+        return false;
     a->mode = 2;
     a->wave = 1;
     start_sortie(a, 0);
@@ -420,6 +487,13 @@ static int test(App *a) {
         fprintf(stderr, #name " failed\n");                                                                  \
         return 1;                                                                                            \
     }
+    CHECK(journal)
+    CHECK(navigation)
+    CHECK(passage)
+    CHECK(ftl)
+    CHECK(homestead)
+    CHECK(bounty)
+    CHECK(interdict)
     CHECK(import)
     CHECK(career)
     CHECK(fleet)
@@ -474,16 +548,32 @@ static int test(App *a) {
     command(&restored, SDLK_c);
     if (!restored.g.inertia)
         return 1;
+    restored.p.chapter = 4;
+    restored.p.route = 1;
+    restored.p.estate = 3;
+    restored.p.claims = 10;
+    restored.p.staff = 7;
     restored.p.language = 1;
     restored.p.glow = 2;
     restored.p.motion = 0;
     save_profile(&restored);
     App verify = {.preview = true, .dir = a->dir};
     load_profile(&verify);
+    if (verify.p.chapter != 4 || verify.p.route != 1 || verify.p.estate != 3 || verify.p.staff != 7 ||
+        verify.p.claims != 10)
+        return 1;
+    start_sortie(&verify, 0);
+    command(&verify, SDLK_h);
+    if (verify.g.armor != 20 || verify.spool != .4f)
+        return 1;
     if (verify.p.language != 1 || verify.p.glow != 2 || verify.p.motion != 0 || verify.save_error)
         return 1;
     char filename[256];
     snprintf(filename, sizeof filename, "%spilot.dat", a->dir);
+    // SF3 ended at language. Recreate its envelope and verify that the
+    // original pilot survives the upgrade with new fields initialized.
+    if (!legacy_profile_test(&verify, filename))
+        return 1;
     FILE *old = profile_file(filename, 1);
     if (!old)
         return 1;
@@ -577,8 +667,7 @@ int main(int argc, char **argv) {
         LPWSTR *args = CommandLineToArgvW(GetCommandLineW(), &n);
         char name[4096];
         bool ok =
-            args && n == 3 &&
-            WideCharToMultiByte(CP_UTF8, 0, args[2], -1, name, sizeof name, NULL, NULL);
+            args && n == 3 && WideCharToMultiByte(CP_UTF8, 0, args[2], -1, name, sizeof name, NULL, NULL);
         if (args)
             LocalFree(args);
         return ok ? import_profile(name) : 1;
@@ -702,7 +791,9 @@ int main(int argc, char **argv) {
             SDL_Delay(80);
             continue;
         }
-        if (a.page == FLIGHT && !a.op)
+        if (a.op == 8)
+            passage_tick(&a, dt);
+        else if (a.page == FLIGHT && !a.op)
             simulate(&a, sample(&a, mx, my, dt), dt);
         bool lock = a.page == FLIGHT && !a.op;
         if (lock != (bool)SDL_GetRelativeMouseMode())

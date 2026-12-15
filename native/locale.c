@@ -534,8 +534,8 @@ static const Phrase lexicon[] = {
     {"オン", "On"},
     {"画面の揺れを抑えても操縦感度は変わりません。", "Shake has no effect on steering sensitivity."},
     {"速度を一気に上げて追手を振り切ります。", "Accelerate to shake pursuers."},
-    {"G は3秒以内に再入力で帰還。H は再入力で中断。",
-     "Tap G again within 3s to recall. Tap H again to stop."},
+    {"G は3秒以内に再入力で帰還。H の出力は母港の N で変更。",
+     "G recalls within 3s. Set FTL power with N at port."},
     {"熱量が上限に達する前に射撃を止めて冷却。", "Stop firing before heat reaches the limit."},
     {"機首を動かす", "Steer"},
     {"効果音", "Effects"},
@@ -567,7 +567,7 @@ static const Phrase lexicon[] = {
     {"ページ切替", "Page"},
     {"自動操縦・追尾", "Assist / track"},
     {"視点・レーダー", "View / radar"},
-    {"ワープ・高速航行", "Warp / hyper"},
+    {"ワープ・超光速", "Warp / FTL"},
 };
 #define WORDS (sizeof lexicon / sizeof lexicon[0])
 static unsigned bucket(const char *s) {

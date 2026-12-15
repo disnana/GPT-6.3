@@ -33,7 +33,8 @@ static float dist(Vec a, Vec b) { return len(sub(a, b)); }
 static int capacity(App *a) { return 2 + grade(a) + (a->p.carrier ? 2 : 0); }
 static int price(App *a, int dest) {
     int extra = a->p.prices[dest];
-    return cost[a->p.port] + (extra > 0 && extra <= 55 ? extra : demand[(dest + a->p.trips % 3) % 3]);
+    int rate = cost[a->p.port] + (extra > 0 && extra <= 55 ? extra : demand[(dest + a->p.trips % 3) % 3]);
+    return a->p.staff & 1 ? (rate * 11 + 5) / 10 : rate;
 }
 static int route(App *a) { return a->p.freight ? a->p.destination : (a->p.port + 1 + (a->cursor & 1)) % 3; }
 static int amount(App *a) { return a->p.freight ? a->p.freight : a->column + 1; }
@@ -309,9 +310,7 @@ static void impact(App *a) {
         if (m->bump > 0)
             continue;
         float harm = fminf(32, 5 + fabsf(v) * .1f);
-        if (harm > g->shield)
-            g->hull_hits++;
-        g->hp = fmaxf(0, g->hp - fmaxf(0, harm - g->shield));
+        hull_damage(g, fmaxf(0, harm - g->shield));
         g->shield = fmaxf(0, g->shield - harm);
         g->quiet = 3.7f;
         g->hurt = 1;
@@ -386,6 +385,7 @@ void market_tick(App *a, Input in, float dt) {
             m->cargo = 0;
             m->raider = -1;
             a->p.port = s;
+            journal_delivered(a);
             if (a->p.trips < 9999999)
                 a->p.trips++;
             for (int i = 0; i < 3; i++)

@@ -1,6 +1,7 @@
 #pragma once
 #include "app.h"
-// Operations screens share the same navigation: op=1 career, 2 fleet, 3 market, 4 gear, 5 choice.
+// Operations screens share the same navigation: op=1 career, 2 fleet, 3 market, 4 gear, 5 choice,
+// 6 homestead, 7 navigation, 8 transit, 9 journal.
 #define OPS_API(name)                                                                                        \
     void name##_draw(App *a);                                                                                \
     void name##_key(App *a, SDL_Keycode key);                                                                \
@@ -8,6 +9,36 @@
     void name##_tick(App *a, Input in, float dt);                                                            \
     void name##_hud(App *a);                                                                                 \
     int name##_test(void)
+void journal_draw(App *);
+void journal_banner(App *);
+void journal_key(App *, SDL_Keycode);
+void journal_tap(App *, float, float);
+void journal_finish(App *);
+void journal_delivered(App *);
+int journal_test(void);
+void navigation_draw(App *);
+void navigation_key(App *, SDL_Keycode);
+void navigation_tap(App *, float, float);
+int navigation_test(void);
+float travel_time(const App *, int dest, int route);
+void depart(App *, int dest);
+void passage_tick(App *, float dt);
+void transit_draw(App *);
+int passage_test(void);
+void ftl_key(App *);
+void ftl_tick(App *, float dt, bool hit);
+int ftl_test(void);
+void homestead_draw(App *);
+void homestead_key(App *, SDL_Keycode);
+int homestead_test(void);
+void bounty_start(App *);
+void bounty_pay(App *);
+void bounty_tick(App *, Input, float);
+void bounty_hud(App *);
+int bounty_test(void);
+void interdict_tick(App *, Input, float);
+void interdict_hud(App *);
+int interdict_test(void);
 OPS_API(fleet);
 OPS_API(career);
 OPS_API(market);

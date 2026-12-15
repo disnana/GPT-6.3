@@ -17,7 +17,7 @@ static const char *codes[] = {"BLUE MERIDIAN", "AFTERGLOW", "AEGIS"};
 static const char *brief[] = {"救命ポッドを3基回収し、敵を全滅させる。",
                               "僚機と連携して敵の編隊を全滅させる。", "母船が撃沈される前に敵を全滅させる。"};
 static const int fees[] = {400, 560, 750};
-static const int rows[] = {6, 4, 7, 6, 1, 0, 3, 2, 5};
+static const int rows[] = {6, 4, 7, 6, 1, 0, 3, 2, 7};
 static const char *head[] = {"", "作戦契約", "格納庫",   "環境設定", "操縦ガイド",
                              "", "一時停止", "作戦報告", "母港施設"};
 static const char *tag[] = {"", "CONTRACTS", "HANGAR",  "PREFERENCES",     "FLIGHT MANUAL",
@@ -41,6 +41,8 @@ void finish(App *a) {
     if (a->page != FLIGHT || !a->g.status || a->op)
         return;
     career_pay(a);
+    bounty_pay(a);
+    journal_finish(a);
     save_profile(a);
     page(a, REPORT);
     audio_event(a->g.status == 1 ? 3 : 4);
@@ -79,6 +81,10 @@ void choose(App *a, int delta) {
         break;
     case HUB:
         if (i == 4)
+            open_ops(a, 6);
+        else if (i == 5)
+            open_ops(a, 7);
+        else if (i == 6)
             back(a);
         else
             open_ops(a, i + 1);
@@ -137,6 +143,7 @@ static float top(enum Page p) {
     return p == GUIDE     ? 700
            : p == REPORT  ? 537
            : p == HOME    ? 337
+           : p == HUB     ? 280
            : p == HANGAR  ? 270
            : p == OPTIONS ? 290
                           : 340;
@@ -243,6 +250,10 @@ void menu(App *a) {
         snprintf(buf, sizeof buf, "傭兵 %c    /    僚機  %d    /    信用  %d", "FEDCBAS"[grade(a)],
                  fleet_active(a), a -> p.rep);
         text(525, 52, 18, ICE, buf);
+        box(1024, 633, 477, 47, 0x06121fea);
+        text(1047, 643, 19, ICE,
+             english ? "N   Star chart        D   Home & crew"
+                     : "N   星図・航法設定         D   住まいと乗員");
     }
     if (p == REPORT) {
         text(99, 295, 36, a->g.status == 1 ? ICE : GOLD, a->g.status == 1 ? "任務達成" : "作戦失敗");
@@ -256,6 +267,14 @@ void menu(App *a) {
         if (p == HOME) {
             name = home[j];
             strcpy(buf, sub[j]);
+        }
+        if (p == HUB && j == 5) {
+            name = english ? "Star chart" : "星図・航法設定";
+            strcpy(buf, "N    NAVIGATION");
+        }
+        if (p == HUB && j == 4) {
+            name = english ? "Home & crew" : "住まいと乗員";
+            strcpy(buf, "D    HOMESTEAD");
         }
         if (p == HUB && j < 4) {
             name = (const char *[]){"傭兵ギルド", "艦隊編成", "交易所", "装備強化"}[j];
@@ -300,8 +319,10 @@ void menu(App *a) {
             name = j ? "再出撃" : "母港へ戻る";
         item(a, j, name, buf);
     }
-    if (p == REPORT)
+    if (p == REPORT) {
         career_hud(a);
+        bounty_hud(a);
+    }
     if (p == CONTRACT && i < 3) {
         text(100, 672, 18, ICE, codes[i]);
         text(100, 709, 21, PAPER,
@@ -315,6 +336,8 @@ void menu(App *a) {
              a->p.freight ? "積荷あり　納品先の宙域に出撃します"
                           : "難易度と継続契約は母港の傭兵ギルドで変更");
     }
+    if (p == HOME || p == REPORT)
+        journal_banner(a);
     if (p == HANGAR)
         box(578, 680, 438, 110, 0x06121fea);
     if (p == HANGAR && i == 5) {

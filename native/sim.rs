@@ -96,6 +96,8 @@ pub struct Game {
     bolt_count: i32,
     guard_cd: [f32; 256],
     bank: f32,
+    armor: f32,
+    drive: i32,
 }
 
 #[repr(C)]
@@ -270,10 +272,14 @@ impl Game {
             }
             3 => self.priority = (self.priority + 1) % 4,
             4 if self.hyper > 0. => self.hyper = 0.,
-            4 if self.energy >= 35. && self.drive_cd == 0. && self.warp_cd <= 7. => {
-                self.hyper = 1.65;
-                self.drive_cd = 7.65;
-                self.energy -= 35.;
+            4 if self.energy >= ftl_cost(self.drive) as f32
+                && self.drive_cd == 0.
+                && self.warp_cd <= 7. =>
+            {
+                let spec = drive_spec(self.drive);
+                self.hyper = spec.burn;
+                self.drive_cd = spec.cooldown + spec.burn;
+                self.energy -= spec.cost as f32;
                 self.recharge_delay = 2.;
             }
             5 => self.formation = (self.formation + 1) % 3,
@@ -367,7 +373,7 @@ impl Game {
         let (right, up, forward) = self.basis();
         let boosting = input.boost != 0 && self.boost > 0. && self.hyper == 0.;
         if self.hyper > 0. {
-            cruise = 560.;
+            cruise = drive_spec(self.drive).speed;
         } else if boosting {
             cruise = SPEED[model];
             self.boost = (self.boost - 36. * dt).max(0.);
@@ -496,8 +502,7 @@ impl Game {
         let absorbed = (self.shield * shield_scale).min(damage);
         self.shield = (self.shield - absorbed / shield_scale).max(0.);
         if damage > absorbed {
-            self.hull_hits += 1;
-            self.hp = (self.hp - (damage - absorbed) * 100. / HULL[model]).max(0.);
+            hull_damage(self, (damage - absorbed) * 100. / HULL[model]);
         }
         self.hurt = 1.;
         self.quiet = 3.7;
@@ -960,9 +965,78 @@ pub extern "C" fn project(g: &Game, p: Vec, x: &mut f32, y: &mut f32, depth: &mu
     true
 }
 
+struct Drive {
+    cost: i32,
+    speed: f32,
+    burn: f32,
+    cooldown: f32,
+}
+fn drive_spec(drive: i32) -> Drive {
+    match drive {
+        1 => Drive {
+            cost: 22,
+            speed: 440.,
+            burn: 1.5,
+            cooldown: 4.,
+        },
+        2 => Drive {
+            cost: 50,
+            speed: 710.,
+            burn: 1.55,
+            cooldown: 9.,
+        },
+        _ => Drive {
+            cost: 35,
+            speed: 560.,
+            burn: 1.65,
+            cooldown: 6.,
+        },
+    }
+}
+#[no_mangle]
+pub extern "C" fn ftl_cost(drive: i32) -> i32 {
+    drive_spec(drive).cost
+}
+
+#[no_mangle]
+pub extern "C" fn hull_damage(g: &mut Game, damage: f32) {
+    let blocked = damage.max(0.).min(g.armor);
+    g.armor -= blocked;
+    if damage > blocked {
+        g.hull_hits += 1;
+        g.hp = (g.hp - (damage - blocked)).max(0.);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ftl_profiles() {
+        for (id, cost, burn, cooldown) in
+            [(0, 35., 1.65, 6.), (1, 22., 1.5, 4.), (2, 50., 1.55, 9.)]
+        {
+            let mut g = new_game(0, 0);
+            g.drive = id;
+            act(&mut g, 4);
+            assert_eq!(
+                (g.energy, g.hyper, g.drive_cd),
+                (100. - cost, burn, burn + cooldown)
+            );
+            act(&mut g, 4);
+            act(&mut g, 4);
+            assert_eq!(g.hyper, 0.);
+        }
+    }
+    #[test]
+    fn plating_before_hull() {
+        let mut g = new_game(0, 0);
+        g.armor = 20.;
+        hull_damage(&mut g, 12.);
+        assert_eq!((g.hp, g.armor, g.hull_hits), (100., 8., 0));
+        hull_damage(&mut g, 14.);
+        assert_eq!((g.hp, g.armor, g.hull_hits), (94., 0., 1));
+    }
     #[test]
     fn systems_and_wing() {
         let mut g = new_game(0, 0);
@@ -1051,7 +1125,7 @@ mod tests {
 
     #[test]
     fn layout_projection_and_warp() {
-        assert_eq!(std::mem::size_of::<Game>(), 25380);
+        assert_eq!(std::mem::size_of::<Game>(), 25388);
         assert_eq!(std::mem::size_of::<Input>(), 40);
         let mut g = new_game(0, 1);
         g.yaw = 1.2;

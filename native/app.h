@@ -1,8 +1,10 @@
 #pragma once
 #include "arsenal_state.h"
 #include "battle_state.h"
+#include "bounty_state.h"
 #include "career_state.h"
 #include "fleet_state.h"
+#include "interdict_state.h"
 #include "market_state.h"
 #include "radio_state.h"
 #include "star.h"
@@ -16,6 +18,7 @@ typedef struct {
     int port, prices[3], trips, freight, destination, mask, linked;
     Wing wing[120];
     int music, effects, vsync, aa, quality, glow, motion, language;
+    int estate, staff, claims, drive, route, chapter;
 } Profile;
 typedef struct {
     enum Page page;
@@ -36,6 +39,10 @@ typedef struct {
     marketState market;
     arsenalState arsenal;
     radioState radio;
+    float passage, travel;
+    int arrival;
+    interdictState interdict;
+    bountyState bounty;
 } App;
 void menu(App *a);
 void choose(App *a, int delta);
@@ -44,6 +51,7 @@ void back(App *a);
 int pick(const App *a, float x, float y);
 void load_profile(App *a);
 void save_profile(App *a);
+bool legacy_profile_test(App *a, const char *path);
 void finish(App *a);
 void playfield(App *a);
 void options_draw(App *);

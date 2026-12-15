@@ -61,7 +61,8 @@ typedef struct {
     EnemyBolt bolts[192];
     int bolt_count;
     float guard_cd[256];
-    float bank;
+    float bank, armor;
+    int drive;
 } Game; // hp,shield,energy,boost,heat 0..100, shot/hurt fraction 0..1. status 0 live 1 win 2 lost. forward +Z
         // right +X up +Y
 typedef struct {
@@ -72,6 +73,8 @@ typedef struct {
          // 10 order 11 pivot 12 dash left 13 right
 void start_game(Game *g, int model, int mission);
 void step_game(Game *g, Input input, float dt);
+int ftl_cost(int drive);
+void hull_damage(Game *g, float damage);
 void damage_unit(Game *g, int index, float amount);
 bool project(const Game *g, Vec p, float *x, float *y, float *depth); // false if behind
 void hud(const Game *g, int view, int range);                         // view 1 cockpit, range meters
