@@ -60,6 +60,7 @@ typedef struct {
     int parts[5][3]; // Per hull, three interchangeable component slots.
     int hud_yaw[3], hud_pitch[3], hud_roll[3]; // SF11: panel angles in degrees.
     int hud_orbit[3]; // Horizontal position around the seat, in degrees.
+    int furniture, annex, prizes, spares; // SF12: home layout and captured hulls.
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -71,7 +72,7 @@ typedef struct {
     float travel[3], spring;
     int drag, front;
     float grab_u, grab_v;
-    bool pointer, latched, wrist_auto, wrist_manual, operations, recovery;
+    bool pointer, latched, wrist_auto, wrist_manual, operations, recovery, link;
 } ConsoleState;
 typedef struct {
     float dx, dy, turn, lift;
@@ -94,6 +95,17 @@ typedef struct {
     } helm;
     Observatory observatory;
     Walk walk, before_inspection;
+    Walk home_pose, carrier_pose;
+    int home_draft;
+    bool aboard, capture_mode;
+    float sortie, hangar_hp[256];
+    int sortie_mode, sortie_unit;
+    float meal, rest, pastime;
+    int recipe, leisure;
+    int watch, shift;
+    float watch_time;
+    int coolant_bus;
+    float maintenance;
     int inspection_model;
     DeckPose deck_pose;
     AutoState copilot;

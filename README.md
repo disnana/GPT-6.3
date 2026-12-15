@@ -2,11 +2,17 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.11](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.11) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.12](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.12) ・ [日本語の操作ガイド](native/README.md)
+
+[母船で僚機を帰投・再発進させる映像（音声付き、13.5秒）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.12/docs/native-aegis.mp4)
+
+**F10** で離席して、[調理](docs/native-galley.jpg)、[交代当直](docs/native-crew-watch.jpg)、[動力炉での修理](docs/native-repairs.jpg)ができます。手元の **F1** から[通信・補給](docs/native-comms.jpg)と[重艦の拿捕・解体・復元](docs/native-prizes.jpg)へ。自宅では **F** で[家具を配置](docs/native-furniture.jpg)、**J** で[専用格納庫](docs/native-annex.jpg)を増築できます。
+
+更新前にセーブをバックアップしてください。旧版は新しい SF12 形式を読み込めません。
 
 母港の **F1** から目的地を設定し、船内を歩いたまま自動出港できます。[出港からワープ復帰・自動着艦までの映像（音声付き・巡航の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.11/docs/native-autovoyage.mp4)
 
-**D → H** で購入した[海辺の家](docs/native-residence.jpg)へ。アンブラで[宙賊との連戦](docs/native-umbra-raid.jpg)に挑み、[ドローンが回収した素材を船内で加工](docs/native-recovery.jpg)できます。格納庫で機体を MK 4 に改修すると[最上位パーツ](docs/native-ultimate.jpg)を解放します。旧版に戻す際は全機の最上位パーツを外して保存してください。
+**D → H** で購入した[海辺の家](docs/native-residence.jpg)へ。アンブラで[宙賊との連戦](docs/native-umbra-raid.jpg)に挑み、[ドローンが回収した素材を船内で加工](docs/native-recovery.jpg)できます。格納庫で機体を MK 4 に改修すると[最上位パーツ](docs/native-ultimate.jpg)を解放します。
 
 [**F2 → 描画スタイル → シネマ**](docs/native-cinema-settings.jpg) で、第3の描画モードに切り替えられます。「建物・船内」を精密にすると、港の二重外壁と整備通路も表示します。操縦中は **Esc** で一時停止し、再開すると見回し角度や手元HUDが元に戻ります。
 
@@ -64,7 +70,7 @@
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.11 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
+v0.3.12 は **SF12** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 

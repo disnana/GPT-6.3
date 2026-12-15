@@ -251,6 +251,8 @@ void quarters_hud(const App *a) {
     Color accent;
     if (id >= BERTH) {
         int i = id - BERTH;
+        if (i == 3)
+            return; // The captain's lamp and rest prompt share the activity HUD.
         bool lit = (a->walk.berth_lights & (1u << i)) != 0;
         accent = stripe(i);
         snprintf(hint, sizeof hint,

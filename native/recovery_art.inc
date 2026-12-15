@@ -10,8 +10,9 @@ static Mount salvage_axis(Vec from, Vec to, float *length) {
     return basis_at(from, atan2f(x, z), atan2f(y, flat), 0);
 }
 
-static void salvage_bot(Mount hull, float radius, float age, float progress, float pixels, int side) {
-    const Color optic = 0x49dcfffe;
+static void salvage_bot(Mount hull, float radius, float age, float progress, float pixels, int side,
+                        bool capture) {
+    const Color optic = capture ? 0xffce61fe : 0x49dcfffe;
     float phase = 1.45f * age + side * 1.7f;
     float span = 4.6f * radius;
     float height = (6.5f + 1.5f * cosf(phase)) * radius;
@@ -23,7 +24,7 @@ static void salvage_bot(Mount hull, float radius, float age, float progress, flo
     // The tracer moves towards the collector. A narrow beam widens only
     // enough to remain legible at low projected sizes.
     float width = SDL_clamp(1.15f / pixels, .04f, .26f);
-    mount_box(bot, 0, 0, length * .5f, width, width, length, 0x1688aafe);
+    mount_box(bot, 0, 0, length * .5f, width, width, length, capture ? 0xe89635fe : 0x1688aafe);
     mount_box(bot, 0, 0, length * (1 - fmodf(age * 2.4f, 1)), 2 * width, 2 * width, .55f, optic);
     mount_box(bot, 0, 0, 0, 1.55f, .96f, 1.45f, 0xeb9a39ff);
     mount_box(bot, 0, 0, .76f, .86f, .51f, .18f, optic);
@@ -77,9 +78,10 @@ void recovery_draw(const App *a) {
                     mount_box(h, s*1.8f*r, -.1f*r, (-.5f - n)*r, .35f*r, 2.5f*r, .2f*r, 0x798491ff);
         }
         if (w->working) {
-            salvage_bot(h, r, age, w->progress, pixels, 1);
+            bool capture = can_capture(a, w);
+            salvage_bot(h, r, age, w->progress, pixels, 1, capture);
             if (w->grade > 1)
-                salvage_bot(h, r, age, w->progress, pixels, -1);
+                salvage_bot(h, r, age, w->progress, pixels, -1, capture);
         }
     }
     if (started)

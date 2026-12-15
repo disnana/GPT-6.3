@@ -9,6 +9,17 @@
     void name##_tick(App *a, Input in, float dt);                                                            \
     void name##_hud(App *a);                                                                                 \
     int name##_test(void)
+bool carrier_enter(App *);
+void carrier_key(App *, SDL_Keycode);
+void carrier_step(App *, float, float, float, float, float);
+void carrier_draw(App *);
+int carrier_test(void);
+void capture_key(App *);
+void prize_action(App *, int);
+bool life_key(App *, SDL_Keycode);
+void life_tick(App *, float);
+void life_hud(App *);
+int life_test(void);
 void residence_enter(App *);
 void residence_key(App *, SDL_Keycode);
 void residence_step(App *, float, float, float, float, float);

@@ -1,4 +1,18 @@
-STARFALL / ARMADA    Windows x64    0.3.11
+STARFALL / ARMADA    Windows x64    0.3.12
+
+船内生活と母船格納庫
+
+- 母港で L → O で母船支援をオンにし、自由航行へ。通常航行中に母船の260 m以内で F10 → M を押すと格納庫へ移動します。Tab で僚機を選び、2 で帰投、1 で発進。格納中は戦列を離れ、耐久を維持します。M または Esc で自機へ戻ります。
+- 飛行中の F1 → 通信で隊形変更、集中攻撃、防御、索敵照会、補給便を利用できます。Alt を押しながらクリック。超光速の充填・航行中は配達が止まります。
+- F1 → 回収で「拿捕優先」を選ぶと、損傷の少ない重艦の残骸から船体を確保します。1隻を解体すると部品3個。船体1隻と部品2個で ATLAS を復元し、次回出撃から回収担当にできます。
+- 左舷の動力炉で J を押すと、部品1個を使い5秒間で船体を最大50修理。V で補助出力を停止・冷却・防壁に切り替えます。補助出力は25 ENを予備として残します。
+- 船尾の調理台で R で献立を選び、E で調理し、完成後にもう一度 E で食事。スープとカレーは雇用済み乗員の経験値も上がります。反対側の「星合わせ」は E で開始し、12秒以内に緑の範囲で3連続成功すると25 CRです。
+- 船長の寝台04で R を押して6秒間仮眠すると、90秒間歩行速度が15%上がります。仮眠中も時間は進み、被弾や接近警報で目を覚まします。
+- T で乗員を選択し、Y で個別の雑談、U で交代当直を開始・解除。45秒ごとに交代し、イロはダッシュ、ノアは放熱、エナは僚機への指示を支援します。
+- 母港 D → H で購入した自宅へ。F で家具編集、Tab で対象選択、矢印で移動、R で回転、Enter で保存。J → Enter で3,200 CRの専用格納庫を増築。左右で所有機を見比べ、E で搭乗機を選べます。出撃中は見学のみです。
+
+Windows 10 / 11 x64、Vulkan 対応。ZIP をすべて展開し starfall.exe を起動してください。SF11以前のセーブは次回保存時に SF12 へ移行します。旧版では SF12 を読み込めないため、更新前に pilot-rework.dat をバックアップしてください。
+
 
 海辺の家と出港準備
 
@@ -9,7 +23,7 @@ STARFALL / ARMADA    Windows x64    0.3.11
 - 格納庫で機体を MK 4 に改修すると、性能低下のない最上位パーツを解放。C → 4 で部位別、X で一括選択、Enter で確定します。
 - 母港 D → 購入した海辺の家に H で入室。WASD で移動し、家具の近くで E または左クリック。ベッドで夕暮れと夜を切り替え、勲章棚で航行記録を読み、購入済みの工房でドライブを試運転できます。
 
-Windows 10 / 11 x64、Vulkan 対応。ZIP 全体を展開して starfall.exe を起動してください。SF11 セーブを継承します。旧版に戻す場合は、全機の最上位パーツを外して保存してください。更新前のバックアップを推奨します。
+Windows 10 / 11 x64、Vulkan 対応。ZIP 全体を展開して starfall.exe を起動してください。
 
 日本語 / English
 
@@ -25,7 +39,7 @@ ZIP 全体を展開して starfall.exe を起動してください。初回起�
 自由航行中は F10 で歩きながら F1 の「超光速」で充填、取消、減速ができます。
 母港で E → Tab で装備変更。I で連動射撃を切替。飛行中は Alt + 1～4 で連動枠を指定。
 飛行中に 0 で 1～4 を個別射撃に切替。左クリックとの併用、同時押し、長押しに対応。
-SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく次回保存時に SF11 に移行します。
+SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく次回保存時に SF12 に移行します。
 機体改修は各機 MK 1 から開始。格納庫で搭乗機を選び、「搭乗機改修」で Enter を押して内容を確認。
 再度 Enter で確定、Esc で取消。各段階で攻撃力 +12% と機種別の効果が加わり、最大 MK 4 です。
 射撃・高熱時の冷却・防壁の自然回復で電力を消費します。電力が0でも基本操縦と通常射撃は可能です。
@@ -73,7 +87,7 @@ Hangar H opens 3D inspection. Left/Right changes the ship, Space runs a launch t
 From home press P and walk straight across the skywalk. E at the far desk, A/D to tune, Space to record.
 In free flight the F1 wrist display lets you engage, cancel and brake FTL while walking.
 Use Esc to go back. Right-click no longer goes back.
-SF8 and both SF9 formats (with or without HUD offsets) as well as SF10 upgrade to SF11 on the next save.
+SF8 and both SF9 formats (with or without HUD offsets) as well as SF10 and SF11 upgrade to SF12 on the next save.
 Each hull starts at MK 1. Select your ship in the hangar, then choose Hull refit.
 Enter reviews the cost and Enter again installs the refit. Esc cancels.
 Each step adds 12% base damage and a hull-specific bonus, up to MK 4.

@@ -391,24 +391,189 @@ static const WristControl ops_controls[] = {
     {16, 122, 138, 120, SDLK_F18}, {161, 122, 138, 120, SDLK_F19}, {306, 122, 138, 120, SDLK_F20},
 };
 
+static const WristControl link_tab = {54, 4, 78, 40, SDLK_APP1};
+static const WristControl link_controls[] = {
+    {16, 54, 138, 60, SDLK_KP_MEMSTORE}, {161, 54, 138, 60, SDLK_KP_MEMRECALL},
+    {306, 54, 138, 60, SDLK_KP_MEMCLEAR}, {16, 120, 428, 44, SDLK_KP_MEMADD},
+    {16, 170, 138, 72, SDLK_KP_MEMSUBTRACT}, {161, 170, 138, 72, SDLK_KP_MEMMULTIPLY},
+    {306, 170, 138, 72, SDLK_KP_MEMDIVIDE},
+};
+static const WristControl salvage_controls[] = {
+    {16, 132, 138, 56, SDLK_F18}, {161, 132, 138, 56, SDLK_F19}, {306, 132, 138, 56, SDLK_F20},
+    {16, 194, 138, 49, SDLK_F22}, {161, 194, 138, 49, SDLK_F23}, {306, 194, 138, 49, SDLK_F24},
+};
+
+static bool control_hit(const WristControl *r, float u, float v) {
+    return u >= r->x && u < r->x + r->w && v >= r->y && v < r->y + r->h;
+}
+
 SDL_Keycode wrist_ops_hit(const App *a, float u, float v) {
     if (!wrist_ops_available(a))
         return 0;
-    if (u >= recovery_tab.x && u < recovery_tab.x + recovery_tab.w &&
-        v >= recovery_tab.y && v < recovery_tab.y + recovery_tab.h)
+    if (control_hit(&link_tab, u, v))
+        return link_tab.key;
+    if (control_hit(&recovery_tab, u, v))
         return recovery_tab.key;
-    if (a->console.recovery && v >= 138 && v < 207 && u >= 16 && u < 444) {
-        int slot = (int)(u - 16) / 145;
-        if (u < 154 + 145 * slot)
-            return SDLK_F18 + slot;
+    if (control_hit(ops_controls, u, v))
+        return SDLK_F17;
+    const WristControl *buttons = NULL;
+    size_t count = 0;
+    if (a->console.link) {
+        buttons = link_controls;
+        count = SDL_arraysize(link_controls);
+    } else if (a->console.recovery) {
+        buttons = salvage_controls;
+        count = SDL_arraysize(salvage_controls);
+    } else if (a->console.operations) {
+        buttons = ops_controls + 1;
+        count = SDL_arraysize(ops_controls) - 1;
     }
-    size_t count = a->console.operations && !a->console.recovery ? SDL_arraysize(ops_controls) : 1;
-    for (size_t i = 0; i < count; ++i) {
-        const WristControl *r = &ops_controls[i];
-        if (u >= r->x && u < r->x + r->w && v >= r->y && v < r->y + r->h)
-            return r->key;
-    }
+    for (size_t i = 0; i < count; ++i)
+        if (control_hit(buttons + i, u, v))
+            return buttons[i].key;
     return 0;
+}
+
+// Remote resupply includes a delivery premium over the port shop.
+static const int link_price[] = {50, 36, 30};
+static const char *const supplies[][2] = {{"補修材", "Patch"}, {"冷却剤", "Coolant"}, {"電力セル", "Cell"}};
+static const char *const formations[][2] = {{"自動", "Auto"}, {"護衛", "Escort"}, {"挟撃", "Flank"}};
+
+static int wing_size(const Game *g) {
+    int n = 0;
+    for (int i = 0; i < g->unit_count; ++i)
+        n += g->units[i].kind == 2 && g->units[i].hp > 0;
+    return n;
+}
+
+static void link_scan(App *a) {
+    Game *g = &a->g;
+    char msg[128];
+    int nearest = -1;
+    float best = INFINITY;
+    for (int i = 0; i < g->unit_count; ++i) {
+        const Unit *u = &g->units[i];
+        if (u->kind > 1 || u->hp <= 0)
+            continue;
+        float x = u->pos.x - g->pos.x, y = u->pos.y - g->pos.y, z = u->pos.z - g->pos.z;
+        float d = x*x + y*y + z*z;
+        if (d < best) {
+            best = d;
+            nearest = i;
+        }
+    }
+    if (nearest >= 0) {
+        g->target = nearest;
+        a->crew.hold[1] = a->copilot.retarget = 4;
+        snprintf(msg, sizeof msg, L("無線 / 最寄りの敵を捕捉  %.0f m", "Radio / Nearest hostile marked  %.0f m"),
+                 sqrtf(best));
+    } else if (a->interdict.warning > 0)
+        snprintf(msg, sizeof msg, L("無線 / 宙族接近  %.1f 秒", "Radio / Raiders inbound  %.1f s"), a->interdict.warning);
+    else if (a->cruising && (unsigned)a->mission < SDL_arraysize(ports))
+        snprintf(msg, sizeof msg, L("無線 / 敵影なし  %s  %.1f km", "Radio / Clear  %s  %.1f km"),
+                 ports[a->mission][english], voyage_range(a, a->mission) * .001f);
+    else
+        snprintf(msg, sizeof msg, "%s", L("無線 / 敵影なし", "Radio / No contacts"));
+    notify(a, msg);
+    audio_event(5);
+}
+
+bool link_key(App *a, SDL_Keycode key) {
+    if (!(a->console.mask & 4) || !wrist_ops_available(a))
+        return false;
+    if (key == SDLK_APP1) {
+        a->console.link = !a->console.link;
+        a->console.operations = a->console.recovery = false;
+        audio_event(SOUND_ROCKER);
+        return true;
+    }
+    if (!a->console.link || key < SDLK_KP_MEMSTORE || key > SDLK_KP_MEMDIVIDE)
+        return false;
+    Game *g = &a->g;
+    char msg[128];
+    if (key == SDLK_KP_MEMADD) {
+        link_scan(a);
+        return true;
+    }
+    if (key >= SDLK_KP_MEMSUBTRACT) {
+        int slot = key - SDLK_KP_MEMSUBTRACT;
+        if (g->hyper > 0 || a->spool > 0)
+            notify(a, L("超光速航行中は配送不可", "No delivery during hyperdrive"));
+        else if (a->p.stock[slot] >= 9)
+            notify(a, L("在庫上限  9 / 9", "Stock full  9 / 9"));
+        else if (a->p.credits < link_price[slot])
+            notify(a, L("残高不足", "Insufficient credits"));
+        else {
+            a->p.credits -= link_price[slot];
+            ++a->p.stock[slot];
+            save_profile(a);
+            snprintf(msg, sizeof msg, L("補給便 / %s +1   -%d CR", "Delivery / %s +1   -%d CR"),
+                     supplies[slot][english], link_price[slot]);
+            notify(a, msg);
+            audio_event(SOUND_PANEL);
+        }
+        return true;
+    }
+    if (!wing_size(g)) {
+        notify(a, L("応答可能な僚機なし", "No wingmates online"));
+        return true;
+    }
+    if (key == SDLK_KP_MEMSTORE) {
+        step_game(g, (Input){.action = 5}, 0);
+        snprintf(msg, sizeof msg, L("隊形 / %s", "Formation / %s"), formations[g->formation][english]);
+        notify(a, msg);
+    } else if (g->order_cd > 0) {
+        notify(a, L("指示の再送待ち", "Order cooling down"));
+        return true;
+    } else {
+        // Action 10 toggles the order and owns the six-second cooldown.
+        g->order = key == SDLK_KP_MEMCLEAR;
+        step_game(g, (Input){.action = 10}, 0);
+        notify(a, g->order ? L("僚機 / 集中攻撃", "Wing / Focus fire") : L("僚機 / 防御", "Wing / Guard"));
+    }
+    a->crew.hold[1] = 4;
+    audio_event(SOUND_ROCKER);
+    return true;
+}
+
+static void link_leaf(const App *a) {
+    const Game *g = &a->g;
+    int wing = wing_size(g);
+    char buf[80];
+    for (int i = 0; i < (int)SDL_arraysize(link_controls); ++i) {
+        const WristControl *r = link_controls + i;
+        int x = r->x + 10;
+        bool hover = a->console.hover == 34 + i;
+        bool ready = i < 3 ? wing && (!i || g->order_cd <= 0)
+                   : i == 3 || (g->hyper <= 0 && a->spool <= 0 && a->p.stock[i-4] < 9 &&
+                                a->p.credits >= link_price[i-4]);
+        Color ink = ready || hover ? WHITE : 0x97afc5ff;
+        box(r->x, r->y, r->w, r->h, hover ? 0x24607aff : ready ? 0x12455bff : 0x0b273eed);
+        box(r->x, r->y, 3, r->h, i < 4 ? CYAN : AMBER);
+        if (i < 3) {
+            const char *title[] = {L("隊形切替", "Formation"), L("集中攻撃", "Focus"), L("防御", "Guard")};
+            field(x, 56, 19, 119, ink, title[i]);
+            bool active = i && g->order_active > 0 && g->order == 2-i;
+            if (!i)
+                snprintf(buf, sizeof buf, "%s  > ", formations[g->formation][english]);
+            else if (active || g->order_cd > 0)
+                snprintf(buf, sizeof buf, "%s %.1fs", active ? L("実行", "Live") : L("待機", "Wait"),
+                         active ? g->order_active : g->order_cd);
+            else
+                snprintf(buf, sizeof buf, L("僚機 %d", "Wing %d"), wing);
+            field(x, 82, 18, 119, active ? AMBER : CYAN, buf);
+        } else if (i == 3) {
+            field(x, 128, 19, 208, CYAN, L("無線 / 索敵照会", "Radio / Scan"));
+            snprintf(buf, sizeof buf, "%d CR", a->p.credits);
+            field(fmaxf(240, 434 - measure(19, buf)), 128, 19, 194, AMBER, buf);
+        } else {
+            int slot = i - 4;
+            snprintf(buf, sizeof buf, "%s  %d", supplies[slot][english], a->p.stock[slot]);
+            field(x, 176, 19, 119, ink, buf);
+            snprintf(buf, sizeof buf, L("購入 %d CR", "Buy %d CR"), link_price[slot]);
+            field(x, 208, 18, 119, ready ? AMBER : ink, buf);
+        }
+    }
 }
 
 static void ops_leaf(const App *a) {
@@ -474,40 +639,54 @@ static void recovery_leaf(const App *a) {
         }
     }
     char buf[64];
-    box(16, 53, 428, 81, 0x071d32f2);
+    box(16, 49, 428, 78, 0x071d32f2);
     snprintf(buf, sizeof buf, L("自動回収    %d 班", "Auto salvage    %d teams"), a->recovery.teams);
-    field(26, 56, 19, 253, CYAN, buf);
+    field(26, 49, 18, 253, CYAN, buf);
     snprintf(buf, sizeof buf, L("範囲 %.0f m", "Range %.0f m"), a->recovery.range);
-    field(fmaxf(284, 434 - measure(19, buf)), 56, 19, 150, WHITE, buf);
+    field(fmaxf(284, 434 - measure(19, buf)), 49, 18, 150, WHITE, buf);
     snprintf(buf, sizeof buf, L("回収中  %d / %d", "Active  %d / %d"), working, targets);
-    field(26, 85, 20, 193, WHITE, buf);
+    field(26, 71, 18, 193, WHITE, buf);
     float progress = next ? SDL_clamp(next->progress, 0.f, 1.f) : 0;
     Color ink = 0x9ab6ceff;
     if (next) {
         int slot = SDL_clamp(next->grade, 1, 3) - 1;
         ink = colors[slot];
-        snprintf(buf, sizeof buf, "%s   %d%%", goods[slot], (int)(100 * progress));
+        bool intact = slot == 2 && a->capture_mode && a->p.prizes < 99;
+        snprintf(buf, sizeof buf, "%s   %d%%", intact ? L("拿捕", "Capture") : goods[slot], (int)(100 * progress));
     } else
         snprintf(buf, sizeof buf, "%s", targets ? L("待機中", "Standby") : L("残骸を捜索中", "Scanning"));
-    field(fmaxf(226, 434 - measure(20, buf)), 85, 20, 208, ink, buf);
-    box(26, 118, 408, 6, 0x274962ff);
-    box(26, 118, 408 * progress, 6, ink);
+    field(fmaxf(226, 434 - measure(18, buf)), 71, 18, 208, ink, buf);
+    box(26, 95, 408, 4, 0x274962ff);
+    box(26, 95, 408 * progress, 4, ink);
     for (int i = 0; i < 3; i++) {
-        float x = 16 + i * 145;
+        const WristControl *r = salvage_controls + i;
+        float x = r->x;
         bool ready = a->recovery.goods[i] && a->p.stock[i] < 9;
         bool hover = a->console.hover == 26 + i;
-        box(x, 138, 138, 69, hover ? 0x24607aff : ready ? 0x12455bff : 0x0b273eed);
-        box(x, 138, 3, 69, colors[i]);
-        field(x + 10, 142, 18, 67, colors[i], goods[i]);
+        box(x, r->y, r->w, r->h, hover ? 0x24607aff : ready ? 0x12455bff : 0x0b273eed);
+        box(x, r->y, 3, r->h, colors[i]);
+        field(x + 10, 134, 18, 67, colors[i], goods[i]);
         snprintf(buf, sizeof buf, "%d", a->recovery.goods[i]);
-        field(fmaxf(x + 81, x + 128 - measure(24, buf)), 138, 24, 47, WHITE, buf);
-        const char *output[] = {L("補修材", "Patch"), L("冷却剤", "Coolant"), L("電力セル", "Cell")};
-        snprintf(buf, sizeof buf, L("%s 製造", "Make %s"), output[i]);
-        field(x + 10, 174, 18, 122, ready || hover ? WHITE : 0x93acc6ff, buf);
+        field(fmaxf(x + 81, x + 128 - measure(24, buf)), 131, 24, 47, WHITE, buf);
+        snprintf(buf, sizeof buf, L("%s 製造", "Make %s"), supplies[i][english]);
+        field(x + 10, 160, 18, 122, ready || hover ? WHITE : 0x93acc6ff, buf);
     }
-    field(25, 211, 20, 194, WHITE, L("港での売却額", "Port value"));
-    snprintf(buf, sizeof buf, "%d CR", a->market.salvage * (10 + grade(a)));
-    field(fmaxf(227, 434 - measure(24, buf)), 207, 24, 207, AMBER, buf);
+    snprintf(buf, sizeof buf, L("拿捕艦 %d   部品 %d", "Hulls %d   Parts %d"), a->p.prizes, a->p.spares);
+    field(24, 100, 18, 216, WHITE, buf);
+    snprintf(buf, sizeof buf, L("売値 %d CR", "Value %d CR"), a->market.salvage * (10 + grade(a)));
+    field(fmaxf(244, 434 - measure(18, buf)), 100, 18, 190, AMBER, buf);
+    const char *actions[] = {a->capture_mode ? L("拿捕 ON", "Capture ON") : L("拿捕 OFF", "Capture OFF"),
+                             L("解体 +3", "Strip +3"), L("復元 -2", "Restore -2")};
+    const char *details[] = {L("等級 3 限定", "Grade 3"), L("1 隻 → 部品", "1 hull > parts"), "1 > ATLAS"};
+    bool enabled[] = {a->capture_mode, a->p.prizes && a->p.spares <= 996,
+                      a->p.prizes && a->p.spares >= 2 && a->p.count < 120};
+    for (int i = 0; i < 3; i++) {
+        const WristControl *r = salvage_controls + i + 3;
+        bool hover = a->console.hover == 30 + i;
+        box(r->x, r->y, r->w, r->h, hover ? 0x24607aff : enabled[i] ? 0x12455bff : 0x0b273eed);
+        field(r->x + 10, 194, 18, 118, enabled[i] ? AMBER : WHITE, actions[i]);
+        field(r->x + 10, 218, 16, 118, enabled[i] ? CYAN : 0x93acc6ff, details[i]);
+    }
 }
 
 void wrist_draw(const App *a) {
@@ -549,10 +728,9 @@ void wrist_draw(const App *a) {
     box(8, scan, 444, 1, 0x78faff50);
     glass_handle(a, 2, 255, 22);
     if (tabs) {
-        const char *title = recovery ? L("F1  /  回収", "F1  /  Salvage")
-                            : ops ? L("F1  /  運用", "F1  /  Ops")
-                                  : L("F1  /  電力", "F1  /  Power");
-        field(18, 11, 18, 115, CYAN, title);
+        field(18, 11, 18, 32, CYAN, "F1");
+        box(link_tab.x, link_tab.y, link_tab.w, link_tab.h, c->hover == 33 ? WHITE : 0x92ffcaff);
+        label(link_tab.x + link_tab.w * .5f, 11, 18, 0x032039ff, c->link ? L("電力", "Power") : L("通信", "Link"));
         box(recovery_tab.x, recovery_tab.y, recovery_tab.w, recovery_tab.h, c->hover == 29 ? WHITE : AMBER);
         label(recovery_tab.x + recovery_tab.w * .5f, 11, 18, 0x032039ff,
               recovery ? L("電力", "Power") : L("回収", "Salvage"));
@@ -569,9 +747,11 @@ void wrist_draw(const App *a) {
     for (int j = -1; j <= 1; j += 2)
         line(413, 24 - 9 * j, 431, 24 + 9 * j, 2.5f, c->hover == 13 ? AMBER : WHITE);
     box(16, 45, 428, 1, 0x69fffe93);
-    if (manifest || ops || recovery) {
+    if (manifest || ops || recovery || (tabs && c->link)) {
         if (manifest)
             berth_manifest(a);
+        else if (c->link)
+            link_leaf(a);
         else if (recovery)
             recovery_leaf(a);
         else

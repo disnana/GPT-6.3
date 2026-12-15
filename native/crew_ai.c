@@ -1,5 +1,6 @@
 #include "crew_ai.h"
 #include "ops.h"
+#include "watch.inc"
 #include <math.h>
 #include <string.h>
 
@@ -208,9 +209,48 @@ static void engineering(App *a) {
     a->crew.action[2] = CREW_BALANCE + g->priority;
 }
 
+// Split a frame spanning a handover so neither specialist gets double time.
+static void watch_tick(App *a, float dt) {
+    if (!a->watch || a->walk.docked || a->market.moored || a->g.hyper > 0 || a->spool > 0)
+        return;
+    if (!(a->p.staff & 7)) {
+        a->watch = 0;
+        return;
+    }
+    if ((unsigned)a->shift >= 3)
+        a->shift = 2;
+    if (!on_watch(a))
+        a->watch_time = 0;
+    while (dt > 0 || a->watch_time <= 0) {
+        if (a->watch_time <= 0) {
+            do
+                a->shift = (a->shift + 1) % 3;
+            while (!on_watch(a));
+            a->watch_time = WATCH_SECONDS;
+            continue;
+        }
+        float t = fminf(dt, a->watch_time);
+        Game *g = &a->g;
+        switch (a->shift) {
+        case 0:
+            g->dash_cd = fmaxf(0, g->dash_cd - .25f * t);
+            break;
+        case 1:
+            g->heat = fmaxf(0, g->heat - 4 * t);
+            break;
+        case 2:
+            g->order_cd = fmaxf(0, g->order_cd - .25f * t);
+            break;
+        }
+        a->watch_time -= t;
+        dt -= t;
+    }
+}
+
 void crew_ai(App *a, Input *in, float dt) {
     if (a->g.status || dt <= 0)
         return;
+    watch_tick(a, dt);
     for (int i = 0; i < 3; i++) {
         a->crew.hold[i] = fmaxf(0, a->crew.hold[i] - dt);
         a->crew.timer[i] = fmaxf(0, a->crew.timer[i] - dt);

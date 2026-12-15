@@ -1,7 +1,9 @@
 #include "crew_ai.h"
 #include "interior.h"
+#include "watch.inc"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #define L(j, e) (english ? (e) : (j))
 #define SKY 0x7bf1faff
@@ -87,15 +89,17 @@ void social_reward(App *a) {
 }
 
 void social_key(App *a, SDL_Keycode key) {
-    if (key != SDLK_t || !available(a))
+    if ((key != SDLK_t && key != SDLK_y && key != SDLK_u) || !available(a))
         return;
     if (!(a->p.staff & 7)) {
         notify(a, L("港の居住区で乗員を雇えます", "Hire crew at the station crew desk"));
         return;
     }
     // Start with the person in view. Rapid presses cycle the crew on the intercom.
-    if (a->chat_until <= a->time) {
-        float best = -2;
+    bool talking = a->chat_until > a->time && (unsigned)a->speaker < 3 &&
+                   (a->p.staff & (1 << a->speaker));
+    if (!talking) {
+        float best = -INFINITY;
         for (int j = 0; j < 3; j++) {
             if (!(a->p.staff & (1 << j)))
                 continue;
@@ -110,7 +114,9 @@ void social_key(App *a, SDL_Keycode key) {
             }
         }
         a->dialogue = (a->dialogue + 1) % 3;
-    } else {
+    } else if (key == SDLK_t) {
+        if (a->dialogue >= 3)
+            a->dialogue = 0;
         int prev = a->speaker;
         do
             a->speaker = (a->speaker + 1) % 3;
@@ -118,11 +124,40 @@ void social_key(App *a, SDL_Keycode key) {
         if (a->speaker <= prev)
             a->dialogue = (a->dialogue + 1) % 3;
     }
-    a->chat_until = a->time + 6;
+    if (key == SDLK_y)
+        a->dialogue = a->dialogue >= 3 && a->dialogue < 5 ? a->dialogue + 1 : 3;
+    if (key == SDLK_u) {
+        a->watch = !on_watch(a);
+        a->shift = a->speaker;
+        a->watch_time = a->watch ? WATCH_SECONDS : 0;
+    }
+    a->chat_until = a->time + 8;
     audio_event(SOUND_ROCKER);
 }
 
 static const char *line_for(const App *a, int i) {
+    // Y stays with this speaker. T returns to the live situation report.
+    static const char *const personal[3][3][2] = {
+        {{"最初の航海では、港を一周しただけで酔ったよ。笑わないでよ？",
+          "On my first trip I got sick just circling the port. Don't laugh."},
+         {"教官に、遠くの動かない光を一つ選べって言われたんだ。",
+          "My instructor told me to pick one distant light that didn't move."},
+         {"今も帰りはあの青い灯りを探すよ。うちに着いたってわかるから。",
+          "I still look for that blue light on the way back. It means we're home."}},
+        {{"工具箱の底に、歯が一つ欠けた小さな歯車を入れてるんだ。",
+          "There's a tiny gear with a missing tooth at the bottom of my toolbox."},
+         {"子どもの頃に分解した時計の部品。組み直したら一つ余ったの。",
+          "It's from a clock I took apart as a kid. One piece left over."},
+         {"あれ以来、作業前に必ず写真を撮るよ。この船の分だけで千枚はあるね。",
+          "Now I photograph every job before I start. A thousand shots of this ship alone."}},
+        {{"眠れない夜は、昔の貨物船が残した放送を聴くんだ。",
+          "When I can't sleep, I listen to recordings from old freighters."},
+         {"港の名前を歌にしてるの。寄港するたびに一節ずつ増えていく。",
+          "They sing the names of their ports. Each stop adds a verse."},
+         {"私たちの歌も作ろうよ。最初の一節は船長に任せたからね。",
+          "Let's write one for us. Captain, you're on the hook for the first verse."}}};
+    if (a->dialogue >= 3 && a->dialogue <= 5)
+        return personal[i][a->dialogue - 3][english];
     const Game *g = &a->g;
     Post post = position(a, i).post;
     if (a->dialogue == 1 && (a->walk.docked || (g->hp >= 60 && g->heat < 70 && g->energy >= 35))) {
@@ -195,28 +230,62 @@ static const char *line_for(const App *a, int i) {
              "Intercom clear. I can hear everyone from here.");
 }
 
+static const char *support(int i) {
+    static const char *const perks[][2] = {
+        {"ダッシュ再使用の回復速度 +25%", "Dash cooldown recovery +25%"},
+        {"追加放熱  4 / 秒", "Extra cooling  4 / s"},
+        {"僚機指示の回復速度 +25%", "Wing order recovery +25%"}};
+    return perks[i][english];
+}
+
 void social_hud(App *a) {
-    if (!available(a))
+    if (!available(a) || !(a->p.staff & 7))
         return;
-    if (a->chat_until <= a->time || (unsigned)a->speaker >= 3 || !(a->p.staff & (1 << a->speaker))) {
-        if (a->p.staff & 7) {
-            box(685, 669, 230, 35, 0x031325d9);
-            text(706, 675, 17, SKY, L("T    乗員と話す", "T    Talk to crew"));
-        }
+    bool talking = a->chat_until > a->time && (unsigned)a->speaker < 3 &&
+                   (a->p.staff & (1 << a->speaker));
+    bool active = on_watch(a);
+    char info[200];
+    if (!talking && !active) {
+        box(685, 669, 230, 35, 0x031325d9);
+        text(706, 675, 17, SKY, L("T    乗員と話す", "T    Talk to crew"));
         return;
     }
-    int i = a->speaker, xp = a->p.experience[i];
+    int i = talking ? a->speaker : a->shift;
+    int lead = active ? a->shift : i;
     Color c = crew[i].color;
-    char info[144];
+    // Leave the lower right free for the wearable F1 glass.
+    float left = a->console.travel[2] > 0 ? 46 : 350;
+    int y = talking ? 586 : 666;
+    box(left, y, 900, 42, 0x031325ed);
+    box(left, y, 4, 42, crew[lead].color);
+    if (active) {
+        bool paused = a->walk.docked || a->market.moored || a->spool > 0 || a->g.hyper > 0;
+        snprintf(info, sizeof info, "%s   %s    %02d s    /    %s",
+                 paused ? L("当直待機", "Standby") : L("当直", "Watch"), crew[lead].name[english],
+                 (int)ceilf(a->watch_time), support(lead));
+        box(left, y + 40, 900 * a->watch_time / WATCH_SECONDS, 2, crew[lead].color);
+    } else {
+        snprintf(info, sizeof info, L("当直交代   %d 秒ごと    /    %s", "Rotate every %d s    /    %s"),
+                 WATCH_SECONDS, support(i));
+    }
+    text(left + 25, y + 8, fminf(17, 17 * 602 / fmaxf(1, measure(17, info))), crew[lead].color, info);
+    text(left + 650, y + 8, 17, LIGHT, !talking ? L("T  通信    U  当直解除", "T  Talk    U  End watch")
+                                          : active ? L("U  当直解除", "U  End watch")
+                                                   : L("U  この人から開始", "U  Start with me"));
+    if (!talking)
+        return;
+    int xp = a->p.experience[i];
     snprintf(info, sizeof info, "%s     LV %d     XP %d     /     %s", crew[i].name[english],
              1 + SDL_min(4, xp / 3), xp, duty(a, i));
-    box(350, 630, 900, 80, 0x031325f0);
-    box(350, 630, 4, 80, c);
-    text(375, 636, 17, c, info);
-    text(1070, 636, 17, LIGHT, L("T    次の通信", "T    Next"));
+    box(left, 630, 900, 80, 0x031325f0);
+    box(left, 630, 4, 80, c);
+    text(left + 25, 636, fminf(17, 17 * 530 / fmaxf(1, measure(17, info))), c, info);
+    snprintf(info, sizeof info, L("T  次の乗員     Y  雑談  %d/3", "T  Next     Y  Story  %d/3"),
+             SDL_max(0, a->dialogue - 2));
+    text(left + 585, 636, 17, LIGHT, info);
     const char *s = line_for(a, i);
-    text(375, 666, fminf(21, 21 * 844 / fmaxf(1, measure(21, s))), LIGHT, s);
-    box(350, 709, 900 * SDL_clamp((a->chat_until - a->time) / 6, 0, 1), 2, c);
+    text(left + 25, 666, fminf(21, 21 * 844 / fmaxf(1, measure(21, s))), LIGHT, s);
+    box(left, 709, 900 * SDL_clamp((a->chat_until - a->time) / 8, 0, 1), 2, c);
 }
 
 // A segment follows its two endpoints, so rolls, pedal travel and key
@@ -382,7 +451,63 @@ void social_room(const App *a) {
             watch(a, i);
 }
 
+static int watch_test(void) {
+    App a = {.walk = {.active = true, .docked = true}, .time = 1, .preview = true};
+    a.p.staff = 7;
+    a.walk.yaw = atan2f(crew[0].x, crew[0].z);
+    social_key(&a, SDLK_t);
+    for (int i = 0; i < 3; ++i) {
+        const char *last = "";
+        for (int j = 0; j < 3; ++j) {
+            social_key(&a, SDLK_y);
+            bool lang = english;
+            english = false;
+            const char *ja = line_for(&a, i);
+            english = true;
+            const char *en = line_for(&a, i);
+            english = lang;
+            if (a.speaker != i || a.dialogue != j + 3 || !*ja || !*en || !strcmp(ja, en) ||
+                !strcmp(last, en))
+                return 1;
+            last = en;
+        }
+        social_key(&a, SDLK_t);
+    }
+    social_key(&a, SDLK_u);
+    Input in = {0};
+    crew_ai(&a, &in, 1);
+    if (!on_watch(&a) || a.shift || a.watch_time != WATCH_SECONDS)
+        return 1;
+    a.walk.active = a.walk.docked = false;
+    a.g.hyper = 1;
+    crew_ai(&a, &in, 1);
+    if (a.watch_time != WATCH_SECONDS)
+        return 1;
+    a.g.hyper = 0;
+    a.watch_time = .5f;
+    a.g.dash_cd = 1;
+    a.g.heat = 30;
+    crew_ai(&a, &in, 1);
+    if (a.shift != 1 || a.watch_time != WATCH_SECONDS - .5f || a.g.dash_cd != .875f || a.g.heat != 28)
+        return 1;
+    a.p.staff = 5;
+    a.g.order_cd = 1;
+    crew_ai(&a, &in, 1);
+    if (a.shift != 2 || a.g.order_cd != .75f || a.g.heat != 28)
+        return 1;
+    a.watch_time = 1;
+    crew_ai(&a, &in, 1);
+    if (a.shift != 0 || a.watch_time != WATCH_SECONDS)
+        return 1;
+    a.walk.active = true;
+    social_key(&a, SDLK_u);
+    crew_ai(&a, &in, 1);
+    return a.watch || a.g.dash_cd != .875f || a.p.seat[0] || a.p.seat[1] || a.p.seat[2];
+}
+
 int social_test(void) {
+    if (watch_test())
+        return 1;
     App a = {.preview = true, .time = 2, .walk = {.active = true, .docked = true}};
     a.p.staff = 5;
     a.p.seat[1] = 2;

@@ -51,11 +51,11 @@ void walk_enter(App *a, bool docked) {
     a->notice_until = 0;
 }
 
-static void move(Walk *w, float extra, float forward, float strafe, float dt, float motion) {
+static void move(Walk *w, float extra, float forward, float strafe, float dt, float motion, bool rested) {
     float s = sinf(w->yaw), c = cosf(w->yaw);
     float blend = w->station ? SDL_clamp((w->z + 10.9f) * .5f, 0, 1) : 0;
     float speed = 3.7f + 1.3f * blend * blend * (3 - 2 * blend);
-    speed *= 1 + .65f * w->pace;
+    speed *= (1 + .65f * w->pace) * (rested ? 1.15f : 1);
     float step = dt * speed / fmaxf(1, hypotf(forward, strafe));
     float wall = w->station ? (w->z > 23.5f ? 12.25f : 7.f) : 2.35f;
     float seam = w->station ? -10.9f : -5.f - extra;
@@ -159,7 +159,7 @@ void walk_tick(App *a, float dx, float dy, float forward, float strafe, float dt
     while (dt > 0) {
         float step = fminf(dt, 1.f / 60.f);
         hatch_tick(w, step);
-        move(w, deck_extension(a->p.model), forward, strafe, step, a->p.motion * .1f);
+        move(w, deck_extension(a->p.model), forward, strafe, step, a->p.motion * .1f, a->rest > 0);
         dt -= step;
     }
 }
@@ -342,6 +342,15 @@ static void plan(const App *a, const Console *selected) {
         center(cx, 38, 14, GOLD, L("↑ 展望デッキ", "↑ Skywalk"));
         disk(1495, 75, 3.5f, AQUA);
         text(1501, 63, 14, AQUA, L("ドック", "Dock"));
+    }
+    if (!w->station) {
+        float aft = cy + 4.73f * k;
+        disk(cx - 2.07f * k, aft, 3, GOLD);
+        disk(cx + 2.07f * k, aft, 3, AQUA);
+        text(cx - 2.07f*k - 7 - measure(14, L("調理台", "Galley")), aft - 9, 14, GOLD, L("調理台", "Galley"));
+        text(cx + 2.07f*k + 7, aft - 9, 14, AQUA, L("娯楽", "Arcade"));
+        if (extra)
+            text(cx + 2.07f*k + 7, aft + 12, 14, WHITE, L("寝台 04", "Bunk 04"));
     }
     float px = cx + w->x * k, py = cy - w->z * k, s = sinf(w->yaw), c = cosf(w->yaw);
     tri(px + 11 * s, py - 11 * c, px - 5 * s + 5 * c, py + 5 * c + 5 * s, px - 5 * s - 5 * c,

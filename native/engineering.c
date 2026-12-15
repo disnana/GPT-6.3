@@ -124,7 +124,7 @@ static bool on_deck(const App *a) {
            !a->g.status && a->g.hp > 0;
 }
 
-static bool nearby(const App *a) { return hypotf(a->walk.x + 2.8f, a->walk.z) <= 2.2f; }
+static bool nearby(const App *a) { return hypotf(a->walk.x + 2.8f, SDL_max(0, fabsf(a->walk.z + 1) - 1)) <= 2.2f; }
 
 static bool trip(const App *a) { return a->arsenal.jam || a->g.cold || a->g.hyper > 0; }
 
@@ -142,6 +142,24 @@ static bool needed(const App *a, int slot) {
 void engineering_key(App *a, SDL_Keycode key) {
     if (!on_deck(a))
         return;
+    if (key == SDLK_v || key == SDLK_j) {
+        if (!nearby(a))
+            notify(a, L("左舷の動力炉に近づいてください", "Move to the port reactor"));
+        else if (key == SDLK_v) {
+            a->coolant_bus = (a->coolant_bus + 1) % 3;
+            audio_event(SOUND_ROCKER);
+        } else if (a->maintenance > 0 || a->g.hp >= 100)
+            notify(a, L("修理中または船体損傷なし", "Repair active or hull intact"));
+        else if (!a->p.spares)
+            notify(a, L("F1 回収   /   拿捕した船を解体して部品を確保", "F1 Salvage   /   Strip a captured hull for parts"));
+        else {
+            a->p.spares--;
+            a->maintenance = 5;
+            save_profile(a);
+            audio_event(SOUND_SEAL);
+        }
+        return;
+    }
     if (key == SDLK_g || key == SDLK_4) {
         if (!nearby(a))
             notify(a, L("左舷の動力炉に近づいてください", "Move to the port reactor"));
@@ -218,6 +236,13 @@ void use_supply(App *a, int slot) {
 void engineering_tick(App *a, float dt) {
     if (dt <= 0 || a->page != FLIGHT || a->g.status || (a->walk.active && a->walk.docked))
         return;
+    if (a->g.hp > 0 && a->maintenance > 0) {
+        float t = fminf(dt, a->maintenance);
+        a->g.hp = fminf(100, a->g.hp + 10 * t);
+        a->maintenance = a->g.hp >= 100 ? 0 : a->maintenance - t;
+        if (!a->maintenance)
+            audio_event(SOUND_RETRACT);
+    }
     if (a->eclipse_charge > 0)
         return;
     if (a->eclipse_lock > 0) {
@@ -228,6 +253,20 @@ void engineering_tick(App *a, float dt) {
         dt -= locked;
         if (dt <= 0)
             return;
+    }
+    // The auxiliary bus only draws power while its load needs it.
+    if (a->coolant_bus && !a->spool && !a->g.hyper && !a->g.cold) {
+        Game *g = &a->g;
+        float headroom = fmaxf(0, g->energy - 25);
+        if (a->coolant_bus == 1) {
+            float removed = fminf(g->heat, fminf(headroom * 2, 14 * dt));
+            g->heat -= removed;
+            g->energy -= removed * .5f;
+        } else {
+            float replenished = fminf(100 - g->shield, fminf(headroom, 7 * dt));
+            g->shield += replenished;
+            g->energy -= replenished;
+        }
     }
     // Limit both the debit and the timer to actual transfer. A nearly full
     // shield must not consume a whole frame of reactor power.
@@ -282,6 +321,29 @@ void engineering_hud(App *a) {
     const Game *g = &a->g;
     box(46, 130, 368, 254, 0x031325e2);
     box(46, 130, 3, 254, g->hp < 30 ? ALARM : ICE);
+    if (nearby(a) || a->maintenance > 0 || a->coolant_bus || a->p.carrier) {
+        char detail[128];
+        float y = 394;
+        if (nearby(a) || a->maintenance > 0 || a->coolant_bus) {
+            const char *mode[] = {L("停止", "Off"), L("冷却", "Cooling"), L("防壁", "Shield")};
+            box(46, y, 368, 72, 0x06172be8);
+            snprintf(detail, sizeof detail, L("V  補助出力  %s    予備 25 EN", "V  Aux  %s    Reserve 25 EN"), mode[a->coolant_bus]);
+            text(65, y + 7, 17, ICE, detail);
+            if (a->maintenance > 0)
+                snprintf(detail, sizeof detail, L("船体修理  +10/秒    残り %.1f 秒", "Repair  +10/s    %.1f s"), a->maintenance);
+            else
+                snprintf(detail, sizeof detail, L("J  船体修理 +50    予備部品 ×%d", "J  Repair +50    Spares ×%d"), a->p.spares);
+            text(65, y + 38, 17, a->maintenance ? GOLD : PAPER, detail);
+            y += 77;
+        }
+        if (a->p.carrier) {
+            Vec c = a->market.carrier, p = g->pos;
+            float d = hypotf(hypotf(c.x - p.x, c.y - p.y), c.z - p.z);
+            box(46, y, 368, 36, 0x06172be8);
+            snprintf(detail, sizeof detail, L("M  母艦格納庫    %.0f / 260 m", "M  Carrier bay    %.0f / 260 m"), d);
+            text(65, y + 7, 17, d <= 260 ? GOLD : DIM, detail);
+        }
+    }
     gauge(65, 143, L("船体", "Hull"), g->hp, false);
     gauge(245, 143, L("防壁", "Shields"), g->shield, false);
     gauge(65, 181, L("電力", "Energy"), g->energy, false);
@@ -445,8 +507,26 @@ static int transfer_test(void) {
     return a.shield_transfer || a.g.energy != 50 || a.g.shield != 15 || a.overload != 15.5f;
 }
 
+static int maintenance_test(void) {
+    App a = {.preview = true, .page = FLIGHT, .walk = {.active = true, .x = -2}, .p.spares = 2};
+    a.g.hp = 40;
+    a.g.heat = 76;
+    a.g.energy = 32;
+    engineering_key(&a, SDLK_j);
+    engineering_key(&a, SDLK_j);
+    engineering_key(&a, SDLK_v);
+    engineering_tick(&a, 2);
+    if (a.p.spares != 1 || a.g.hp != 60 || a.g.heat != 62 || a.g.energy != 25)
+        return 1;
+    engineering_key(&a, SDLK_v);
+    a.g.energy = 50;
+    a.walk.active = false;
+    engineering_tick(&a, 4);
+    return a.g.shield != 25 || a.g.energy != 25 || a.g.hp != 90 || a.maintenance;
+}
+
 int engineering_test(void) {
-    if (eclipse_test() || transfer_test())
+    if (maintenance_test() || eclipse_test() || transfer_test())
         return 1;
     App a = {.preview = true, .page = FLIGHT};
     a.walk.active = true;

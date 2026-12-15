@@ -147,6 +147,8 @@ void launch_tick(App *a, Input in, float dt) {
 }
 #define BERTH_TIME 1.65f
 void berth_tick(App *a, float dt) {
+    if (a->aboard)
+        carrier_key(a, SDLK_m);
     marketState *m = &a->market;
     Game *g = &a->g;
     Vec axis = haven[a->mission];

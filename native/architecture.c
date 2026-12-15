@@ -51,13 +51,7 @@ static void cabin_power(int s, Color signal) {
     room_box(x, .64f, -4.70f, .62f, .54f, .035f, GAP);
     for (int j = 0; j < 5; j++)
         room_box(x, .45f + j * .094f, -4.67f, .60f, .04f, .052f, RAIL);
-    for (int j = -1; j <= 1; j++) {
-        float u = x + j * .24f;
-        room_box(u, 1.57f, -4.796f, .195f, .91f, .146f, SKIN);
-        room_box(u, 1.57f, -4.72f, .09f, .56f, .045f, CASE);
-        room_box(u, 1.49f, -4.688f, .035f, .32f, .037f, signal);
-        room_box(u, 1.92f, -4.69f, .14f, .09f, .08f, OCHRE);
-    }
+    // Mid-height recess houses the galley and arcade modules in life.c.
     room_box(x, 2.50f, -4.805f, .77f, .73f, .20f, RAIL);
     room_box(x, 2.51f, -4.70f, .66f, .48f, .06f, CASE);
     for (int i = 0; i < 5; i++) {

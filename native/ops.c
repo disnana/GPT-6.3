@@ -19,6 +19,10 @@ void open_ops(App *a, int op) {
 }
 static void launch_ship(App *a, int mission, bool cruise) {
     a->cruising = cruise;
+    a->aboard = a->capture_mode = false;
+    a->sortie_mode = a->sortie_unit = a->coolant_bus = 0;
+    a->sortie = a->maintenance = 0;
+    memset(a->hangar_hp, 0, sizeof a->hangar_hp);
     memset(&a->recovery, 0, sizeof a->recovery);
     a->observatory = (Observatory){0};
     a->voyage = (Voyage){0};
@@ -278,6 +282,9 @@ void simulate(App *a, Input in, float dt) {
     if (a->cruising)
         voyage_tick(a, dt);
     arsenal_tick(a, in, dt);
+    life_tick(a, dt);
+    if (!a->aboard && a->sortie_mode)
+        carrier_step(a, 0, 0, 0, 0, dt);
     engineering_tick(a, dt);
     fleet_tick(a, in, dt);
     recovery_tick(a, dt);

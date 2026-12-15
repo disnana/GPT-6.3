@@ -294,7 +294,9 @@ SDL_Keycode console_hit(App *a, float x, float y) {
     if (i == 2) {
         SDL_Keycode key = wrist_ops_hit(a, u, v);
         if (key) {
-            c->hover = key == SDLK_F21 ? 29 : key == SDLK_F17 ? 23 : key == SDLK_INSERT ? 24
+            c->hover = key == SDLK_APP1 ? 33
+                     : key >= SDLK_KP_MEMSTORE && key <= SDLK_KP_MEMDIVIDE ? 34 + key - SDLK_KP_MEMSTORE
+                     : key == SDLK_F17 ? 23 : key == SDLK_INSERT ? 24
                      : key == SDLK_9   ? 25 : 26 + key - SDLK_F18;
             return key;
         }
@@ -313,7 +315,7 @@ SDL_Keycode console_hit(App *a, float x, float y) {
             c->hover = 13;
             return SDLK_F1;
         }
-        if (!preflight(a) && !((c->operations || c->recovery) && wrist_ops_available(a)) &&
+        if (!preflight(a) && !((c->operations || c->recovery || c->link) && wrist_ops_available(a)) &&
             (!a->walk.active || a->page == FLIGHT) &&
             v >= 180 && v <= 246 && u >= 14 && u < 446) {
             int n = (int)((u - 14) / 108);
@@ -754,7 +756,52 @@ int console_test(void) {
                 return 1;
         if (!wrist_click_test(&a, 158, 182, 0))
             return 1;
-        a.console.recovery = false;
+        for (int slot = 0; slot < 3; slot++)
+            if (!wrist_click_test(&a, 80 + slot * 145, 221, SDLK_F22 + slot) || a.console.hover != 30 + slot)
+                return 1;
+        if (!wrist_click_test(&a, 95, 24, SDLK_APP1) || a.console.hover != 33 ||
+            !link_key(&a, SDLK_APP1) || !a.console.link || a.console.recovery)
+            return 1;
+        for (int slot = 0; slot < 3; slot++) {
+            if (!wrist_click_test(&a, 80 + slot * 145, 85, SDLK_KP_MEMSTORE + slot) ||
+                !wrist_click_test(&a, 80 + slot * 145, 205, SDLK_KP_MEMSUBTRACT + slot))
+                return 1;
+        }
+        if (!wrist_click_test(&a, 158, 205, 0) || !wrist_click_test(&a, 90, 140, SDLK_KP_MEMADD))
+            return 1;
+        a.p.credits = 50;
+        a.g.hyper = 1;
+        link_key(&a, SDLK_KP_MEMSUBTRACT);
+        if (a.p.credits != 50 || a.p.stock[0] != 1)
+            return 1;
+        a.g.hyper = 0;
+        link_key(&a, SDLK_KP_MEMSUBTRACT);
+        link_key(&a, SDLK_KP_MEMSUBTRACT);
+        if (a.p.credits != 0 || a.p.stock[0] != 2)
+            return 1;
+        a.p.stock[2] = 9;
+        a.p.credits = 66;
+        link_key(&a, SDLK_KP_MEMDIVIDE);
+        link_key(&a, SDLK_KP_MEMMULTIPLY);
+        if (a.p.credits != 30 || a.p.stock[2] != 9 || a.p.stock[1] != 2)
+            return 1;
+        a.g.unit_count = 3;
+        a.g.units[0] = (Unit){.hp = 100, .kind = 2};
+        a.g.units[1] = (Unit){.hp = 100, .pos.z = 100};
+        a.g.units[2] = (Unit){.hp = 100, .pos.x = 50};
+        link_key(&a, SDLK_KP_MEMSTORE);
+        link_key(&a, SDLK_KP_MEMRECALL);
+        link_key(&a, SDLK_KP_MEMCLEAR);
+        if (a.g.formation != 1 || a.g.order != 1 || a.g.order_cd <= 0)
+            return 1;
+        a.g.order_cd = 0;
+        link_key(&a, SDLK_KP_MEMCLEAR);
+        if (a.g.order || a.g.order_active <= 0)
+            return 1;
+        link_key(&a, SDLK_KP_MEMADD);
+        if (a.g.target != 2 || !link_key(&a, SDLK_APP1) || a.console.link ||
+            link_key(&a, SDLK_KP_MEMDIVIDE))
+            return 1;
         for (size_t i = 0; i < SDL_arraysize(ops); ++i) {
             if (!wrist_click_test(&a, ops[i].u, ops[i].v, ops[i].key) ||
                 a.console.hover != ops[i].hover)
