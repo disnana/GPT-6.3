@@ -25,7 +25,107 @@ static void field(float x, float y, float size, float width, Color color, const 
     text(x, y, size, color, s);
 }
 
+static const char *const ports[][2] = {
+    {"メリディアン", "Meridian"}, {"リング", "Ring"}, {"アンブラ", "Umbra"}};
+
+bool wrist_navigation(const App *a) {
+    return a->cruising && a->page == FLIGHT && !a->walk.docked && !a->market.moored && !a->market.outbound;
+}
+
+// The first 50 units of the leaf are reserved for moving the glass. Keep
+// drawing and picking on the same rects, including the gaps between buttons.
+enum { NAV_HEIGHT = 264 };
+static const struct {
+    int x, y, width, height;
+    SDL_Keycode key;
+} nav_buttons[] = {{16, -213, 428, 42, SDLK_F13}, {16, -167, 428, 42, SDLK_F14},
+                   {16, -121, 428, 42, SDLK_F15}, {16, -69, 208, 50, SDLK_F16},
+                   {236, -69, 208, 50, SDLK_SEMICOLON}};
+
+SDL_Keycode wrist_nav_hit(const App *a, float u, float v) {
+    if (!wrist_navigation(a))
+        return 0;
+    for (size_t i = 0; i < SDL_arraysize(nav_buttons); ++i)
+        if (u >= nav_buttons[i].x && u < nav_buttons[i].x + nav_buttons[i].width &&
+            v >= nav_buttons[i].y && v < nav_buttons[i].y + nav_buttons[i].height)
+            return nav_buttons[i].key;
+    return 0;
+}
+
+static void navigation_leaf(const App *a) {
+    const Voyage *v = &a->voyage;
+    const bool inbound = a->market.approach, running = inbound || a->nav == 3;
+    int selected = inbound ? a->mission : v->route - 1;
+    const Color muted = 0x9cbdd7ff;
+    const float top = -NAV_HEIGHT;
+    box(0, top, 460, NAV_HEIGHT - 10, 0x031728ed);
+    edge(0, top, 460, top);
+    edge(0, -10, 460, -10);
+    box(0, top, 5, 45, running ? AMBER : CYAN);
+    for (int i = 0; i < 2; ++i)
+        box(52 + i * 352, -10, 3, 10, 0x84ffffa4);
+    field(20, top + 8, 24, 168, WHITE, L("目的地", "Destination"));
+    glass_handle(a, 2, 208, top + 23);
+
+    char eta[40] = "ETA   --:--";
+    if (inbound)
+        snprintf(eta, sizeof eta, "%s", L("着艦誘導中", "Docking"));
+    else if (v->holding)
+        snprintf(eta, sizeof eta, "%s", L("停船中", "Holding"));
+    else if (v->route && v->closing > 1) {
+        float remain = fmaxf(0, v->distance - (v->hold_short && running ? 500 : 0));
+        int sec = (int)fminf(59999, ceilf(remain / v->closing));
+        snprintf(eta, sizeof eta, "ETA   %02d:%02d", sec / 60, sec % 60);
+    }
+    field(fmaxf(255, 439 - measure(22, eta)), top + 9, 22, 184, selected < 0 ? muted : AMBER, eta);
+
+    for (int i = 0; i < (int)SDL_arraysize(nav_buttons); ++i) {
+        float x = nav_buttons[i].x, y = nav_buttons[i].y, w = nav_buttons[i].width;
+        bool hover = a->console.hover == 17 + i;
+        bool accent = i < 3 ? i == selected : i == 4 && running;
+        Color ink = accent ? AMBER : hover ? WHITE : CYAN;
+        box(x, y, w, nav_buttons[i].height, hover ? 0x326285ee : accent ? 0x90572480 : 0x123450da);
+        if (i >= 3) {
+            const char *mode = v->hold_short ? L("待機  500 m", "Hold  500 m") : L("自動着艦", "Auto dock");
+            const char *action = inbound ? L("着艦を中止", "Cancel dock")
+                                 : running ? L("誘導を解除", "Stop nav")
+                                 : v->holding ? L("着艦する", "Dock now")
+                                 : selected < 0 ? L("目的地を選択", "Select port")
+                                                : L("航行開始", "Engage");
+            if (i == 4 && selected < 0 && !running)
+                ink = muted;
+            box(x, y + 48, w, 2, ink);
+            label(x + w / 2, y + 9, 22, ink, i == 3 ? mode : action);
+            continue;
+        }
+        float cy = y + 21;
+        if (i > 0)
+            box(38, cy - 23, 2, 14, 0x80ddffac);
+        if (i < 2)
+            box(38, cy + 9, 2, 14, 0x80ddffac);
+        ring(39, cy, 8, 2, ink);
+        if (accent) {
+            disk(39, cy, 4, AMBER);
+            box(x, y, 4, 42, AMBER);
+        }
+        field(61, y + 5, 23, 162, accent || hover ? WHITE : muted, ports[i][english]);
+        if (i == a->mission)
+            field(226, y + 9, 17, 62, CYAN, L("現在地", "Local"));
+        else if (i && a->mission && !a->p.freight && !a->market.cargo)
+            field(226, y + 9, 17, 62, AMBER, L("宙賊", "Risk"));
+        float range = voyage_range(a, i);
+        char distance[40];
+        if (range < 1000)
+            snprintf(distance, sizeof distance, "%.0f m", range);
+        else
+            snprintf(distance, sizeof distance, "%.2f km", range * .001f);
+        field(fmaxf(295, 432 - measure(22, distance)), y + 5, 22, 137, ink, distance);
+    }
+}
+
 float wrist_height(const App *a) {
+    if (wrist_navigation(a))
+        return NAV_HEIGHT;
     if (!wrist_mission_active(a))
         return 0;
     return 151 + 36 * (a->mode != 1 && a->p.deal) + (a->bounty.price ? 79 : 0);
@@ -121,8 +221,6 @@ static void berth_manifest(const App *a) {
     const Profile *p = &a->p;
     const Walk *w = &a->walk;
     static const char *const hulls[] = {"KITE", "SWIFT", "ATLAS", "MIRAGE", "HELIOS"};
-    static const char *const ports[][2] = {
-        {"メリディアン", "Meridian"}, {"リング", "Ring"}, {"アンブラ", "Umbra"}};
     char buf[64];
     snprintf(buf, sizeof buf, "%s   MK %d", hulls[p->model], p->refit[p->model] + 1);
     field(21, 54, 28, 211, WHITE, buf);
@@ -165,7 +263,9 @@ void wrist_draw(const App *a) {
     const Game *g = &a->g;
     bool home = a->page == HOME && a->walk.active;
     int start = used;
-    if (wrist_mission_active(a))
+    if (wrist_navigation(a))
+        navigation_leaf(a);
+    else if (wrist_mission_active(a))
         mission_leaf(a);
     // Faceted glass and the light cone from the projector below it.
     tri(82, 259, 212, 302, 374, 259, 0x29ffff24);

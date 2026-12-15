@@ -103,6 +103,13 @@ static void navigation(const App *a) {
         snprintf(b, sizeof b, "%03d°", (int)roundf(deg) % 360);
         middle(300, 220, 25, AMBER, b);
     }
+    if (a->cruising && !dock && (a->voyage.route || a->market.approach)) {
+        int zone = a->market.approach ? a->mission : a->voyage.route - 1;
+        snprintf(b, sizeof b, "%s   %.2f km", port(zone), voyage_range(a, zone) * .001f);
+        row(260, a->voyage.holding ? L("Holding", "停船中") :
+                 a->market.approach ? L("Docking", "着艦誘導") : L("Destination", "目的港"), b, AQUA);
+        return;
+    }
     const char *drive[][2] = {{"標準", "Standard"}, {"省電力", "Eco"}, {"高出力", "Surge"}};
     snprintf(b, sizeof b, "%s  /  %d EN", drive[a->p.drive][english], ftl_cost(a->p.drive));
     row(260, L("Hyperdrive", "超光速航行"), b, AQUA);

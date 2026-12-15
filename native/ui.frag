@@ -63,31 +63,69 @@ void main(){
         pixel=vec4(painted*(.55+.45*smoothstep(.0,.85,px))+.06*exp(-abs(px-1.1)*3.),1);
         return;
     }
-    vec3 n=normal;
-    vec3 l=normalize(vec3(.55,.83,-.35));
-    vec3 v=normalize(vec3(.0,.0,-1.));
-    float nv=max(.001,dot(n,v));
-    float nl=max(0.,dot(n,l));
-    vec3 h=normalize(v+l);
+    // Ship mesh. The colour palette separates enamel, titanium and blue
+    // glazing. Iron is blue-grey too, but its green/red gap is only .094.
+    float glass=smoothstep(.12,.19,color.g-color.r)*smoothstep(.17,.28,color.b-color.r);
+    float metal=(1.-glass)*(1.-smoothstep(.57,.82,color.r))*smoothstep(.02,.16,color.b-color.r);
     vec3 base=color.rgb*color.rgb;
-    float glass=step(.08,color.b-color.r)*step(.08,color.g-color.r)*step(.3,color.b);
-    float rough=mix(.46,.19,glass);
-    float a2=pow(rough,4.);
+    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    vec2 du=vec2(dx.x,-dy.x),dv=vec2(dx.y,-dy.y);
+    vec2 width=sqrt(vec2(dot(du,du),dot(dv,dv)));
+    vec2 size=1./max(width,vec2(.00001));
+    vec2 edge=min(uv,1.-uv);
+    vec2 dist=edge*size;
+    float px=min(dist.x,dist.y);
+    // Non-panel geometry has constant UVs. Fade the bevel and clear coat
+    // curvature on narrow or distant plates before they become subpixel.
+    float span=min(size.x,size.y);
+    float panel=smoothstep(3.,20.,span)*step(.00001,min(width.x,width.y));
+    vec3 n=normal;
+    float fastener=0.;
+    if(panel>0.){
+        vec2 bevel=(1.-smoothstep(vec2(.3),vec2(2.4),dist))*sign(uv-.5);
+        vec2 slope=(uv-.5)*mix(.18,.48,glass)+bevel*.36;
+        vec2 grad=(du*size.x*slope.x+dv*size.y*slope.y)*panel;
+        n=normalize(n+vec3(grad,0.));
+        float fine=smoothstep(32.,82.,span)*smoothstep(.35,1.65,pc.quality)*(1.-glass);
+        if(fine>0.){
+            // Recessed maintenance strip with four captive fasteners.
+            float rail=abs(edge.x-.105)*size.x;
+            float line=abs(edge.y-.14)*size.y;
+            float inset=min(rail,line);
+            vec2 offset=(edge-vec2(.058,.081))*size;
+            float bolt=length(offset);
+            fastener=(1.-smoothstep(1.,2.,bolt))*fine;
+            float recess=(1.-smoothstep(.08,1.,inset))*fine;
+            base*=1.-.20*recess-.09*fine*(1.-smoothstep(.09,.12,edge.x));
+        }
+    }
+    vec3 l=normalize(vec3(.55,.83,-.35));
+    float nv=max(.001,-n.z),nl=max(0.,dot(n,l));
+    vec3 h=normalize(l-vec3(0,0,1));
+    float rough=.39-.09*metal-.17*glass;
+    float a2=rough*rough; a2*=a2;
     float nh=max(0.,dot(n,h));
-    float d=a2/(3.14159*pow(nh*nh*(a2-1.)+1.,2.));
-    float k=pow(rough+1.,2.)*.125;
+    float den=nh*nh*(a2-1.)+1.;
+    float d=a2/(3.14159*den*den);
+    float k=(rough+1.)*(rough+1.)*.125;
     float vis=.25/(mix(nv,1.,k)*mix(nl,1.,k));
-    vec3 f0=mix(vec3(.045),base,.32);
-    vec3 f=f0+(1.-f0)*pow(1.-dot(h,v),5.);
-    vec3 sun=vec3(1.6,1.48,1.30)*nl*(base*.78+f*d*vis);
-    vec3 r=reflect(-v,n);
-    float rim=pow(1.-nv,3.);
-    vec3 env=mix(vec3(.11,.17,.27),vec3(.36,.48,.65),n.y*.5+.5);
-    vec3 sky=vec3(.32,.55,.85)*(.22+1.45*exp(-abs(r.y+.32)*8.));
-    vec3 light=sun+env*base+sky*(f0+rim*.48);
-    vec2 edge=min(uv,1.-uv)/max(fwidth(uv),vec2(.0001));
-    float px=min(edge.x,edge.y);
-    light*=.48+.52*smoothstep(0.,.95,px);
-    light+=.052*nl*exp(-abs(px-1.15)*3.);
-    pixel=vec4(sqrt(light/(.91+light*.58)),1);
+    vec3 f0=mix(vec3(.047),base,.18+.46*metal);
+    vec3 sun=vec3(1.76,1.56,1.31)*nl*(base*(.69-.23*metal-.37*glass)+f0*d*vis);
+    vec3 r=reflect(vec3(0.,0.,1.),n);
+    float rim=1.-nv;
+    rim=rim*rim*rim;
+    // The planet limb reflects as a soft blue band under the warm key.
+    float horizon=abs(dot(r,vec3(.235,.96,.147))+.28);
+    float band=1./(1.+horizon*horizon*(52.+180.*metal+560.*glass));
+    vec3 env=mix(vec3(.045,.079,.15),vec3(.24,.34,.51),n.y*.5+.5);
+    vec3 sky=vec3(.24,.48,.86)*(.13+band*(3.1+1.35*glass));
+    // Broad reflected light behind the wing and a narrower edge glint.
+    float bounce=max(0.,dot(r,vec3(-.806,.514,-.292)));
+    bounce*=bounce; bounce*=bounce; bounce*=bounce;
+    sky+=vec3(.78,.92,1.)*bounce*(.32+1.55*bounce*bounce);
+    vec3 light=sun+env*base+sky*(f0+rim*.52+.18*glass);
+    light+=vec3(.26,.55,.92)*rim*(.12+.32*max(0.,-n.x));
+    light*=1.-(.27+.44*panel)*(1.-smoothstep(.0,1.,px))-.55*fastener;
+    light+=(.026+.085*nl)*panel*(1.-smoothstep(0.,.82,abs(px-1.28)));
+    pixel=vec4(sqrt(light/(.94+light*.61)),1);
 }

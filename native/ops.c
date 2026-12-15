@@ -199,7 +199,8 @@ void simulate(App *a, Input in, float dt) {
         if (g->hyper > 0)
             ftl_key(a);
     }
-    if (a->nav) {
+    bool intercept = a->cruising && a->nav == 3 && a->interdict.raiders && in.track;
+    if (a->nav && !intercept) {
         in.brake = 2;
         g->assist = 0;
         g->inertia = 0;
@@ -210,7 +211,7 @@ void simulate(App *a, Input in, float dt) {
         in.lift = SDL_clamp((atan2f(y, hypotf(x, z)) - g->pitch) * 3, -1.f, 1.f);
         in.throttle = hypotf(in.turn, in.lift) > .65f ? -1 : 1;
     }
-    if (a->nav) {
+    if (a->nav && !intercept) {
         // Navigation computes world-space angles, manual thrust uses the rolled cockpit.
         float cs = cosf(g->bank), sn = sinf(g->bank), t = in.turn;
         in.turn = cs * t + sn * in.lift;
@@ -260,6 +261,8 @@ void simulate(App *a, Input in, float dt) {
     if (!handFlown)
         pilot.throttle = 0;
     market_tick(a, pilot, dt);
+    if (a->cruising)
+        interdict_tick(a, in, dt);
     if (a->spool > 0)
         ftl_tick(a, dt, g->armor < previous_armor || g->hp < previous_hp || g->shield < previous_shield);
     if (!a->cruising) {

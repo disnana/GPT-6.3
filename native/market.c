@@ -63,7 +63,7 @@ void berth_request(App *a) {
         notify(a, english ? "Docking unavailable during transit" : "航行制限中は入港できません");
         return;
     }
-    a->cinematic = a->free_look = a->front_view = a->aft_view = false;
+    a->cinematic = a->front_view = a->aft_view = false;
     if (a->nav != 1)
         navigate(a, 1);
     m->approach = true;

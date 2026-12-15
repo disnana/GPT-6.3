@@ -332,13 +332,80 @@ static Vec hull_lerp(Vec, Vec, float);
 #include "capital.inc"
 #include "hull_detail.inc"
 
-// Keep the full model's stations even for distant escort formations. The
-// compact mesh uses at most 72 faces, including two tapered exhaust cones.
+// Distant pressure hull. Reuse the bevels of the full hull but join whole
+// sections and skip hidden faces before projection. The rib winding points
+// inward, so a positive dot product faces away from the eye.
+static void escort_body(Hull *h, Vec eye, float w, float roof, float nose) {
+    const Rib sections[] = {{-36, 6, 4, 0, dark},
+                            {-27, w, roof, 0, white},
+                            {23, w, roof, 0, iron},
+                            {nose - 11, .38f * w, .4f * roof, 0, h->paint},
+                            {nose, 1, 1, 0, black}};
+    for (int k = 0; k < 4; k++) {
+        Rib a = sections[k], b = sections[k + 1];
+        for (int i = 0; i < 8; i++) {
+            int j = (i + 1) % 8;
+            Vec l = point(0, a, i), r = point(0, a, j), t = point(0, b, i);
+            Vec n = cross(sub(r, l), sub(t, l)), ray = sub(eye, l);
+            if (n.x * ray.x + n.y * ray.y + n.z * ray.z > 0)
+                continue;
+            Color color = a.c;
+            if (k == 1) {
+                color = i == 0 || i == 4 ? white : i == 2 || i == 6 ? dark : iron;
+                if (i == 2 || i == 6) {
+                    float wall = (i == 2 ? 1 : -1) * (w + .25f);
+                    face(h, v(wall, .2f, -18), v(wall, .2f, 4), v(wall, 2.1f, 4), v(wall, 2.1f, -18),
+                         h->model == 3 ? 0xff4c22fe : 0x67c6e5fe, 0);
+                }
+            }
+            face(h, l, r, point(0, b, j), t, color, k == 1 && h->k > .55f);
+        }
+    }
+    // Close each visible end of the octagon with three strips.
+    if (eye.z < -36 || eye.z > nose) {
+        Rib end = sections[eye.z < -36 ? 0 : 4];
+        for (int j = 0; j < 3; j++)
+            face(h, point(0, end, (8 - j) % 8), point(0, end, 1 + j), point(0, end, 2 + j),
+                 point(0, end, 7 - j), dark, 0);
+        if (eye.z < -36)
+            endcap(h, 0, 0, -36.1f, 3.5f, 2.8f, h->model == 3 ? 0xff6634fe : ice);
+    }
+}
+
+// The nacelle has two joined tapers. Only emit the outside skin and
+// the visible end, leaving the internal joint open.
+static void escort_engine(Hull *h, Vec eye, float x, float bow) {
+    float z[] = {-44, -16, bow}, width[] = {5, 6.7f, 2}, height[] = {4, 5.8f, 2};
+    for (int k = 0; k < 2; k++) {
+        float length = z[k + 1] - z[k];
+        float t = (eye.z - z[k]) / length;
+        float w = width[k], r = height[k], w1 = width[k + 1], r1 = height[k + 1];
+        for (int side = -1; side <= 1; side += 2) {
+            if (side * (eye.x - x) > w + t * (w1 - w))
+                face(h, v(x + side * w, -r, z[k]), v(x + side * w, r, z[k]), v(x + side * w1, r1, z[k + 1]),
+                     v(x + side * w1, -r1, z[k + 1]), k ? iron : dark, 0);
+            if (side * eye.y > r + t * (r1 - r))
+                face(h, v(x - w, side * r, z[k]), v(x + w, side * r, z[k]), v(x + w1, side * r1, z[k + 1]),
+                     v(x - w1, side * r1, z[k + 1]), k ? white : dark, 0);
+        }
+    }
+    if (eye.z < -44)
+        endcap(h, x, 0, -44, 5, 4, black);
+    else if (eye.z > bow)
+        endcap(h, x, 0, bow, 2, 2, black);
+}
+
+// Mid and far tiers retain the same tips, engine spacing and pressure section.
 static void formation_mesh(Hull *h, bool medium, float power) {
     int m = h->model;
     float w = h->unit ? 11 * h->beam : 11, roof = h->unit ? h->roof : 8;
     float nose = m == 1 ? 68 : m == 2 ? 45 : 61;
     float engine_bow = (float[]){16, 41, 22, 16, 16, 30, 38}[m];
+    // Inverse of project_ship. At plan view the camera is orthographic.
+    float distance = h->sp >= .99999f ? 1e6f : 260.f;
+    float lateral = h->sy * h->cp;
+    Vec eye = v(distance * (lateral * h->cr + h->sp * h->sr), distance * (h->sp * h->cr - lateral * h->sr),
+                -distance * h->cy * h->cp);
     float far = h->sy >= 0 ? -1 : 1;
     for (int i = 0; i < 2; i++) {
         float s = i ? -far : far;
@@ -346,8 +413,23 @@ static void formation_mesh(Hull *h, bool medium, float power) {
         Vec a = v(5 * s, 0, -32), b = v(q[0] * s, q[1], q[2]), c = v(q[0] * s, q[1], q[3]),
             d = v(5 * s, 0, 23);
         Vec up = v(0, 3, 0);
-        face(h, a, b, c, d, iron, 0);
-        face(h, sub(a, up), sub(b, up), sub(c, up), sub(d, up), dark, 0);
+        if (detailed) {
+            // Paint both skins, including the underside seen from the cabin.
+            // The normal points toward the top of the aerofoil on both sides.
+            float slope = s * q[1] / (q[0] - 5);
+            bool top = eye.y >= slope * (eye.x - a.x);
+            Vec lift = top ? v(0, 0, 0) : up;
+            FoilPatch f = {sub(a, lift), sub(b, lift), sub(d, lift), sub(c, lift)};
+            foil_plate(h, &f, 0, .53f, 0, 1, 0, top ? iron : dark);
+            foil_plate(h, &f, .53f, .79f, 0, 1, 0, top ? white : iron);
+            foil_plate(h, &f, .79f, .91f, 0, 1, 0, h->paint);
+            foil_plate(h, &f, .91f, 1, 0, 1, 0, white);
+            if (medium)
+                foil_plate(h, &f, .58f, .76f, .31f, .74f, top ? .27f : -.27f, dark);
+        } else {
+            face(h, a, b, c, d, iron, 0);
+            face(h, sub(a, up), sub(b, up), sub(c, up), sub(d, up), dark, 0);
+        }
         face(h, a, b, sub(b, up), sub(a, up), dark, 0);
         face(h, c, d, sub(d, up), sub(c, up), white, 0);
         face(h, b, c, sub(c, up), sub(b, up), black, 0);
@@ -357,7 +439,13 @@ static void formation_mesh(Hull *h, bool medium, float power) {
             face(h, v(9 * s, 2, 0), v(x, -4, z), v(x + 2 * s, -4, z - 6), v(8 * s, 0, -22), h->paint, 0);
             face(h, v(9 * s, 2, 0), v(x, -4, z), v(x, -4, z), v(x - 3 * s, 6, z - 9), iron, 0);
         }
-        if (medium) {
+        if (detailed) {
+            Vec top = v(b.x + 4 * s, b.y + 8, b.z - 7);
+            face(h, b, v(b.x - 2 * s, b.y, b.z), v(top.x - 1.5f * s, top.y, top.z), top, white, 0);
+            Vec led = v(top.x, top.y, top.z + 1);
+            face(h, led, sub(led, v(0, 0, -5)), sub(led, v(s, 2, -5)), sub(led, v(s, 2, 0)),
+                 m == 3 ? 0xff4628fe : ice, 0);
+        } else if (medium) {
             FoilPatch foil = {a, b, d, c};
             foil_plate(h, &foil, .38f, .79f, .1f, .96f, .12f, white);
             foil_plate(h, &foil, .82f, .9f, .08f, .98f, .15f, h->paint);
@@ -365,8 +453,12 @@ static void formation_mesh(Hull *h, bool medium, float power) {
             foil_plate(h, &foil, .95f, .98f, .32f, .64f, .19f, s < 0 ? 0xf43326fe : ice);
         }
         float x = h->engine_x * s;
-        strut(h, v(x, 0, -44), v(x, 0, -16), 5, 4, 6.7f, 5.8f, dark);
-        strut(h, v(x, 0, -16), v(x, 0, engine_bow), 6.7f, 5.8f, 2, 2, white);
+        if (detailed)
+            escort_engine(h, eye, x, engine_bow);
+        else {
+            strut(h, v(x, 0, -44), v(x, 0, -16), 5, 4, 6.7f, 5.8f, dark);
+            strut(h, v(x, 0, -16), v(x, 0, engine_bow), 6.7f, 5.8f, 2, 2, white);
+        }
         if (medium) {
             block(h, x, 0, -34, 6.2f, 5.1f, 2, h->paint);
             panel(h, x, 5.98f, -25, 2.8f, 8, black);
@@ -376,16 +468,21 @@ static void formation_mesh(Hull *h, bool medium, float power) {
         for (int k = 0; k < 4; k++)
             face(h, rim[k], rim[(k + 1) % 4], jet, jet, m == 3 ? 0xff7048fe : 0x54c5fffe, 0);
     }
-    strut(h, v(0, 0, -36), v(0, 0, -23), 6, 4, w, roof, dark);
-    strut(h, v(0, 0, -23), v(0, 0, 24), w, roof, w, roof, iron);
-    strut(h, v(0, 0, 24), v(0, 0, nose), w, roof, 1, 1, white);
+    if (detailed)
+        escort_body(h, eye, w, roof, nose);
+    else {
+        strut(h, v(0, 0, -36), v(0, 0, -23), 6, 4, w, roof, dark);
+        strut(h, v(0, 0, -23), v(0, 0, 24), w, roof, w, roof, iron);
+        strut(h, v(0, 0, 24), v(0, 0, nose), w, roof, 1, 1, white);
+    }
     float cab = h->unit ? .22f / h->unit : 1;
     strut(h, v(0, roof + 1, 13 - 8 * cab), v(0, roof, 13 + 10 * cab), 6 * cab, 3.5f * cab, 3 * cab,
           1.6f * cab, 0x32648aff);
     if (medium) {
         block(h, 0, roof, -17, 4, 1.9f, 10, dark);
         panel(h, 0, roof + 2, -23, .75f, 12, ice);
-        endcap(h, 0, 0, -36.1f, 3.5f, 2.8f, ice);
+        if (!detailed)
+            endcap(h, 0, 0, -36.1f, 3.5f, 2.8f, ice);
     }
     flush(h);
 }

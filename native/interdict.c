@@ -25,8 +25,138 @@ static int boarder(const App *a) {
     return best;
 }
 
+// The Ring–Umbra lane crosses a pirate patrol. Meridian is a longer, safe
+// detour. Distances to both ports remain continuous across a zone rebase.
+static const float warning_time = 5.f;
+static void patrol_arrive(App *a) {
+    Game *g = &a->g;
+    interdictState *s = &a->interdict;
+    s->pirate = g->unit_count;
+    s->raiders = g->difficulty >= 2 ? 3 : 2;
+    float sy = sinf(g->yaw), cy = cosf(g->yaw), sp = sinf(g->pitch), cp = cosf(g->pitch);
+    for (int i = 0; i < s->raiders; i++) {
+        int slot = g->unit_count++;
+        bool heavy = i == 2;
+        float ahead = 315 + 55 * i, side = i == 0 ? 45 : i == 1 ? -96 : 158;
+        Vec at = {g->pos.x + sy * cp * ahead + cy * side, g->pos.y + sp * ahead + 16 - 23 * i,
+                  g->pos.z + cy * cp * ahead - sy * side};
+        g->units[slot] = (Unit){.kind = heavy, .hp = 100, .shield = heavy ? 35 : 0, .pos = at, .victim = -1};
+        g->stasis[slot] = a->arsenal.skim[slot] = 0;
+        a->attitude[slot] = (struct Attitude){.yaw = g->yaw + 3.14159265f, .pitch = -g->pitch, .power = .7f};
+    }
+    g->target = s->pirate;
+    notify(a, english ? "Pirates inbound   /   Intercept available" : "宙賊接近   /   迎撃可能");
+    audio_event(SOUND_DEPLOY);
+}
+
+static void patrol_end(App *a, bool cleared) {
+    Game *g = &a->g;
+    interdictState *s = &a->interdict;
+    if (!s->warning) {
+        // Free flight has no other hostile spawns. Preserve the escort prefix.
+        g->unit_count = s->pirate;
+        g->target = g->victim = -1;
+        g->bolt_count = 0;
+        s->raiders = 0;
+    }
+    s->warning = s->breakaway = 0;
+    if (!cleared) {
+        notify(a, english ? "Pirates lost contact" : "宙賊の追跡を回避");
+        return;
+    }
+    int reward = SDL_min(9999999 - a->p.credits, s->bounty);
+    a->p.credits += reward;
+    save_profile(a);
+    char msg[96];
+    snprintf(msg, sizeof msg, english ? "Pirate patrol cleared   +%d CR" : "宙賊部隊を撃退   +%d CR", reward);
+    notify(a, msg);
+    audio_event(1);
+}
+
+static void patrol_tick(App *a, Input in, float dt) {
+    Game *g = &a->g;
+    interdictState *s = &a->interdict;
+    if (g->status || g->hp <= 0 || dt <= 0)
+        return;
+    float ring_port = voyage_range(a, 1), umbra = voyage_range(a, 2);
+    float port = fminf(fminf(ring_port, umbra), voyage_range(a, 0));
+    if (s->raiders) {
+        float nearest = INFINITY;
+        s->raiders = 0;
+        for (int i = s->pirate; i < g->unit_count; i++) {
+            if (g->units[i].hp <= 0)
+                continue;
+            s->raiders++;
+            nearest = fminf(nearest, gap(g->units[i].pos, g->pos));
+        }
+        if (!s->raiders || nearest > 950 || port < 1700 || g->hyper > 0)
+            patrol_end(a, !s->raiders);
+        return;
+    }
+    if (s->warning > 0) {
+        s->breakaway = in.boost && g->boost > 0 ? s->breakaway + dt : 0;
+        if (s->breakaway >= .999f || g->hyper > 0 || port < 2600 || a->market.approach) {
+            patrol_end(a, false);
+            return;
+        }
+        s->warning = fmaxf(0, s->warning - dt);
+        if (!s->warning)
+            patrol_arrive(a);
+        return;
+    }
+    // Re-arm only on returning to the vicinity of a station. Coasting back
+    // and forth across the seam cannot spawn repeated patrols or rewards.
+    if (port < 1100)
+        s->triggered = false;
+    if (s->triggered || port < 3200 || ring_port + umbra > 13300 || a->market.approach || a->p.freight ||
+        a->market.cargo || g->unit_count > (int)SDL_arraysize(g->units) - 3)
+        return;
+    s->triggered = true;
+    if (g->hyper > 0)
+        return;
+    s->warning = warning_time;
+    s->bounty = 150 + 40 * g->difficulty;
+    notify(a, english ? "Pirate signal   /   Ring–Umbra" : "リング・アンブラ航路に宙賊反応");
+    audio_event(SOUND_PRESSURE);
+}
+
+static void patrol_hud(const App *a) {
+    const interdictState *s = &a->interdict;
+    if ((!s->raiders && !s->warning) || a->crew.orders || a->g.status || a->page != FLIGHT)
+        return;
+    char headline[120];
+    if (s->warning)
+        snprintf(headline, sizeof headline,
+                 english ? "PIRATE CONTACT   %.1fs     /     %d CR"
+                         : "宙賊接近   %.1f 秒     /     討伐報酬 %d CR",
+                 s->warning, s->bounty);
+    else
+        snprintf(headline, sizeof headline,
+                 english ? "PIRATES   %d remaining     /     %d CR"
+                         : "宙賊部隊   残り %d 機     /     討伐報酬 %d CR",
+                 s->raiders, s->bounty);
+    const char *hint = a->walk.active ? (english ? "H   FTL escape      F10   Take helm"
+                                                 : "H   超光速で離脱     F10   操縦席へ")
+                       : s->warning   ? (english ? "Hold SHIFT for 1s to evade    /    H   FTL"
+                                                 : "SHIFT 1秒長押しで回避     /     H   超光速")
+                                      : (english ? "Break contact at 950 m    /    H   FTL"
+                                                 : "950 m 離れると追跡解除     /     H   超光速");
+    float x = 548, y = a->walk.active || a->console.travel[2] > 0 ? 60 : 232;
+    box(x, y, 504, 65, 0x190f1bef);
+    box(x, y, 3, 65, 0xff835fff);
+    text(x + 18, y + 6, 19, 0xffb177ff, headline);
+    text(x + 18, y + 34, 16, 0xf6f7ffff, hint);
+    if (s->warning)
+        box(x, y + 63, 504 * s->warning / warning_time, 2, 0xff835fff);
+    if (s->breakaway)
+        box(x, y + 63, 504 * s->breakaway, 2, 0x79f6f3ff);
+}
+
 void interdict_tick(App *a, Input in, float dt) {
-    (void)in;
+    if (a->cruising) {
+        patrol_tick(a, in, dt);
+        return;
+    }
     Game *g = &a->g;
     interdictState *s = &a->interdict;
     Unit *carrier = &g->units[0];
@@ -86,6 +216,10 @@ static int tabs(const Game *g, int target) {
     return steps;
 }
 void interdict_hud(App *a) {
+    if (a->cruising) {
+        patrol_hud(a);
+        return;
+    }
     const interdictState *s = &a->interdict;
     const Game *g = &a->g;
     if (s->left <= 0 || g->status || a->page != FLIGHT)
@@ -125,7 +259,81 @@ void interdict_hud(App *a) {
     }
 }
 
+static int patrol_route_test(void) {
+    for (int port = 1; port <= 2; port++) {
+        App a = {.preview = true};
+        load_profile(&a);
+        a.p.port = port;
+        free_flight(&a);
+        voyage_key(&a, port == 1 ? SDLK_F15 : SDLK_F14);
+        voyage_key(&a, SDLK_SEMICOLON);
+        bool warned = false, attacked = false;
+        for (int i = 0; i < 1250 && !a.walk.docked; i++) {
+            simulate(&a, (Input){0}, .1f);
+            warned |= a.interdict.warning > 0;
+            attacked |= a.interdict.raiders > 0;
+        }
+        if (!warned || !attacked || !a.walk.docked || a.p.port != 3 - port || a.interdict.raiders ||
+            a.g.target != -1 || a.g.status || a.nav)
+            return 1;
+    }
+    return 0;
+}
+
+static int patrol_test(void) {
+    App a = {.preview = true};
+    load_profile(&a);
+    a.p.port = 1;
+    a.p.level = 2;
+    a.p.count = 1;
+    a.p.wing[0] = (Wing){.active = 1};
+    free_flight(&a);
+    Game *g = &a.g;
+    int credits = a.p.credits;
+    voyage_key(&a, SDLK_F15);
+    voyage_key(&a, SDLK_SEMICOLON);
+    for (int i = 0; i < 350 && !a.interdict.warning; i++)
+        simulate(&a, (Input){0}, .1f);
+    if (!a.interdict.warning || voyage_range(&a, 1) < 3200 || g->unit_count != 1)
+        return 1;
+    for (int i = 0; i < 11; i++)
+        simulate(&a, (Input){.boost = 1}, .1f);
+    if (a.interdict.warning || a.interdict.raiders || a.nav != 3 || a.p.credits != credits)
+        return 1;
+    a.interdict = (interdictState){0};
+    a.p.freight = a.market.cargo = 1;
+    simulate(&a, (Input){0}, .1f);
+    if (a.interdict.triggered || !a.p.freight || !a.market.cargo)
+        return 1;
+    a.p.freight = a.market.cargo = 0;
+    for (int i = 0; i < 65 && !a.interdict.raiders; i++)
+        simulate(&a, (Input){0}, .1f);
+    if (a.interdict.raiders != 3 || a.nav != 3 || g->unit_count != 4)
+        return 1;
+    // Leave the route and let the actual combat AI clear the patrol.
+    voyage_key(&a, SDLK_SEMICOLON);
+    a.copilot.mode = 1;
+    for (int i = 0; i < 1800 && a.interdict.raiders; i++)
+        simulate(&a, (Input){0}, 1.f / 60);
+    if (a.interdict.raiders || g->unit_count != 1 || g->units[0].kind != 2 || g->kills != 3 ||
+        g->target != -1 || a.p.credits != credits + 230 || a.p.port != 1 || g->status || g->bolt_count)
+        return 1;
+    for (int i = 0; i < 120; i++)
+        simulate(&a, (Input){0}, 1.f / 60);
+    if (a.p.credits != credits + 230 || a.interdict.warning || a.interdict.raiders)
+        return 1;
+    // A live patrol crossing the port safety boundary withdraws without pay.
+    patrol_arrive(&a);
+    g->pos = berth_center(&a);
+    patrol_tick(&a, (Input){0}, .1f);
+    patrol_tick(&a, (Input){0}, .1f);
+    return a.interdict.triggered || a.interdict.raiders || a.p.credits != credits + 230 ||
+           g->unit_count != 1 || g->kills != 3;
+}
+
 int interdict_test(void) {
+    if (patrol_test() || patrol_route_test())
+        return 1;
     App a = {.mission = 2, .preview = true};
     Game *g = &a.g;
     start_game(g, 0, 2);

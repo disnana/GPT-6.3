@@ -229,14 +229,14 @@ void walk_key(App *a, SDL_Keycode key) {
     Walk *w = &a->walk;
     if (!w->active || a->op)
         return;
-    if (key == SDLK_ESCAPE && !w->station) {
+    if (key == SDLK_F10 && !w->station) {
         take_seat(a, false);
         return;
     }
     if (!w->station && quarters_key(a, key))
         return;
-    const Console *c = key == SDLK_ESCAPE ? &consoles[4] : focus(a);
-    if ((key != SDLK_ESCAPE && key != SDLK_e) || !c)
+    const Console *c = key == SDLK_F10 ? &consoles[4] : focus(a);
+    if ((key != SDLK_F10 && key != SDLK_e) || !c)
         return;
     if (c->op != DOOR)
         audio_event(SOUND_PANEL);
@@ -267,6 +267,11 @@ void walk_key(App *a, SDL_Keycode key) {
         notify(a, L("停泊中   /   操縦席で作戦を再開", "Docked   /   Return to the helm to resume"));
     } else if (c->op == 4) {
         step_game(&a->g, (Input){.action = 3}, 0);
+    } else if (c->op == 7 && a->cruising) {
+        if (!(a->console.mask & 4))
+            console_key(a, SDLK_F1);
+        a->console.front = 3;
+        a->console.latched = true;
     } else if (c->op == 7) {
         market_key(a, SDLK_p);
     }
@@ -367,6 +372,8 @@ void walk_hud(App *a) {
                                    L("防壁", "Shield")};
             snprintf(msg, sizeof msg, L("E   電力配分を変更    /    現在 %s", "E   Cycle power    /    %s"),
                      modes[a->g.priority]);
+        } else if (!w->docked && c->op == 7 && a->cruising) {
+            snprintf(msg, sizeof msg, "%s", L("E   航路と到着方法を設定", "E   Set route and arrival"));
         } else if (!w->docked && c->op == 7) {
             snprintf(msg, sizeof msg, "%s",
                      a->nav == 1 ? L("E   港への自動航行を解除", "E   Cancel HAVEN approach")
@@ -385,21 +392,24 @@ void walk_hud(App *a) {
         quarters_hud(a);
     const char *help =
         w->station
-            ? L("WASD   移動     Shift   走る     Ctrl   拡大     ESC   自機を向く     E   扉を操作     W   乗船",
-                "WASD   Move     Shift   Run     Ctrl   Zoom     ESC   Face ship     E   Hatch     W   Board")
+            ? L("WASD   移動     Shift   走る     Ctrl   拡大     F10   自機を向く    ESC   メニュー     E   扉を操作     W   乗船",
+                "WASD   Move     Shift   Run     Ctrl   Zoom     F10   Face ship    ESC   Menu     E   Hatch     W   Board")
         : w->docked && !sealed(w)
             ? L("WASD   移動     Shift   走る     乗船後は船尾を向いて E   閉鎖   →   気圧調整後に操縦席へ",
                 "WASD   Move     Shift   Run     After boarding, face aft and press E to seal before returning to the helm")
         : w->docked && a->page == HOME
             ? L("WASD   移動     Shift   走る     Ctrl   拡大     E   操縦席で出港準備     ESC   ホームへ",
                 "WASD   Move     Shift   Run     Ctrl   Zoom     E   Take the helm to depart     ESC   Home")
-            : L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   操縦席へ",
-                "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Return to seat");
+            : L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     9   指示     F10   操縦席    ESC   メニュー",
+                "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use     9   Orders     F10   Helm    ESC   Menu");
     char guide[384];
     snprintf(guide, sizeof guide, "%s     %s", help,
              (a->console.mask & 4) ? L("F1  収納    -  ポインター", "F1  Stow    -  Pointer")
                                    : L("F1  手元", "F1  Wrist"));
     help = guide;
+    if (!w->docked && a->cruising && !(a->console.mask & 4))
+        help = L("WASD  移動    Shift  走る    E  使用    F1  航路設定    B  目的港    ;  自動航行    H  超光速    9  指示    F10  操縦席    ESC  メニュー",
+                 "WASD  Move    Shift  Run    E  Use    F1  Route    B  Port    ;  Autopilot    H  FTL    9  Orders    F10  Helm    ESC  Menu");
     float width = measure(17, help) + 42;
     box(800 - width / 2, 816, width, 40, INK);
     center(800, 824, 17, WHITE, help);
@@ -441,13 +451,13 @@ int walk_test(void) {
         walk_tick(&a, 0, 0, -1, 0, .28f);
         walk_key(&a, SDLK_e);
         walk_key(&a, SDLK_e); // Double taps cannot reverse a moving hatch.
-        walk_key(&a, SDLK_ESCAPE);
+        walk_key(&a, SDLK_F10);
         if (w->opening || !w->active)
             return 1;
         walk_tick(&a, 0, 0, 0, 0, 1.6f);
         if (!sealed(w))
             return 1;
-        walk_key(&a, SDLK_ESCAPE);
+        walk_key(&a, SDLK_F10);
         if (w->active)
             return 1;
         walk_enter(&a, false);
@@ -542,7 +552,7 @@ int walk_test(void) {
             return 1;
         a.op = 0;
     }
-    walk_key(&a, SDLK_ESCAPE);
+    walk_key(&a, SDLK_F10);
     if (!w->active || !w->station || cosf(w->yaw) >= 0)
         return 1;
     a.page = FLIGHT;
@@ -562,7 +572,7 @@ int walk_test(void) {
     walk_key(&a, SDLK_e);
     if (a.nav != 1 || a.op)
         return 1;
-    walk_key(&a, SDLK_ESCAPE);
+    walk_key(&a, SDLK_F10);
     if (w->active)
         return 1;
     walk_enter(&a, true);

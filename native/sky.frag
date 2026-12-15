@@ -84,8 +84,8 @@ vec3 coast(vec3 n) {
     float landform=clouds(7.*p+1.7)+.037*(rough-.5);
     float shelf=smoothstep(.46,.56,landform);
     float land=smoothstep(.536,.551,landform);
-    vec3 oceanColor=mix(vec3(.012,.078,.17),vec3(.085,.385,.444),shelf*shelf);
-    vec3 continent=mix(vec3(.115,.20,.127),vec3(.43,.35,.25),smoothstep(.5,.8,landform));
+    vec3 oceanColor=mix(vec3(.012,.084,.22),vec3(.048,.45,.54),shelf*shelf);
+    vec3 continent=mix(vec3(.086,.215,.122),vec3(.49,.38,.24),smoothstep(.5,.8,landform));
     vec3 ground=mix(oceanColor,continent*(.64+.43*rough),land);
     vec2 air=p*10.+vec2(pc.time*.007,0.);
     // Use invariant large-scale weather for advection; changing detail
@@ -100,41 +100,113 @@ vec3 coast(vec3 n) {
     float vapor=.39*weather+.38*billows+.23*cirrus;
     float cover=smoothstep(.456,.68,vapor);
     float incidence=dot(n,lightDir);
-    float light=smoothstep(-.09,.65,incidence);
+    // Reproject the dominant cloud layer towards the sun. A single shifted
+    // octave supplies the penumbra; the high frequencies stay on the clouds.
+    float day=smoothstep(-.08,.53,incidence);
+    float penumbra=0.;
+    if(medium>0.) {
+        vec2 slip=(lightDir.xy-incidence*n.xy)*.38/(.34+max(0.,incidence));
+        float shadow=field(air*3.5+slip);
+        penumbra=medium*smoothstep(.49,.70,.39*weather+.38*shadow+.23*cirrus);
+    }
     float sunset=smoothstep(-.08,.14,incidence);
     vec3 daylight=mix(vec3(1.,.46,.18),vec3(1.,.98,.967),sunset);
     float halfAngle=max(dot(n,normalize(lightDir+vec3(0.,0.,1.))),0.);
-    float glint=pow(halfAngle,115.)*(.72+.58*rough);
-    ground+=vec3(1.,.87,.67)*glint*(1.-land);
-    vec3 skyCloud=vec3(.91,.963,1.)*(.39+.51*billows+.36*cirrus);
-    vec3 surface=mix(ground*(1.-.36*cover),skyCloud,cover);
-    vec3 scatter=vec3(.044,.217,.50)*(1.-n.z)*(1.-n.z);
+    float glint=pow(halfAngle,156.)*(.79+.32*rough)+.16*pow(halfAngle,22.);
+    ground+=vec3(1.,.87,.69)*glint*(1.-land);
+    ground*=1.-.48*penumbra;
+    // High clouds remain sunlit beyond the ground terminator.
+    vec3 cloudLight=mix(vec3(1.,.36,.14),vec3(.91,.963,1.),sunset);
+    vec3 skyCloud=cloudLight*(.27+.67*billows+.41*cirrus);
+    skyCloud*=sqrt(smoothstep(-.18,.40,incidence));
+    vec3 surface=mix(ground*daylight*sqrt(day),skyCloud,cover);
+    float grazing=1.-n.z;
+    float path=grazing*grazing;
+    float dusk=smoothstep(-.24,.12,incidence);
+    vec3 airLight=mix(vec3(.085,.23,.62),vec3(.13,.49,1.),day);
+    vec3 scatter=airLight*(.045+.60*path)*dusk;
+    scatter+=vec3(.27,.11,.041)*dusk*(1.-day)*(.24+path);
     float city=0.;
     if(high>0.)
         city=high*smoothstep(.76,.95,rough)*smoothstep(.55,.66,field(p*47.))*land*(1.-cover);
-    vec3 night=vec3(.93,.54,.22)*city*(1.-light)+surface*.032;
-    return (surface+scatter)*daylight*sqrt(light)+night;
+    vec3 night=vec3(.88,.53,.22)*city*(1.-day)+ground*vec3(.023,.04,.084);
+    return surface*(1.-.42*path)+scatter+night;
+}
+
+const vec3 poleDir=normalize(vec3(.32,1.,-.12));
+const vec3 solarDir=normalize(vec3(-.74,.21,.72));
+
+// Share the two main divisions and the feathered edges between the visible
+// rings and their shadow on the atmosphere.
+float ringCoverage(float r,float fine,float coarse) {
+    float gaps=mix(1.,smoothstep(.014,.032,abs(r-1.74)),coarse);
+    gaps*=mix(1.,smoothstep(.003,.011,abs(r-2.04)),fine);
+    return gaps*smoothstep(1.16,1.47,r)*(1.-smoothstep(2.03,2.19,r));
+}
+
+vec3 gasWorld(vec3 n,float limb,float footprint) {
+    float lat=dot(n,poleDir);
+    const vec3 east=normalize(vec3(1.,-.32,0.));
+    vec2 equator=vec2(dot(n,east),dot(n,cross(poleDir,east)));
+    float lon=equator.x+pc.time*.001;
+    // Zonal shear rolls adjacent bands in opposite directions. Attenuate
+    // narrow belts when the planet is small or viewed near the limb.
+    float fine=1.-smoothstep(.006,.026,footprint/(.3+limb));
+    vec2 p=vec2(lon,lat);
+    // A warm anticyclone twists the bands around an elliptical eye.
+    float rotation=1.14+pc.time*.001;
+    vec2 tangent=vec2(cos(rotation),sin(rotation));
+    vec2 storm=vec2(dot(equator,tangent)*4.8,(lat-.36)*13.);
+    float d=dot(equator,vec2(-tangent.y,tangent.x))>0.?dot(storm,storm):5.;
+    float eye=1.-smoothstep(.12,1.,d);
+    float swirl=1.-smoothstep(0.,4.,d);
+    vec2 warp=storm*swirl;
+    p+=vec2(warp.y-warp.x,-warp.x-warp.y)*vec2(.1,.077);
+    float turbulence=clouds(p*vec2(5.,13.))-.5;
+    float y=p.y+.055*turbulence;
+    float shear=sin(43.*y);
+    float cells=clouds(vec2(p.x*7.+.66*shear,y*28.));
+    float belt=y+.022*(cells-.5);
+    float density=.25*sin(22.*belt)+.19*sin(53.*belt)+.11*fine*sin(127.*belt);
+    float filament=.07*fine*sin(218.*belt+3.*turbulence);
+    float tint=smoothstep(.07,.92,cells+density+filament);
+    vec3 cloud=mix(vec3(.41,.16,.092),vec3(1.,.83,.63),tint);
+    cloud+=vec3(.26,.19,.12)*swirl*(1.-eye);
+    cloud=mix(cloud,vec3(.94,.36,.17)*(.87+.37*turbulence),eye);
+    cloud=mix(cloud,vec3(.45,.52,.57),smoothstep(.63,.97,abs(lat))*.69);
+    float incidence=dot(n,solarDir);
+    // Trace from the cloud top to the equatorial plane along the light ray.
+    float t=-lat/dot(poleDir,solarDir);
+    float shadow=0.;
+    if(t>0. && t<3.) {
+        float r=length(n+t*solarDir);
+        // Grazing sunlight compresses the gaps to a fraction of a pixel.
+        float blur=footprint/abs(dot(poleDir,solarDir));
+        shadow=.8*ringCoverage(r,1.-smoothstep(.005,.035,blur),1.-smoothstep(.01,.08,blur));
+    }
+    float sunlight=sqrt(smoothstep(-.075,.85,incidence))*(1.-shadow);
+    float grazing=1.-limb;
+    vec3 ambient=vec3(.084,.106,.15)+vec3(.086,.065,.044)*(1.-abs(lat));
+    vec3 haze=vec3(1.,.62,.32)*grazing*grazing*(.03+.31*sunlight);
+    return cloud*(ambient+sunlight)+haze;
 }
 
 // Intersect a tilted equatorial sheet. Reject points behind the projected
 // sphere and dim those in the planet's cylindrical shadow.
 vec3 ringSystem(vec3 ray,vec3 axis,vec3 base,float edge,float pixel,float radius) {
-    const vec3 pole=normalize(vec3(.32,1.,-.12));
-    float denom=dot(pole,ray);
+    float denom=dot(poleDir,ray);
     if(abs(denom)<.001) return base;
-    float t=dot(pole,axis)/denom;
+    float t=dot(poleDir,axis)/denom;
     if(t<0. || (edge<0. && t>dot(axis,ray))) return base;
     vec3 p=(t*ray-axis)/radius;
     float r=length(p);
     if(r<1.16 || r>2.19) return base;
     float footprint=pixel*t/(abs(denom)*radius);
     float fine=1.-smoothstep(.009,.05,footprint);
-    float gaps=smoothstep(.014,.032,abs(r-1.74))*mix(1.,smoothstep(.003,.011,abs(r-2.04)),fine);
     float dust=.51+.35*field(vec2(r*22.,.49));
     if(medium>0.) dust+=medium*(.06+fine*(.10*sin(115.*r)+.12*(field(vec2(r*109.,.34))-.5)));
-    float alpha=gaps*dust*smoothstep(1.16,1.47,r)*(1.-smoothstep(2.03,2.19,r));
-    vec3 sun=normalize(vec3(-.74,.21,.72));
-    float shadow=length(p-sun*min(0.,dot(sun,p)));
+    float alpha=ringCoverage(r,fine,1.)*dust;
+    float shadow=length(p-solarDir*min(0.,dot(solarDir,p)));
     vec3 warm=mix(vec3(.55,.43,.31),vec3(.98,.92,.83),dust);
     return mix(base,warm*(.18+.75*smoothstep(.96,1.04,shadow)),alpha);
 }
@@ -259,7 +331,7 @@ void main() {
         vec3 down=cross(right,axis);
         world=dot(ray,axis)>0.?vec2(dot(ray,right),dot(ray,down))/(scale*(ringed?.445:(eclipsed?.452:.87))):vec2(3.);
         lunar=ray.z>0.?(ray.xy*vec2(1.,-1.)-vec2(-.23,-.36))/(.062*scale):vec2(3.);
-        vec3 sun=ringed?normalize(vec3(-.74,.21,.72)):normalize(vec3(.73,.31,.83));
+        vec3 sun=ringed?solarDir:normalize(vec3(.73,.31,.83));
         if(eclipsed) {
             // Just behind the northwest limb, a grazing sunrise.
             float limb=.45*scale;
@@ -280,6 +352,12 @@ void main() {
         if(pc.scene>2.5) {
             float terrain=clouds(n.xy*12.+n.z);
             col=vec3(.034,.016,.09)+terrain*vec3(.054,.037,.10);
+        } else if(ringed) {
+            // Recover the near sphere intersection in the ring frame so
+            // cloud latitude and the shadow track the equator at every zoom.
+            float radius=.445*scale;
+            vec3 normal=(ray*dot(axis,ray)-axis)/radius-ray*n.z;
+            col=gasWorld(normal,n.z,pixel/radius);
         } else if(pc.scene>1.5) col=giant(n);
         else col=natural?coast(n):ocean(n);
     } else if(dot(lunar,lunar)<1.) {
@@ -291,7 +369,10 @@ void main() {
     if(natural) {
         float phase=smoothstep(-.3,.9,dot(world,vec2(-.48,-.89)));
         vec3 haze=vec3(.13,.42,.91);
-        if(ringed) haze=vec3(.97,.61,.32);
+        if(ringed) {
+            haze=vec3(.97,.61,.32);
+            phase=smoothstep(-.15,.72,dot(world,vec2(-.96,-.25)));
+        }
         if(pc.scene>2.5) {
             haze=vec3(.44,.21,.87);
             phase=1.;

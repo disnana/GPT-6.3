@@ -22,6 +22,11 @@ static float length(Vec a) { return sqrtf(dot(a, a)); }
 static Vec destination(const App *a, int zone) {
     return add(sub(origin[zone], origin[a->mission]), berth_position(zone));
 }
+float voyage_range(const App *a, int zone) {
+    if ((unsigned)zone >= SDL_arraysize(origin))
+        return 0;
+    return length(sub(destination(a, zone), a->g.pos));
+}
 float voyage_distance(const App *a) { return length(a->g.pos); }
 
 // Keep every active world-space point in the same local frame. Velocities,
@@ -65,37 +70,94 @@ static void telemetry(App *a, float dt) {
     v->closing += (speed - v->closing) * (1 - expf(-dt * 4));
 }
 
+static void engage_route(App *a) {
+    a->voyage.holding = false;
+    a->nav = 3;
+    a->waypoint = destination(a, a->voyage.route - 1);
+    a->g.assist = a->g.inertia = 0;
+    audio_event(SOUND_DEPLOY);
+}
+
 bool voyage_key(App *a, SDL_Keycode key) {
-    if (!a->cruising || a->page != FLIGHT || a->op || a->walk.active || a->crew.orders || a->crew.open ||
-        a->market.clamp_time > 0 || (key != SDLK_b && key != SDLK_BACKSLASH && key != SDLK_SEMICOLON))
+    bool select = key >= SDLK_F13 && key <= SDLK_F15;
+    bool toggle = key == SDLK_BACKSLASH || key == SDLK_SEMICOLON;
+    if (!a->cruising || a->page != FLIGHT || a->op || a->walk.docked || a->crew.orders || a->crew.open ||
+        a->market.moored || a->market.outbound > 0 || a->market.clamp_time > 0 ||
+        (!select && !toggle && key != SDLK_b && key != SDLK_F16))
         return false;
     Voyage *v = &a->voyage;
-    if (a->market.approach) {
-        notify(a, L("入港誘導中   ENTER で解除", "Docking   ENTER to cancel"));
+    if (key == SDLK_F16) {
+        v->hold_short = !v->hold_short;
+        if (a->market.approach && v->hold_short) {
+            berth_request(a);
+            v->route = a->mission + 1;
+            telemetry(a, 1);
+            engage_route(a);
+        }
+        notify(a, v->hold_short ? L("到着時   港の手前で停止", "Arrival   Hold short of port")
+                                : L("到着時   自動着艦", "Arrival   Auto dock"));
         return true;
     }
-    if (key == SDLK_b) {
+    if (a->market.approach) {
+        if (key == SDLK_b) {
+            notify(a, L("入港誘導中   ; で解除", "Docking   ; to cancel"));
+            return true;
+        }
+        berth_request(a);
+        if (toggle)
+            return true;
+    }
+    if (select || key == SDLK_b) {
         int first = (a->mission + 1) % 3 + 1;
         int second = (a->mission + 2) % 3 + 1;
-        int route = !v->route ? first : v->route == first ? second : 0;
-        if (a->nav == 3)
+        int route = select ? key - SDLK_F13 + 1
+                    : !v->route || v->route == a->mission + 1 ? first
+                    : v->route == first ? second : 0;
+        if (select || a->nav == 3)
             a->nav = 0;
-        *v = (Voyage){.route = route};
+        *v = (Voyage){.route = route, .hold_short = v->hold_short};
         if (route)
             telemetry(a, 1);
         audio_event(route ? SOUND_ROCKER : SOUND_RETRACT);
     } else if (a->nav == 3) {
         a->nav = 0;
         audio_event(SOUND_RETRACT);
+    } else if (v->holding && v->route == a->mission + 1) {
+        berth_request(a);
+        if (a->market.approach)
+            *v = (Voyage){.hold_short = v->hold_short};
     } else if (!v->route) {
         notify(a, L("B   目的地を選択してください", "B   Select a destination first"));
     } else {
-        a->nav = 3;
-        a->waypoint = destination(a, v->route - 1);
-        a->g.assist = a->g.inertia = 0;
-        audio_event(SOUND_DEPLOY);
+        engage_route(a);
     }
     return true;
+}
+
+static void hold_arrival(App *a) {
+    Voyage *v = &a->voyage;
+    Game *g = &a->g;
+    if (g->hyper > 0 || a->spool > 0)
+        ftl_key(a);
+    if (v->distance > 505) {
+        float speed = length(g->vel);
+        float limit = fmaxf(12, (v->distance - 500) * .85f);
+        if (speed > limit) {
+            float k = limit / speed;
+            g->vel = (Vec){g->vel.x * k, g->vel.y * k, g->vel.z * k};
+        }
+        return;
+    }
+    // Neutral arcade flight cruises at 72 m/s. Set free drift with zero
+    // momentum instead, so leaving the helm unattended really holds position.
+    g->vel = (Vec){0};
+    g->inertia = !g->realistic;
+    a->nav = 0;
+    v->closing = 0;
+    v->holding = true;
+    notify(a, a->walk.active ? L("停船完了", "Holding position")
+                             : L("停船完了   ENTER で着艦", "Holding position   ENTER to dock"));
+    audio_event(SOUND_RETRACT);
 }
 
 void voyage_tick(App *a, float dt) {
@@ -115,6 +177,8 @@ void voyage_tick(App *a, float dt) {
     if (next != a->mission)
         rebase(a, next);
     Voyage *v = &a->voyage;
+    if (v->holding && (a->nav || length(a->g.vel) > .05f))
+        v->holding = false;
     const bool arrived = length(sub(a->g.pos, berth_center(a))) < 104;
     if (arrived && a->p.port != a->mission && !a->p.freight && !a->market.cargo) {
         a->p.port = a->mission;
@@ -125,13 +189,16 @@ void voyage_tick(App *a, float dt) {
     telemetry(a, dt);
     if (v->route != a->mission + 1)
         return;
-    if (a->nav == 3 && v->distance < 700 && !a->g.hyper && !a->spool && !a->market.approach &&
+    if (a->nav == 3 && v->hold_short && v->distance < 760 && !a->walk.docked &&
+        !a->market.approach && a->interdict.left <= 0) {
+        hold_arrival(a);
+    } else if (a->nav == 3 && v->distance < 700 && !a->g.hyper && !a->spool && !a->market.approach &&
         !a->walk.docked && a->interdict.left <= 0) {
         berth_request(a);
         if (a->market.approach)
-            *v = (Voyage){0};
+            *v = (Voyage){.hold_short = v->hold_short};
     } else if (arrived && a->nav != 3) {
-        *v = (Voyage){0};
+        *v = (Voyage){.hold_short = v->hold_short};
     }
 }
 
@@ -185,7 +252,8 @@ void voyage_hud(const App *a) {
     int zone = v->route - 1;
     char line1[96], eta[40] = "ETA   --:--";
     if (v->closing > 1) {
-        int seconds = (int)fminf(59999, ceilf(v->distance / v->closing));
+        float remaining = v->hold_short ? fmaxf(0, v->distance - 500) : v->distance;
+        int seconds = (int)fminf(59999, ceilf(remaining / v->closing));
         snprintf(eta, sizeof eta, "ETA   %02d:%02d", seconds / 60, seconds % 60);
     }
     snprintf(line1, sizeof line1, "B   %s    %.2f km", names[zone][english], v->distance * .001f);
@@ -194,7 +262,9 @@ void voyage_hud(const App *a) {
     text(74, 138, 17, hues[zone], line1);
     text(410 - measure(16, eta), 139, 16, WHITE, eta);
     text(74, 169, 16, a->nav == 3 ? GOLD : ICE,
-         a->nav == 3 ? L(";   自動航行を解除     H   超光速", ";   Cancel autopilot     H   FTL")
+         v->holding ? L("停船中   ENTER で着艦", "Holding position   ENTER to dock")
+         : a->nav == 3 ? L(";   自動航行を解除     H   超光速", ";   Cancel autopilot     H   FTL")
+         : v->hold_short ? L(";   港の手前で停止     H   超光速", ";   Fly and hold     H   FTL")
                      : L(";   自動航行と着艦     H   超光速", ";   Auto fly and dock     H   FTL"));
 }
 
@@ -234,6 +304,57 @@ static int auto_dock_test(bool walking) {
     walk_tick(&a, 0, 0, 0, 0, 1.65f);
     walk_tick(&a, 0, 0, 1, 0, 1);
     return !a.walk.station;
+}
+
+static int hold_short_test(int realistic) {
+    App a = {.preview = true};
+    load_profile(&a);
+    a.p.realistic = realistic;
+    a.p.seat[0] = 1;
+    free_flight(&a);
+    walk_enter(&a, false);
+    a.copilot.mode = 1;
+    voyage_key(&a, SDLK_F13);
+    voyage_key(&a, SDLK_SEMICOLON);
+    simulate(&a, (Input){0}, .1f);
+    if (!a.market.approach)
+        return 1;
+    voyage_key(&a, SDLK_SEMICOLON);
+    if (a.nav || a.market.approach)
+        return 1;
+    voyage_key(&a, SDLK_F14);
+    voyage_key(&a, SDLK_SEMICOLON);
+    voyage_key(&a, SDLK_F15);
+    if (a.nav || a.voyage.route != 3 || voyage_range(&a, 2) < 10000)
+        return 1;
+    voyage_key(&a, SDLK_F16);
+    voyage_key(&a, SDLK_SEMICOLON);
+    for (int i = 0; i < 1500 && a.nav; i++)
+        simulate(&a, (Input){0}, .1f);
+    float d = voyage_range(&a, 2);
+    if (!a.voyage.holding || a.nav || a.market.approach || d < 450 || d > 550 || a.mission != 2)
+        return 1;
+    Vec stopped = a.g.pos;
+    for (int i = 0; i < 120; i++)
+        simulate(&a, (Input){0}, .1f);
+    if (!a.voyage.holding || length(sub(a.g.pos, stopped)) > .01f || length(a.g.vel) > .01f ||
+        !a.walk.active || a.walk.docked || a.p.port == 2)
+        return 1;
+    if (realistic)
+        voyage_key(&a, SDLK_F16);
+    voyage_key(&a, SDLK_SEMICOLON);
+    simulate(&a, (Input){0}, .1f);
+    if (!a.market.approach || a.voyage.holding)
+        return 1;
+    if (a.voyage.hold_short)
+        voyage_key(&a, SDLK_F16);
+    voyage_key(&a, SDLK_F16);
+    simulate(&a, (Input){0}, .1f);
+    if (!a.voyage.holding || a.market.approach || a.nav)
+        return 1;
+    berth_request(&a);
+    voyage_key(&a, SDLK_F14);
+    return a.market.approach || a.nav || a.voyage.route != 2 || !a.voyage.hold_short;
 }
 
 int voyage_test(void) {
@@ -280,5 +401,5 @@ int voyage_test(void) {
     if (a.p.port || !a.p.freight)
         return 1;
 
-    return auto_dock_test(false) || auto_dock_test(true);
+    return auto_dock_test(false) || auto_dock_test(true) || hold_short_test(0) || hold_short_test(1);
 }

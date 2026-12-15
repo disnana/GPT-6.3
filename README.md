@@ -2,7 +2,11 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.5](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.5) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.6](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.6) ・ [日本語の操作ガイド](native/README.md)
+
+[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.6/docs/native-wrist-nav.mp4)
+
+自由航行のリングとアンブラを結ぶ航路には[宙賊](docs/native-pirate-contact.jpg)が出現します。警報中に回避するか、AIに迎撃を任せて船内から見守れます。
 
 [着艦と再出港（19秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.5/docs/native-departure.mp4) ・ [格納庫 C でパーツ交換](docs/native-parts.jpg) ・ [入港補助](docs/native-trim.jpg)
 
@@ -10,7 +14,8 @@
 
 母港で **F8** を押すと、任務を受けずに[自由航行](docs/native-cruise.jpg)に出られます。飛行中の **F10** で操縦と戦闘をAIに任せて離席できます。船内を歩いている間も時間は進み、開いていた[F1の手元HUD](docs/native-wrist-away.jpg)は歩行中も視界に残ります。Kの左右計器は操縦席に固定されます。F10 で着席してもう一度離席すると、同じ航行中なら直前の場所と視線に戻ります。
 
-- **自由航行** では **B** で他の宙域を選択。方角と距離を見て自分で飛ぶか、セミコロンキーで目的地までの航行と着艦を任せられます。
+- **自由航行** では **F1** で[操縦席](docs/native-helm-route.jpg)や[船内](docs/native-wrist-route.jpg)から3港の距離を確認できます。目的地を選び、自動着艦か[港の約500 m手前で待機](docs/native-wrist-hold.jpg)を選んで「航行開始」。到着までの目安が手元に出ます。
+- **F10** で離席した後も **9** で[乗員に指示](docs/native-deck-orders.jpg)を出せます。自由航行中は右舷の航法端末で **E** を押すと航法パネルが開きます。**B** で目的地を切り替え、セミコロンキーで自動航行を開始・解除し、**H** で超光速航行を使えます。
 - **入港** はリング正面から **W** で進入。係留後は船尾のエアロックを **E** で開き、気圧調整が終わったら **W** で下船します。[食堂](docs/native-diner.jpg)で補給し、[整備ドック](docs/native-drydock.jpg)で自機を見学できます。
 - **出港** は乗船後に振り返り、扉から一歩離れて **E** で閉鎖。密閉後に操縦席で **E** を押し、**W** で係留を解除して発進します。
 - **F6 → F4** で K または F1 を開き、マイナスキーで[各パネルの角度と座席周りの位置](docs/native-hud-orbit.jpg)を調整できます。
@@ -22,7 +27,9 @@
 
 [旧版の自動戦闘から着艦・下船まで（20秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-docking.mp4)
 
-母港の **P** で港を歩けます。出撃中は **9** の[ブリッジ指示](docs/native-order-list.jpg)で戦闘AIと着艦を操作できます。**Insert** で全自動 → 射撃のみ → 解除。**Enter** で自動着艦も選べます。戻る操作は **Esc** です。右クリックでは戻りません。
+母港の **P** で港を歩けます。出撃中は **9** の[ブリッジ指示](docs/native-order-list.jpg)で戦闘AIと着艦を操作できます。**Insert** で全自動 → 射撃のみ → 解除。**Enter** で自動着艦も選べます。飛行中・寄港中は徒歩でも **Esc** で一時停止します。母港から歩いている場合は **Esc** で母港メニューに戻り、**F10** で歩行を再開できます。港で自機の方向を向く操作は **F10** です。
+
+「リアル3D」では機体外装の金属・塗装・ガラスで光の反射が変わります。[船窓から見る艦隊](docs/native-fleet-window.jpg)も画面上の大きさに応じて細部を描き分けます。宙域を移動すると、海面の反射や巨大惑星の環の影が遠ざかり、深宇宙の星空へ移ります。
 
 ![アンブラ港](docs/native-umbra.jpg)
 
@@ -36,7 +43,7 @@
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.5 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
+v0.3.6 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 

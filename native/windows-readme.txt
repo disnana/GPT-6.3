@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.5
+STARFALL / ARMADA    Windows x64    0.3.6
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -20,12 +20,17 @@ SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく
 Enter → Y で解雇すると追加装備も失います。返金はありません。確認中は Esc で中止。
 
 母港で P は下船、F8 は自由航行。リング正面から W で進入、または Enter で自動着艦。
-自由航行中は B で目的地を選び、セミコロンキーで自動航行と着艦を切替。寄港中の徒歩時は N で星図へ。
+リングとアンブラ間では宙賊に注意。警報中に操縦席で Shift を1秒押して回避、または F10 でAIに迎撃を任せます。
+
+自由航行中は F1 または右舷の航法端末で E。Alt 長押しかマイナスキーでポインターを表示。
+3港の距離を見て目的地を選び、自動着艦か約500 m手前での待機を選んで「航行開始」。ETA は到着までの目安です。
+離席中も B で目的地、セミコロンキーで自動航行の開始・解除、H で超光速航行。寄港中の徒歩時は N で星図へ。
 係留後は船尾で E を押し、気圧調整と開扉が終わったら W で下船。食堂で 1～4、整備ドックで H。
-港で Esc を押して自機を向き、W で乗船。扉が閉じていたら E で開けてください。
+港で F10 を押して自機を向き、W で乗船。扉が閉じていたら E で開けてください。
 乗船後は一歩進み、振り返って E で扉を閉鎖。密閉後に操縦席で E を押し、W で発進。
 飛行中に F10 で離席すると AI が操縦と戦闘を引き継ぎ、時間は進みます。
-船内から F10 か Esc で戻ると、同じ機体・港・航行状態なら次の F10 で位置と視線を復元します。
+離席中も 9 で乗員に指示できます。F10 で着席します。
+飛行・寄港中の徒歩は Esc で一時停止。母港の徒歩は Esc で母港メニューへ。F10 で歩行を再開します。
 船内で T は会話。航行中は左舷の動力炉で G を押して増出力。1 補修材、2 冷却剤、3 電力セル。
 戦術席・機関席で E は担当変更、飛行中の R は目標・配電の切替。寝台の E は読書灯。
 離席するとF1は手元に追従します。ステーションでも開閉できます。Kの左右計器は操縦席に残ります。マイナスキーでポインターを切り替えます。
@@ -57,14 +62,19 @@ Left/right filter ships, up/down select the count. Enter then Y dismisses them p
 Dismissal loses all their upgrades with no refund. Esc cancels the review.
 
 P at home visits the station. F8 starts free flight. Fly through the ring head-on with W or press Enter to auto-dock.
-In free flight, B selects another sector. The semicolon key toggles automatic travel and docking.
+Pirates patrol between Ring and Umbra. Hold Shift at the helm for 1s during the warning to evade, or use F10 to let the AI engage.
+
+In free flight, open F1 or press E at the starboard navigation desk. Hold Alt or press Minus for the pointer.
+Choose a port, select Auto dock or Hold 500 m, then Engage. ETA estimates time to arrival.
+On foot or at the helm, B cycles sectors, the semicolon key toggles guidance and H toggles FTL.
 While walking at a free-flight stop, N opens the chart. Use 1-4 at the diner and H at the dry dock.
 At the aft airlock, press E, wait for the hatch to open, then walk through with W.
-Esc faces your ship at the station. Board, step clear of the hatch, turn around and seal it with E.
+F10 faces your ship at the station. Board, step clear of the hatch, turn around and seal it with E.
 After pressure equalizes, press E at the helm to take your seat, then W to launch.
 F10 hands flight and combat to the AI. Time keeps running. Press T to talk on board.
-After leaving the deck with F10 or Esc, F10 restores your position and view on the same ship
-at the same port and in the same flight or docked state. A fresh sortie resets this.
+Press 9 to give orders on deck in flight. Press F10 to take your seat.
+On foot, Esc pauses flight even when docked. If you started walking from home, Esc returns to the home menu.
+F10 resumes your walk.
 At the tactical and engineering desks, E assigns crew and R cycles targets or power in flight.
 E at a bunk toggles its reading light. F1 follows you on foot, including at stations. K panels stay at the helm. Minus toggles the pointer.
 During flight, walk to the port reactor and press G to boost power. Use 1 for a hull patch, 2 for coolant and 3 for a power cell.

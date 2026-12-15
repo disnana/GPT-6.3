@@ -162,7 +162,10 @@ void auto_tick(App *a, Input *in, float dt) {
     s->helm_hold = fmaxf(0, s->helm_hold - dt);
     s->firing_hold = fmaxf(0, s->firing_hold - dt);
     s->activity = s->mode == COP_FIRE_ONLY && valid(g) ? COP_STANDBY : COP_SEEK;
-    if (a->nav || a->market.approach || a->market.clamp_time > 0 || a->spool > 0 || g->hyper > 0 ||
+    // Keep the route queued. Full AI can take the helm for the intercept,
+    // while fire-only AI leaves the current course intact.
+    bool contact = a->cruising && a->nav == 3 && a->interdict.raiders;
+    if ((a->nav && !contact) || a->market.approach || a->market.clamp_time > 0 || a->spool > 0 || g->hyper > 0 ||
         (a->walk.active && a->walk.docked) || a->op) {
         s->activity = COP_TRANSIT;
         return;

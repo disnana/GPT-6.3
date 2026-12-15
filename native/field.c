@@ -151,9 +151,21 @@ void playfield(App *a) {
                 // Reserve full detail for the nearest contacts and the target.
                 if (n - i > 24 && g->target != p.id)
                     model |= 16;
-                if (u->kind == 2 && a->deployed > 12)
-                    p.w = fminf(p.w, 94.f);
+                if (u->kind == 2 && a->deployed > 12) {
+                    // A rigid size cap made a line of escorts look like a flat
+                    // row of identical markers. Compress only the largest spans.
+                    if (detailed && p.w > 72) {
+                        float extra = p.w - 72;
+                        p.w = 72 + 64 * extra / (64 + extra);
+                    } else if (!detailed)
+                        p.w = fminf(p.w, 94.f);
+                }
                 if (detailed) {
+                    // Each ship is drawn in a local camera frame. Account for
+                    // the sightline to off-axis contacts at the window edges.
+                    float dx = p.x - 800, dy = 450 - p.y;
+                    heading -= atan2f(dx, g->focal);
+                    pitch -= atan2f(dy, hypotf(g->focal, dx));
                     // Use projected area, not distance alone. Separate thresholds
                     // on approach and retreat stop detail flicker in formation.
                     float range = (float[]){.78f, 1.f, 1.32f, 1.65f}[a->p.preload];

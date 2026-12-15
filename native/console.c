@@ -293,6 +293,11 @@ SDL_Keycode console_hit(App *a, float x, float y) {
         return 0;
     }
     if (i == 2) {
+        SDL_Keycode route = wrist_nav_hit(a, u, v);
+        if (route) {
+            c->hover = route == SDLK_SEMICOLON ? 21 : 17 + route - SDLK_F13;
+            return route;
+        }
         if (u >= 395 && v >= 0 && v < 56) {
             c->hover = 13;
             return SDLK_F1;

@@ -85,7 +85,7 @@ static Glass resting_glass(const App *a, int side, float base) {
         float k = .52f / base;
         return (Glass){410 * k, .52f, -.095f, .78f * k, -136 * k, .10f, 130};
     }
-    bool mission = wrist_mission_active(a);
+    bool mission = wrist_mission_active(a) || wrist_navigation(a);
     Glass b = mission ? (Glass){-.27f, .52f * base / 730, .14f, .00047f, -.116f, .18f, 130}
                       : (Glass){-.187f, .52f, .22f, .00047f, -.104f, .26f, 130};
     // Clear the reticle before sliding across from the left armrest.

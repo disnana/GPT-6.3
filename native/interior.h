@@ -34,6 +34,8 @@ void glass_project(const App *, int, int);
 bool glass_uv(const App *, int, float, float, float *, float *);
 int helm_test(void);
 
+bool wrist_navigation(const App *);
+SDL_Keycode wrist_nav_hit(const App *, float, float);
 float wrist_height(const App *);
 void wrist_draw(const App *);
 

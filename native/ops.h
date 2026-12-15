@@ -53,6 +53,7 @@ void console_deck(const App *);
 bool quarters_focus(const App *);
 int quarters_test(void);
 float voyage_distance(const App *);
+float voyage_range(const App *, int);
 Vec berth_position(int zone);
 Vec berth_center(const App *);
 void corridor_draw(const App *);
