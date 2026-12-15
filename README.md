@@ -2,7 +2,11 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-![環を望むブリッジ](docs/native-bridge.jpg)
+![左手元の投影パネル](docs/native-palm.jpg)
+
+[操縦席での操作と戦闘を見る（18秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-flight.mp4) ・ [立体スイッチ](docs/native-switch.jpg) ・ [空中表示](docs/native-glass.jpg) ・ [副画面](docs/native-telemetry.jpg)
+
+出撃したら **F6 → F4 → F1**。左下を見て、手元の光る「冷却」に視線を合わせてクリックします。Alt を押すと視線を固定したままポインターを動かせます。**K** で左右の計器を展開し、同じ配電先が反映されたことを確認できます。
 
 母港で **F10** を押して乗船し、振り返って船尾の連絡口へ。船から歩いて港に降り、そのまま交易所やギルドを利用できます。飛行中は **F6 → F4** で操縦席を見回せます。
 

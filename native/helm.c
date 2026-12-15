@@ -20,23 +20,27 @@ Vec helm_ray(const App *a, float x, float y) {
 // A pitched view must see the same point that the cursor will actuate.
 // The glass wings hinge toward the pilot. Positions use metres.
 typedef struct {
-    float x, z, tilt, scale;
+    float x, z, tilt, scale, y, slope, half;
 } Glass;
 static Glass glass(const App *a, int side) {
     float t = a->console.travel[side], f = t * t * (3 - 2 * t), sign = side ? 1 : -1;
+    if (side == 2) {
+        // A small 21.6 by 12.2 cm projector near the left armrest.
+        return (Glass){-.187f, .52f, .22f, .00047f, -.104f - (1 - f) * .28f, .26f + .48f * (1 - f), 130};
+    }
     float scale = 1.f / fmaxf(730, a->g.focal / (a->free_look ? 1 + a->helm.zoom : 1));
-    return (Glass){sign * (493 + (1 - f) * 410) * scale, 1, -sign * (.24f + .5f * (1 - f)), scale};
+    return (Glass){sign * (493 + (1 - f) * 410) * scale, 1, -sign * (.24f + .5f * (1 - f)), scale, 0, 0, 276};
 }
 bool glass_uv(const App *a, int side, float x, float y, float *u, float *v) {
     Glass b = glass(a, side);
     Vec d = helm_ray(a, x, y);
-    float den = d.z - d.x * b.tilt;
+    float den = d.z - d.x * b.tilt - d.y * b.slope;
     if (den <= .001f)
         return false;
-    float t = (b.z - b.tilt * b.x) / den;
+    float t = (b.z - b.tilt * b.x - b.slope * b.y) / den;
     *u = 230 + (d.x * t - b.x) / b.scale;
-    *v = 276 - d.y * t / b.scale;
-    return *u >= 0 && *u < 460 && *v >= 0 && *v < 552;
+    *v = b.half - (d.y * t - b.y) / (b.scale * (.3f + .7f * a->console.travel[side]));
+    return *u >= 0 && *u < 460 && *v >= 0 && *v < 2 * b.half;
 }
 void glass_project(const App *a, int side, int first) {
     Glass b = glass(a, side);
@@ -49,8 +53,8 @@ void glass_project(const App *a, int side, int first) {
         bool show = true;
         for (int k = 0; k < 3; k++) {
             Vertex r = batch[i + k];
-            float u = (r.x - 230) * b.scale, x = b.x + u, y = (276 - r.y) * height * b.scale,
-                  z = b.z + u * b.tilt;
+            float u = (r.x - 230) * b.scale, x = b.x + u, y = b.y + (b.half - r.y) * height * b.scale,
+                  z = b.z + u * b.tilt + (y - b.y) * b.slope;
             float h = e.c * x - e.s * z, w = e.s * x + e.c * z, v = e.p * y - e.q * w,
                   depth = e.q * y + e.p * w;
             if (depth < .05f) {
@@ -128,7 +132,7 @@ int helm_focus(const App *a) {
     if (!a->free_look || a->p.view != 1 || a->walk.active)
         return -1;
     float x = 800 + a->helm.dx, y = 450 + a->helm.dy, u, v;
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 3; i++)
         if (a->console.travel[i] > .1f && glass_uv(a, i, x, y, &u, &v))
             return -1;
     return pick_ray(helm_ray(a, x, y));
@@ -229,15 +233,16 @@ int helm_test(void) {
     a.look_yaw = a.look_pitch = 0;
     for (int f = 0; f < 3; f++) {
         a.g.focal = (float[]){500, 730, 1010}[f];
-        for (int side = 0; side < 2; side++) {
+        for (int side = 0; side < 3; side++) {
             a.console.travel[side] = 1;
             int before = used;
-            box(80, 500, 1, 1, 0xffffffff);
+            float sample_y = side == 2 ? 201 : 500;
+            box(80, sample_y, 1, 1, 0xffffffff);
             glass_project(&a, side, before);
             float u, v;
             bool correct = glass_uv(&a, side, batch[before].x, batch[before].y, &u, &v);
             used = before;
-            if (!correct || fabsf(u - 80) > .01f || fabsf(v - 500) > .01f)
+            if (!correct || fabsf(u - 80) > .01f || fabsf(v - sample_y) > .01f)
                 return 1;
         }
     }

@@ -30,7 +30,7 @@ void telemetry_sample(App *a) {
 void console_tick(App *a, float dt) {
     ConsoleState *c = &a->console;
     c->spring = fmaxf(0, c->spring - dt);
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         float v = c->travel[i];
         c->travel[i] = SDL_clamp(v + dt * ((c->mask & (1 << i)) ? 5.f : -6.5f), 0, 1);
     }
@@ -38,8 +38,16 @@ void console_tick(App *a, float dt) {
 bool console_key(App *a, SDL_Keycode k) {
     ConsoleState *c = &a->console;
     int next = c->mask;
-    if (k == SDLK_k)
-        next = next ? 0 : 3;
+    if (k == SDLK_F1)
+        next ^= 4;
+    else if (k >= SDLK_5 && k <= SDLK_8 && (next & 4)) {
+        a->g.priority = k - SDLK_5;
+        c->pressed = 9 + a->g.priority;
+        c->spring = .18f;
+        audio_event(SOUND_ROCKER);
+        return true;
+    } else if (k == SDLK_k)
+        next = (next & 3) ? (next & 4) : (next | 3);
     else if (k == toggle[0])
         next ^= 1;
     else if (k == toggle[1])
@@ -64,6 +72,21 @@ bool console_key(App *a, SDL_Keycode k) {
 SDL_Keycode console_hit(App *a, float x, float y) {
     ConsoleState *c = &a->console;
     c->hover = 0;
+    float sx, sy;
+    if (c->travel[2] > .1f && glass_uv(a, 2, x, y, &sx, &sy)) {
+        if (c->travel[2] < .99f || !(c->mask & 4))
+            return 0;
+        if (sx >= 395 && sy < 56) {
+            c->hover = 13;
+            return SDLK_F1;
+        }
+        if (sy >= 180 && sy <= 246 && sx >= 14 && sx < 446) {
+            int n = (int)((sx - 14) / 108);
+            c->hover = 9 + n;
+            return SDLK_5 + n;
+        }
+        return 0;
+    }
     for (int i = 0; i < 2; i++) {
         if (c->travel[i] < .99f || !(c->mask & (1 << i)))
             continue;
@@ -203,6 +226,8 @@ void console_draw(const App *a) {
             box(18, 64 + 400 * t, 425, 2, A);
         glass_project(a, i, start);
     }
+    if (c->travel[2] > 0)
+        wrist_draw(a);
     if (a->free_look)
         return;
     if (deployed) {
@@ -217,7 +242,9 @@ void console_draw(const App *a) {
                L("K   収納      [  ]   左右      ALT + クリック   操作      F12   副画面",
                  "K   Close     [  ]   Sides     ALT + Click   Operate     F12   Display"));
     } else if (g->time < 8) {
-        center(800, 114, 16, A, L("K   計器展開      F12   副画面", "K   Instruments      F12   Display"));
+        center(800, 114, 16, A,
+               L("F1   手元      K   計器展開      F12   副画面",
+                 "F1   Palm     K   Instruments     F12   Display"));
     }
     if (g->counter > 0) {
         box(650, 337, 300, 43, 0x031522ec);
@@ -292,5 +319,22 @@ int console_test(void) {
         return 1;
     console_key(&a, SDLK_ESCAPE);
     console_tick(&a, .3f);
-    return a.console.mask || a.console.travel[0] || a.console.travel[1];
+    if (a.console.mask || a.console.travel[0] || a.console.travel[1])
+        return 1;
+    console_key(&a, SDLK_F1);
+    console_tick(&a, .25f);
+    console_key(&a, SDLK_k);
+    console_key(&a, SDLK_k);
+    if (a.console.mask != 4)
+        return 1;
+    for (int n = 0; n < 4; n++) {
+        int first = used;
+        box(65 + 108 * n, 209, 1, 1, 0xffffffff);
+        glass_project(&a, 2, first);
+        SDL_Keycode k = console_hit(&a, batch[first].x, batch[first].y);
+        used = first;
+        if (k != SDLK_5 + n || !console_key(&a, k) || a.g.priority != n)
+            return 1;
+    }
+    return 0;
 }

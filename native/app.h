@@ -33,7 +33,7 @@ typedef struct {
 } Telemetry;
 typedef struct {
     int mask, hover, pressed;
-    float travel[2], spring;
+    float travel[3], spring;
     bool pointer;
 } ConsoleState;
 typedef struct {

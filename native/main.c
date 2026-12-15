@@ -377,10 +377,11 @@ static void flight_view(App *a) {
         }
         box(270, 820, 1060, 46, 0x031526e0);
         text(295, 831, 18, 0x92eeffff,
-             a->p.view == 1 ? (english ? "F4   Lock     ALT   Pointer     LMB   Use     Wheel   Zoom     K   "
-                                         "Panels     F10   Leave seat     LIVE"
-                                       : "F4   視点固定      ALT   ポインター      左クリック   操作      "
-                                         "ホイール   拡大      K   計器      F10   離席      飛行継続中")
+             a->p.view == 1
+                 ? (english ? "F4   Lock     ALT   Pointer     LMB   Use     Wheel   Zoom     K   "
+                              "Panels    F1   Palm    F10   Stand    LIVE"
+                            : "F4   視点固定      ALT   ポインター      左クリック   操作      "
+                              "ホイール   拡大      K   計器     F1   手元     F10   離席     飛行中")
              : english ? "F4   Lock view       F10   Leave seat       Flight live"
                        : "F4   視点固定       F10   席を離れる       飛行継続中");
     } else {
@@ -646,6 +647,20 @@ static bool gallery(App *a) {
         return false;
     command(&demo, SDLK_k);
     console_tick(&demo, .25f);
+    demo.look_pitch = -.16f;
+    demo.look_yaw = -.23f;
+    demo.helm.hand = true;
+    demo.helm.zoom = .55f;
+    demo.helm.dx = -75;
+    demo.helm.dy = 126;
+    command(&demo, SDLK_F1);
+    console_tick(&demo, .25f);
+    if (!frame(&demo, "palm.ppm"))
+        return false;
+    command(&demo, SDLK_F1);
+    console_tick(&demo, .25f);
+    demo.helm.hand = false;
+    demo.helm.dx = demo.helm.dy = demo.helm.zoom = 0;
     demo.look_pitch = 0;
     demo.look_yaw = 1.25f;
     if (!frame(&demo, "freelook.ppm"))

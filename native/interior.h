@@ -27,3 +27,5 @@ Vec helm_ray(const App *, float x, float y);
 void glass_project(const App *, int, int);
 bool glass_uv(const App *, int, float, float, float *, float *);
 int helm_test(void);
+
+void wrist_draw(const App *);
