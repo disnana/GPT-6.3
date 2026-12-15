@@ -371,12 +371,234 @@ static void tower(int kind, float t, float fire, int tier) {
   }
 }
 
+// Ember dancer. Two separate scarf tails trail the turn of the shoulders.
+static Pt ribbon(float f, float edge, int side, float t, float run, float cut) {
+  float a = 4 * t - 6 * f + side;
+  float w = .083f * (1 - .63f * f) * edge;
+  return P(side * (.12f + f * .37f) + (.22f * sinf(a) - cut * .58f) * f + w,
+           1.59f + (.21f * cosf(a) + .18f * run - .21f) * f + w * cosf(a),
+           -.13f - f * (1.17f + .23f * side + .57f * run));
+}
+
+static void fireblade(Pt hand, int s, float t, float cut) {
+  rlPushMatrix();
+  rlTranslatef(hand.x, hand.y, hand.z);
+  rlRotatef(s * (59 - 99 * cut), 0, 1, 0);
+  rlRotatef(55 + 41 * cut + 4 * s * sinf(3 * t), 1, 0, 0);
+  shaft(P(0, -.26f, 0), P(0, .18f, 0), .036f, .036f, 6, iron);
+  jewel(P(0, -.23f, 0), .064f, .14f, gold);
+  band(P(0, .13f, 0), .06f, .169f, .112f, .91f, 8, gold);
+  jewel(P(0, .21f, .053f), .068f, .21f, sun);
+  // The molten fuller follows the curved blade. Flames taper to a sharp tip.
+  for (int i = 0; i < 7; i++) {
+    float f = i / 7.f, n = (i + 1) / 7.f;
+    Pt a = P(s * .244f * f * f, .18f + 1.19f * f, 0),
+       b = P(s * .244f * n * n, .18f + 1.19f * n, 0);
+    float w = .095f * (1 - f * f);
+    loft(a, b, P(0, 0, .04f), P(w, 0, 0), i == 6 ? 0 : 1,
+         (1 - n * n) / (1 - f * f), 4, 0, wrath);
+    shaft(a, b, .043f, .043f * (1 - n * n), 5, sun);
+    float fire = .17f + .079f * sinf(15 * t + i * 2 + s) + cut * .12f;
+    spike(a, plus(a, P(s * fire, .225f, .042f * sinf(i + t * 5))), w * .82f,
+          i % 2 ? C(255, 135, 35) : scarlet);
+  }
+  rlPopMatrix();
+}
+
+static void dancer(float t, float run, float cut) {
+  float step = run * sinf(13 * t);
+  for (int s = -1; s <= 1; s += 2) {
+    Pt foot = P(s * (.24f + .09f * cut),
+                .12f + run * fmaxf(0, s * cosf(13 * t)) * .21f,
+                s * (.13f + .32f * step));
+    Pt knee = P(s * .25f, .495f, .148f + s * .186f * step);
+    joint(P(s * .148f, .88f, 0), knee, .148f, iron);
+    shaft(knee, foot, .115f, .073f, 6, basalt);
+    jewel(plus(knee, P(0, 0, .085f)), .106f, .25f, scarlet);
+    band(foot, .07f, .11f, .105f, .92f, 7, gold);
+    band(plus(foot, P(0, -.11f, .056f)), .117f, .117f, .19f, .78f, 6, iron);
+  }
+  rlPushMatrix();
+  rlTranslatef(0, .02f * sinf(3 * t) + .055f * fabsf(step) - .067f * cut, 0);
+  rlRotatef(5 * run + 4 * cut, 1, 0, 0);
+  rlRotatef(9 * step + 17 * cut, 0, 1, 0);
+  band(P(0, .85f, 0), .67f, .214f, .173f, 1.48f, 8, iron);
+  for (int i = 0; i < 3; i++) {
+    float y = 1.13f + .126f * i, r = .248f + .035f * i;
+    band(P(0, y, 0), .117f, r, r * .78f, 1.13f, 8, i == 2 ? scarlet : basalt);
+    band(P(0, y, 0), .024f, r + .01f, r * .81f, 1, 8, gold);
+  }
+  band(P(0, .95f, 0), .133f, .291f, .207f, 1, 8, scarlet);
+  jewel(P(0, 1.016f, .205f), .082f, .18f, gold);
+  band(P(0, 1.51f, 0), .159f, .321f, .281f, .82f, 8, scarlet);
+  band(P(0, 1.636f, 0), .322f, .181f, .175f, 1.33f, 8, iron);
+  band(P(0, 1.949f, 0), .159f, .247f, .24f, .26f, 8, iron);
+  jewel(P(0, 1.791f, .193f), .108f, .26f, scarlet);
+  jewel(P(0, 1.988f, .243f), .057f, .143f, sun);
+  for (int s = -1; s <= 1; s += 2) {
+    Pt temple = P(s * .19f, 1.95f, .104f), horn = P(s * .32f, 2.041f, .128f);
+    joint(temple, horn, .096f, scarlet);
+    spike(horn, P(s * .376f, 2.33f, .039f), .08f, gold);
+    joint(P(0, 1.909f, .234f), temple, .05f, scarlet);
+    spike(P(s * .048f, 1.862f, .248f), P(s * .189f, 1.91f, .164f), .031f, sun);
+    spike(P(s * .105f, 1.748f, .177f), P(s * .097f, 1.817f, .248f), .031f,
+          white);
+    joint(P(s * .165f, 1.821f, .136f), P(s * .067f, 1.696f, .183f), .044f,
+          gold);
+    Pt elbow = P(s * .474f, 1.17f, -.097f + .25f * cut);
+    Pt hand = P(s * (.56f - .24f * cut),
+                1.095f + .098f * s * step + .198f * cut, .269f + .31f * cut);
+    joint(P(s * .34f, 1.477f, 0), elbow, .12f, iron);
+    joint(elbow, hand, .104f, scarlet);
+    jewel(hand, .108f, .23f, iron);
+    shaft(lerppt(elbow, hand, .64f), lerppt(elbow, hand, .81f), .11f, .105f, 6,
+          gold);
+    for (int i = 0; i < 3; i++) {
+      Pt p = P(s * (.377f + .031f * i), 1.49f - .082f * i, 0);
+      band(p, .104f, .181f, .18f, .69f, 7, i ? basalt : scarlet);
+      band(p, .026f, .189f, .184f, .97f, 7, gold);
+      joint(P(s * .239f, .988f - .074f * i, 0),
+            P(s * (.397f + .043f * i), .81f - .094f * i, -.13f), .122f,
+            i == 1 ? gold : basalt);
+    }
+    for (int i = 0; i < 10; i++) {
+      float f = i * .1f, n = f + .1f;
+      sheet(ribbon(f, -1, s, t, run, cut), ribbon(f, 1, s, t, run, cut),
+            ribbon(n, 1, s, t, run, cut), ribbon(n, -1, s, t, run, cut),
+            i == 8 ? gold : wrath);
+    }
+    fireblade(hand, s, t, cut);
+  }
+  rlPopMatrix();
+}
+
+static const Color amethyst = {120, 60, 199, 255}, moon = {219, 237, 255, 255},
+                   iris = {216, 155, 255, 255}, night = {41, 28, 80, 255};
+
+// A crescent of variable thickness opening to the upper right.
+static void moon_staff(Pt hand, float t, float cast) {
+  rlPushMatrix();
+  rlTranslatef(hand.x, hand.y, hand.z);
+  rlRotatef(13 + 4 * sinf(t * 2), 0, 0, 1);
+  rlRotatef(48 * cast, 1, 0, 0);
+  shaft(P(0, -1, 0), P(0, .68f, 0), .032f, .048f, 7, night);
+  for (int i = -1; i <= 1; i++) {
+    band(P(0, .62f * i - .074f, 0), .154f, .057f, .057f, 1, 7, moon);
+    band(P(0, .62f * i - .031f, 0), .07f, .067f, .067f, .86f, 7, amethyst);
+  }
+  jewel(P(0, -1, 0), .079f, .225f, iris);
+  Pt centre = P(0, .959f, 0);
+  for (int i = 0; i < 16; i++) {
+    float f = i / 16.f, n = (i + 1) / 16.f, a = 1.553f + 4.86f * f,
+          b = 1.553f + 4.86f * n;
+    Pt start = plus(centre, P(.302f * cosf(a), .302f * sinf(a), 0));
+    Pt end = plus(centre, P(.302f * cosf(b), .302f * sinf(b), 0));
+    shaft(start, end, .008f + .069f * sinf(PI * f),
+          .008f + .069f * sinf(PI * n), 6, moon);
+  }
+  jewel(plus(centre, P(.037f, .034f * sinf(4 * t), 0)), .108f + .057f * cast,
+        .297f, iris);
+  for (int i = 0; i < 3; i++) {
+    float a = t * 3 + i * TAU_U / 3;
+    jewel(plus(centre, polar(.178f, .12f * cosf(a), a)), .028f, .082f, glow);
+  }
+  rlPopMatrix();
+}
+
+static Pt hem(int i, float f, int layer, float t, float run, float cast) {
+  float a = i * TAU_U / 24, r = .197f + (.31f + .044f * layer) * f;
+  float ripple = sinf(a * 3 - 4 * t);
+  r += f * (.049f * ripple + .106f * cast + .048f * (i % 2));
+  float y = 1.19f - f * (.87f - .213f * layer + .094f * (i % 2) +
+                         .053f * ripple - .092f * cosf(a));
+  return plus(polar(r, y, a), P(0, 0, -run * f * f * .54f));
+}
+
+static void witch(float t, float run, float cast) {
+  rlPushMatrix();
+  rlTranslatef(0, .058f * sinf(t * 3) + .063f * cast, 0);
+  rlRotatef(6 * run, 1, 0, 0);
+  for (int s = -1; s <= 1; s += 2) {
+    Pt foot =
+        P(s * .119f, .184f + .044f * s * cosf(t * 3), s * .132f - .21f * run);
+    joint(P(s * .13f, .713f, 0), foot, .095f, night);
+    spike(foot, plus(foot, P(0, -.105f, .177f)), .093f, amethyst);
+    band(foot, .045f, .095f, .096f, 1, 6, moon);
+  }
+  // Scalloped skirts with alternating star points and embroidered borders.
+  for (int k = 0; k < 3; k++) {
+    for (int i = 0; i < 24; i++) {
+      Pt a = hem(i, 0, k, t, run, cast), b = hem(i + 1, 0, k, t, run, cast);
+      Pt c = hem(i + 1, .925f, k, t, run, cast),
+         d = hem(i, .925f, k, t, run, cast);
+      Pt e = hem(i + 1, 1, k, t, run, cast), f = hem(i, 1, k, t, run, cast);
+      sheet(a, b, c, d, k == 1 ? amethyst : night);
+      sheet(d, c, e, f, k == 1 ? iris : moon);
+      if (i % 4 == 1)
+        jewel(f, .03f, .102f, k == 2 ? glow : iris);
+    }
+  }
+  band(P(0, 1.09f, 0), .347f, .177f, .154f, 1.61f, 8, night);
+  band(P(0, 1.096f, 0), .069f, .22f, .18f, 1, 8, moon);
+  band(P(0, 1.346f, 0), .162f, .392f, .294f, .52f, 10, amethyst);
+  band(P(0, 1.33f, 0), .03f, .411f, .317f, .95f, 10, moon);
+  jewel(P(0, 1.379f, .29f), .098f, .237f, moon);
+  jewel(P(0, 1.381f, .355f), .057f, .144f, glow);
+  band(P(0, 1.476f, 0), .31f, .145f, .163f, 1.49f, 9, iron);
+  for (int i = -3; i <= 3; i++) {
+    float a = i * .44f + PI;
+    Pt strand = polar(.22f, 1.688f, a);
+    Pt point = polar(.39f, .943f + .121f * cosf(i * 4 + t), a);
+    point.z -= .17f + .28f * run;
+    spike(strand, point, .122f, i % 2 ? moon : C(173, 152, 223));
+  }
+  for (int s = -1; s <= 1; s += 2) {
+    jewel(P(s * .084f, 1.614f, .167f), .034f, .084f, glow);
+    spike(P(s * .18f, 1.727f, .124f), P(s * .215f, 1.372f, .197f), .075f, moon);
+    Pt elbow = P(s * .394f, 1.122f, .021f);
+    Pt hand =
+        P(s * (.571f + .105f * cast),
+          1.158f + .074f * s * sinf(3 * t) + cast * .16f, .261f + .272f * cast);
+    joint(P(s * .312f, 1.411f, 0), elbow, .118f, night);
+    shaft(elbow, hand, .106f, .157f, 8, amethyst);
+    shaft(lerppt(elbow, hand, .84f), hand, .158f, .167f, 8, moon);
+    jewel(hand, .102f, .21f, iron);
+    if (s < 0)
+      moon_staff(hand, t, cast);
+    else {
+      Pt orb = plus(hand, P(0, .242f + .047f * cosf(5 * t), .045f));
+      jewel(orb, .104f + cast * .085f, .297f, glow);
+      wheel(orb, .18f + .056f * cast, .014f, 12, iris);
+    }
+  }
+  // Tilted curled hat with a luminous constellation on the brim.
+  rlPushMatrix();
+  rlTranslatef(0, 1.726f, 0);
+  rlRotatef(-6 + 3 * sinf(2 * t), 0, 0, 1);
+  rlRotatef(-9, 1, 0, 0);
+  band(P(0, 0, 0), .032f, .71f, .64f, 1, 20, moon);
+  band(P(0, .03f, 0), .083f, .709f, .64f, .42f, 20, night);
+  band(P(0, .11f, 0), .104f, .328f, .3f, .87f, 12, amethyst);
+  band(P(0, .203f, 0), .025f, .295f, .27f, .97f, 12, moon);
+  loft(P(0, .223f, 0), P(.067f, .498f, -.035f), P(0, 0, .26f), P(.288f, 0, 0),
+       .52f, .52f, 12, 0, night);
+  joint(P(.067f, .489f, -.031f), P(.23f, .613f, -.1f), .144f, night);
+  spike(P(.224f, .611f, -.1f), P(.508f, .489f, -.143f), .117f, amethyst);
+  jewel(P(.507f, .466f, -.144f), .047f, .134f, glow);
+  for (int i = 0; i < 8; i++)
+    jewel(polar(.491f, .081f, i * TAU_U / 8), .037f, .081f, iris);
+  jewel(P(0, .184f, .302f), .092f, .224f, moon);
+  jewel(P(0, .184f, .368f), .044f, .13f, iris);
+  rlPopMatrix();
+  rlPopMatrix();
+}
+
 void draw_unit(Vector3 pos, int type, float yaw, float t, float move,
                float attack, float hit, int tier) {
   rlPushMatrix();
   rlTranslatef(pos.x, pos.y, pos.z);
   rlRotatef(yaw * RAD2DEG, 0, 1, 0);
-  if (type < 4) {
+  if (type < 4 || type == 7 || type == 8) {
     rlRotatef(-hit * 10, 1, 0, 0);
     rlTranslatef(0, 0, attack * .113f);
   }
@@ -389,7 +611,11 @@ void draw_unit(Vector3 pos, int type, float yaw, float t, float move,
     censer(t, move, attack);
   else if (type == 3)
     guardian(t, move, attack);
-  else
+  else if (type == 7)
+    dancer(t, move, attack);
+  else if (type == 8)
+    witch(t, move, attack);
+  else if (type >= 4 && type <= 6)
     tower(type, t, attack, tier);
   if (hit > .01f) {
     float h = type == 1 ? .65f : type == 2 ? 1.1f : type == 3 ? 1.41f : 1.28f;

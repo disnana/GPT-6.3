@@ -99,6 +99,14 @@ static Camera3D camera(Game *g, float t, int title) {
                       43.5f,
                       CAMERA_PERSPECTIVE};
   }
+  if (g->phase == 8) {
+    float zoom = sinf(PI * g->death / 1.8f);
+    return (Camera3D){{-4 * zoom, 29 - 22 * zoom, 38 - 32 * zoom},
+                      {0, 2 + 2.4f * zoom, -1.8f - 6.8f * zoom},
+                      {0, 1, 0},
+                      28.5f + 11 * zoom,
+                      CAMERA_PERSPECTIVE};
+  }
   float sx = g->shake * .14f * sinf(t * 61),
         sy = g->shake * .11f * cosf(t * 79);
   return (Camera3D){{sx, 29 + sy, 38},
@@ -111,11 +119,27 @@ static Camera3D camera(Game *g, float t, int title) {
 static void models(Game *g, float t, int title) {
   draw_arena(t, g->stage, hp(&g->core), g->core.hit);
   if (title) {
-    if (title == 2)
+    if (title >= 3) {
+      rlPushMatrix();
+      rlTranslatef(0, .6f, -9);
+      float size = title == 4 ? 2.54f : 3.1f;
+      rlScalef(size, size, size);
+      draw_unit((Vector3){0}, (int[]){0, 7, 8}[title - 3],
+                -.46f + .23f * sinf(t * .9f), t, .08f, 0, 0, 1);
+      rlPopMatrix();
+    } else if (title == 2)
       draw_mirror((Vector3){0, 0, -9}, t, 1, 0, .3f + .28f * sinf(t * .77f), 0);
     else
       draw_god((Vector3){0, 0, -9}, 1, t, 1, 0, .3f + .3f * sinf(t * .77f), 0);
     return;
+  }
+  if (g->phase == 8) {
+    float u = Clamp(g->death / 1.8f, 0, 1);
+    float slide = u * u * (3 - 2 * u);
+    if (u < .7f)
+      draw_god(point(g->god.p, 0), g->stage, t, 0, 1 - u, 0, u / .7f);
+    draw_mirror((Vector3){8 * (1 - slide), 2 * (1 - slide), -7 - 2 * slide}, t,
+                1, 0, 1 - u, 0);
   }
   if (g->god.hp > 0 || g->phase == 3) {
     if (g->god.kind == 4)
@@ -129,6 +153,14 @@ static void models(Game *g, float t, int title) {
     Unit *u = i < 48 ? &g->mob[i] : i < 58 ? &g->tower[i - 48] : &g->hero;
     if (u->hp <= 0)
       continue;
+    if (u->kind == 9) {
+      rlPushMatrix();
+      rlTranslatef(u->p.x, 0, u->p.z);
+      rlScalef(.48f, .48f, .48f);
+      draw_mirror((Vector3){0}, t, hp(u), u->hit, u->swing, 0);
+      rlPopMatrix();
+      continue;
+    }
     float move = i == 58 ? running : (u->slow > 0 ? .32f : 1);
     draw_unit(point(u->p, 0), u->kind, u->yaw, t + i * .79f, move, u->swing,
               u->hit, u->tier);
@@ -176,8 +208,8 @@ static void particles(Game *g, float t, int title) {
     for (int i = 0; i < 128; i++) {
       Effect f = g->fx[i];
       if (f.life > 0 && f.duration > 0)
-        draw_effect(f.kind, point(f.a, 0), point(f.b, 0), f.radius,
-                    1 - f.life / f.duration, t);
+        draw_effect(f.kind == 21 ? 10 : f.kind, point(f.a, 0), point(f.b, 0),
+                    f.radius, 1 - f.life / f.duration, t);
     }
   // Slow motes rise into the high vaults. No simulation RNG is consumed.
   for (int i = 0; i < 230; i++) {
@@ -208,7 +240,8 @@ static void bars(Game *g, Camera3D cam, int w, int h) {
     if (u->hp <= 0)
       continue;
     int tower = i >= 48;
-    float lift = tower          ? 3.62f
+    float lift = u->kind == 9   ? 4.6f
+                 : tower        ? 3.62f
                  : u->kind == 1 ? 1.44f
                  : u->kind == 2 ? 2.22f
                                 : 2.79f;

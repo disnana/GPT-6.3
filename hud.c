@@ -1,8 +1,6 @@
 #include "game.h"
 #include <stddef.h>
 
-extern void label(const char *s, float x, float y, float size, Color c,
-                  int align);
 static const Color dusk = {7, 13, 27, 231}, line = {133, 108, 71, 210},
                    brass = {249, 202, 120, 255}, ink = {242, 244, 239, 255},
                    mist = {175, 199, 220, 255}, sea = {92, 237, 233, 255},
@@ -67,6 +65,12 @@ static void ability(int x, int w, const char *key, const char *name, float wait,
 static void construction(Game *g, V aim) {
   const char *names[] = {"陽光塔", "氷霜塔", "雷鳴塔"};
   Color colors[] = {brass, sea, violet};
+  if (g->road == 6) {
+    plaque(1130, 793, 442, 65);
+    label("防衛塔   /   建設封印", 1147, 812, 21, ruby, -1);
+    label(TextFormat("%d G", g->gold), 1552, 812, 21, brass, 1);
+    return;
+  }
   int count = 0, fee = cost(g, aim);
   Unit *over = NULL;
   for (int i = 0; i < 10; i++) {
@@ -95,49 +99,129 @@ static void construction(Game *g, V aim) {
   }
 }
 
+static const char *warning(const Game *g) {
+  static const char *const spells[] = {"",           "灰燼の残火", "虚蝕の眼",
+                                       "星葬の螺旋", "鏡界反転",   "時の牢獄",
+                                       "逆行の針"};
+  if (g->omen >= 1 && g->omen <= 6)
+    return spells[g->omen];
+  if (g->god.kind == 4)
+    return g->warn > .85f ? "鏡撃   /   赤から青へ" : "老化の刻";
+  return "邪神の攻撃予兆";
+}
+
+// Keep the second health bar directly under the boss, clear of the arena.
+static void invasion(const Game *g) {
+  for (int i = 0; i < 48; ++i) {
+    const Unit *u = &g->mob[i];
+    if (u->kind != 9 || u->hp <= 0)
+      continue;
+    DrawRectangle(573, 103, 454, 43, dusk);
+    gem(592, 121, 7, violet);
+    label("乱入   /   ミラーフレイバー", 610, 109, 19, violet, -1);
+    float hp = u->hp / fmaxf(1, u->maxhp);
+    label(TextFormat("%.0f%%", ceilf(hp * 100)), 1012, 109, 19, ink, 1);
+    meter(573, 140, 454, 6, hp, u->hit > .67f ? WHITE : violet, 5);
+    return;
+  }
+  if (g->reward > 0) {
+    DrawRectangle(573, 103, 454, 39, dusk);
+    label("乱入者撃破    +80 G    魔力 +35%", 800, 110, 19, brass, 0);
+  }
+}
+
+static void skills(const Game *g) {
+  static const char *const names[][3] = {{"斬撃", "光槍", "星天斬"},
+                                         {"双斬", "焔渡り", "紅蓮渦"},
+                                         {"月光線", "凍月", "星降り"}};
+  int kit = g->hero.kind == 7 ? 1 : g->hero.kind == 8 ? 2 : 0;
+  Color tint = kit == 1 ? ruby : kit == 2 ? violet : sea;
+  float dash = (g->road == 2 ? 3.2f : 2.f) / (1 + .3f * g->relic[11]);
+  float blast = g->road == 4 ? 4.5f : 3.f;
+  ability(32, 139, "左クリック", names[kit][0], 0, 1, tint);
+  ability(179, 139, "右クリック", names[kit][1], g->blast, 1 - g->blast / blast,
+          tint);
+  ability(326, 139, "SPACE", "回避", g->dash, 1 - g->dash / dash, sea);
+  float charge = Clamp(g->mana * .01f, 0, 1);
+  ability(473, 162, "Q", names[kit][2], 0, charge, brass);
+  label(TextFormat("%d%%", (int)(charge * 100)), 623, 819, 19,
+        charge >= 1 ? brass : mist, 1);
+  ability(643, 162, "R   回復・修復", "聖域", g->grace, 1 - g->grace / 12.f,
+          sea);
+  if (g->road > 0 && g->road <= 6) {
+    static const char *const rules[] = {"",
+                                        "通常攻撃 +60%   被害 +35%",
+                                        "眷属減速   回避待ち +60%",
+                                        "金貨 2 倍   増援 +2",
+                                        "塔強化   右技待ち +50%",
+                                        "魔力 +4/秒   隕石注意",
+                                        "開始時回復   建設封印"};
+    plaque(813, 793, 309, 65);
+    label(road_name(g->road), 829, 800, 18, violet, -1);
+    label(rules[g->road], 829, 825, 17, ink, -1);
+  }
+}
+
 void hud(Game *g, V aim, int autoaim) {
+  if (g->phase == 8) {
+    DrawRectangle(0, 0, 1600, 80, dusk);
+    DrawRectangle(0, 745, 1600, 155, dusk);
+    label("乱 入     /     王 座 簒 奪", 800, 15, 36, brass, 0);
+    label(TextFormat("ミラーフレイバー が %s を葬った", godname(g->stage)), 800,
+          768, 34, ink, 0);
+    label("新たな邪神を討て     /     撃破報酬  +80 G    魔力 +35%", 800, 825,
+          23, sea, 0);
+    meter(0, 743, 1600, 3, g->death / 1.8f, brass, 1);
+    return;
+  }
   if (g->phase != 0 && g->phase != 2 && g->phase != 3)
     return;
-  vitality(32, 352, "聖騎士", &g->hero, sea);
+  const char *hero = g->hero.kind == 7   ? "双剣士"
+                     : g->hero.kind == 8 ? "月詠の魔女"
+                                         : "聖騎士";
+  vitality(32, 352, hero, &g->hero, sea);
   vitality(1216, 352, "聖晶核", &g->core, brass);
-  vitality(461, 678,
-           duel(g) ? "特別戦   /   ミラーフレイバー"
-                   : TextFormat("第 %02d 戦   /   %s", g->stage,
-                                g->god.kind == 4 ? "ミラーフレイバー"
-                                                 : godname(g->stage)),
-           &g->god, ruby);
+  const char *boss = g->god.kind == 4 ? "ミラーフレイバー" : godname(g->stage);
+  const char *title =
+      g->mirror ? "鏡界  %02d 戦   /   %s" : "第 %02d 戦   /   %s";
+  vitality(461, 678, TextFormat(title, g->stage, boss), &g->god, ruby);
   if (g->phase == 3) {
     plaque(588, 156, 424, 70);
     gem(621, 191, 8, brass);
     gem(979, 191, 8, brass);
     label("邪 神 討 伐", 800, 168, 40, brass, 0);
+    if (g->raid == 3)
+      label("簒奪者撃破    +80 G    魔力 +35%", 800, 236, 22, brass, 0);
     return;
   }
   if (g->god.kind == 4 && g->phase == 2) {
     plaque(32, 113, 435, 108);
-    label("赤の後、左右反転した青の時計が発動", 48, 126, 21, ink, -1);
+    label("青い時計は針が一周すると発動", 48, 126, 21, ink, -1);
     label("老化で移動速度低下   /   SPACE で解除", 48, 155, 20, sea, -1);
     label("ENTER    戦闘開始", 48, 183, 23, brass, -1);
   } else if (g->phase == 2) {
     plaque(32, 113, 404, 70);
-    label("防衛塔を配置して聖晶核を守れ", 234, 120, 20, ink, 0);
+    label(g->road == 6 ? "聖域で聖晶核を修復して守れ"
+                       : "防衛塔を配置して聖晶核を守れ",
+          234, 120, 20, ink, 0);
     label("ENTER    戦闘開始", 234, 146, 24, brass, 0);
   } else if (g->warn > 0) {
     DrawRectangle(1220, 102, 258, 38, dusk);
-    label(g->god.kind == 4
-              ? (g->warn > .85f ? "鏡撃   /   赤から青へ" : "老化の刻")
-              : "邪神の攻撃予兆",
-          1349, 108, 21, ruby, 0);
+    label(warning(g), 1349, 108, 21, ruby, 0);
     meter(1220, 137, 258, 3, g->warn / (g->god.kind == 4 ? 2.f : 1.45f), ruby,
           1);
   }
-  if (g->phase == 0)
+  if (g->phase == 0) {
+    invasion(g);
     for (int i = 0; i < 48; i++)
-      if (g->mob[i].tier == 2 && g->mob[i].hp > 0) {
+      if (g->mob[i].kind != 9 && g->mob[i].tier == 2 && g->mob[i].hp > 0) {
         plaque(32, 166, 392, 65);
-        label("結界  75%軽減   /   金輪の眷属を倒せ", 48, 185, 20, brass, -1);
+        label(g->slayer ? "結界貫通中    /    ゴッドスライヤー"
+                        : "結界  75%軽減   /   金輪の眷属を倒せ",
+              48, 185, 20, brass, -1);
         break;
       }
+  }
   if (g->phase == 0 && g->combo > 1 && g->streak > 0) {
     DrawRectangle(32, 103, 177, 46, dusk);
     label(TextFormat("%d  COMBO", g->combo), 46, 110, 25, brass, -1);
@@ -148,20 +232,30 @@ void hud(Game *g, V aim, int autoaim) {
     label(TextFormat("老化  %.1f 秒   SPACE で解除", g->hero.slow), 1236, 168,
           22, sea, -1);
   }
-  ability(32, 139, "左クリック", "斬撃", 0, 1, sea);
-  ability(179, 139, "右クリック", "光槍", g->blast, 1 - g->blast / 3.f, sea);
-  ability(326, 139, "SPACE", "回避", g->dash,
-          1 - g->dash * (1 + .3f * g->relic[11]) / 2.f, sea);
-  float charge = Clamp(g->mana * .01f, 0, 1);
-  ability(473, 162, "Q", "星天斬", 0, charge, brass);
-  label(TextFormat("%d%%", (int)(charge * 100)), 623, 819, 19,
-        charge >= 1 ? brass : mist, 1);
+  if (g->slayer) {
+    Color c = g->judgment ? brass : mist;
+    plaque(32, 704, 418, 75);
+    gem(54, 726, 9, c);
+    label(TextFormat("ゴッドスライヤー   +%d", g->slayer), 76, 711, 22, c, -1);
+    label(g->judgment ? TextFormat("G  神断   /   最大 HP の %d%%   結界貫通",
+                                   20 + g->slayer * 10)
+                      : "神断 使用済み   /   次戦で再装填",
+          49, 747, 19, c, -1);
+    if (g->discovery > 0) {
+      plaque(32, 249, 395, 81);
+      label("伝説の遺物を獲得", 50, 258, 19, ink, -1);
+      label("ゴッドスライヤー", 50, 284, 29, brass, -1);
+      meter(32, 327, 395, 3, g->discovery / 4.f, brass, 1);
+    }
+  }
+  skills(g);
   construction(g, aim);
   DrawRectangle(0, 865, 1600, 35, dusk);
   label("WASD  移動      左長押し  連撃", 32, 871, 18, mist, -1);
   label(autoaim ? "F  自動照準 ON" : "F  自動照準 OFF", 363, 871, 18,
         autoaim ? sea : mist, -1);
   label("TAB  遺物一覧      ESC  一時停止", 800, 871, 18, mist, 0);
-  label("1 / 2 / 3  塔を選択      E  カーソル位置に建設・強化", 1568, 871, 18,
-        mist, 1);
+  label(g->road == 6 ? "R  聖域   /   自身を回復し、近くの聖晶核を修復"
+                     : "1 / 2 / 3  塔を選択      E  カーソル位置に建設・強化",
+        1568, 871, 18, mist, 1);
 }

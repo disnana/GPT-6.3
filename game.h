@@ -24,10 +24,13 @@ typedef struct {
       age;
   int stage, gold, kills, combo, phase, selected, offers[3], relic[12], reroll,
       picks, level[3], events, rng, slot, denied;
+  int mirror, road, roads[2], omen, raid;
+  float reward, grace, meteor, discovery;
+  int slayer, judgment;
 } Game;
 typedef struct {
   V move, aim;
-  int attack, spell, dash, ult, build, autoaim;
+  int attack, spell, dash, ult, build, autoaim, sanctuary, smite;
 } Input;
 void reset(Game *, int seed, int damage, int defense, int supply);
 void action(Game *, int key);
@@ -36,9 +39,7 @@ int cost(const Game *, V);
 int abi(void);
 void draw_mirror(Vector3 pos, float t, float hp, float hit, float attack,
                  float death);
-static inline int duel(const Game *g) {
-  return g->stage == 1 && g->god.kind == 4;
-}
+static inline int duel(const Game *g) { return g->mirror; }
 void draw_god(Vector3 pos, int stage, float t, float hp, float hit,
               float attack, float death);
 void draw_unit(Vector3 pos, int type, float yaw, float t, float move,
@@ -67,3 +68,6 @@ extern bool safe_mode;
 void boot_begin(void);
 void boot_log(int level, const char *fmt, va_list args);
 int boot_failure(const char *msg);
+
+int routes(Game *g, Vector2 mouse, float t);
+const char *road_name(int id);

@@ -129,6 +129,123 @@ static void gd_nimbus(const GodMetal *g) {
   }
 }
 
+// The cinder king's crown opens over a furnace. Its chains go taut while
+// casting; on death the last links shear off and take their pendants down.
+static void gd_furnace(const GodMetal *g) {
+  Color hot = gd_mix((Color){255, 83, 18, 255}, g->white, .36f * g->cast);
+  for (int i = -3; i <= 3; i++) {
+    float x = .36f * i, k = fabsf(x), flicker = sinf(g->t * 7 + i * 1.7f);
+    Vector3 root = gd_v(x, 3.08f - .24f * k, .19f);
+    Vector3 tip =
+        gd_v(1.21f * x + .043f * flicker,
+             4.48f - .59f * k + .27f * (i % 2 != 0) + .23f * g->cast, .43f);
+    tip.y -= g->fall * (1.8f + .3f * i);
+    gd_blade(root, tip, .26f, .29f, .26f, g->shade, g->steel, g->iron);
+    Vector3 mouth = gd_add(gd_lerp(root, tip, .26f), gd_v(0, 0, .28f));
+    Vector3 flame =
+        gd_add(tip, gd_v(.07f * flicker, .17f * flicker + .22f * g->rage, .1f));
+    gd_blade(mouth, flame, .31f, .127f, .08f, hot, g->fire, g->rim);
+    float drift = fmodf(.7f * g->t + .39f * i + 2, 1.f);
+    gd_stone(gd_add(tip, gd_v(.15f * flicker, .48f * drift, .11f)), .047f,
+             .115f * (1 - drift), .05f, hot, g->fire);
+  }
+  for (int s = -1; s <= 1; s += 2) {
+    Vector3 p = gd_v(s * 1.93f, 3.13f, .28f);
+    float swing = .18f * sinf(g->t * 2.3f + s) * (.6f + g->rage);
+    for (int j = 0; j < 10; j++) {
+      float f = j / 9.f, angle = .48f + .78f * f + swing + .39f * g->cast;
+      Vector3 d = gd_v(s * sinf(angle), -cosf(angle), .1f);
+      Vector3 cross = gd_v(s * cosf(angle), sinf(angle), 0);
+      if (j == 5)
+        p.y -= 2.4f * g->fall;
+      Vector3 mid = gd_mad(p, d, .145f), q = gd_mad(p, d, .29f);
+      for (int side = -1; side <= 1; side += 2) {
+        Vector3 edge = gd_mad(mid, cross, side * (j % 2 ? .048f : .128f));
+        edge.z += side * (j % 2 ? .12f : .02f);
+        Color c = j % 2 ? g->rim : g->gilt;
+        gd_rod(gd_mad(p, d, -.055f), edge, .041f, .036f, c);
+        gd_rod(edge, gd_mad(q, d, .055f), .036f, .041f, c);
+      }
+      p = q;
+    }
+    Vector3 weight = gd_add(p, gd_v(s * swing, -.48f, 0));
+    gd_stone(weight, .28f, .53f, .21f, g->rim, g->gilt);
+    gd_stone(gd_add(weight, gd_v(0, 0, .15f)), .18f, .39f, .12f, hot, g->fire);
+  }
+}
+
+// The lids close in a travelling wave, then all pupils focus inward on
+// a cast. Each socket moves with its host feather rather than the camera.
+static void gd_watcher(const GodMetal *g, Vector3 p, int i, int s) {
+  float phase = g->t * 2.45f + i * .76f + s * .48f;
+  float blink = powf(fmaxf(cosf(phase), 0), 28.f);
+  float open = (.78f + .22f * g->rage) * (1 - blink) * (1 - g->cast) + g->cast;
+  open *= 1 - g->fall;
+  float w = i == 2 ? .64f : .49f, h = .405f * w * open;
+  p.z += .37f;
+  Color abyss = {5, 9, 23, 255};
+  gd_stone(p, w * 1.22f, w * .81f, .2f, g->gilt, g->iron);
+  p.z += .105f;
+  gd_stone(p, w * 1.13f, w * .71f, .18f, abyss, g->shade);
+  p.z += .18f;
+  for (int sign = -1; sign <= 1; sign += 2) {
+    Vector3 ridge = gd_add(p, gd_v(0, sign * (.043f + 1.36f * h), .03f));
+    for (int side = -1; side <= 1; side += 2)
+      gd_rod(ridge, gd_add(p, gd_v(side * w * 1.13f, 0, -.07f)), .039f, .014f,
+             g->light);
+  }
+  if (open < .04f)
+    return;
+  gd_stone(p, w, h * 1.27f, .076f, g->fire, g->white);
+  float look = .21f * w * ((1 - g->cast) * sinf(phase * .51f) - s * g->cast);
+  Vector3 iris = gd_add(p, gd_v(look, 0, .081f));
+  gd_stone(iris, w * .246f, h * 1.13f, .05f, g->steel, g->shade);
+  gd_stone(gd_add(iris, gd_v(0, 0, .044f)), w * .139f, h, .04f, abyss, abyss);
+  gd_stone(gd_add(iris, gd_v(.06f, .5f * h, .074f)), .029f, .041f, .02f,
+           g->white, g->white);
+}
+
+// The star eater's lower wings unravel into four prehensile coils.
+// Integrate the tangent to keep each segment's length constant as it lashes.
+static void gd_coils(const GodMetal *g) {
+  for (int s = -1; s <= 1; s += 2)
+    for (int row = 0; row < 2; row++) {
+      Vector3 p = gd_v(s * 1.24f, -.49f - .9f * row, -.05f);
+      float pulse = g->t * 2.7f + row * 1.72f + s * .74f;
+      for (int i = 0; i < 16; i++) {
+        float f = i / 16.f;
+        float a = -.58f + .62f * sinf(5 * f + pulse) + 5.65f * f * f * f +
+                  .85f * g->cast - 1.12f * g->fall;
+        if (row)
+          a = -.96f + .48f * sinf(5 * f + pulse) + 4.86f * f * f -
+              .75f * g->cast;
+        Vector3 d = gd_v(s * cosf(a), sinf(a),
+                         .24f * cosf(pulse + 4 * f) + .24f * g->cast);
+        Vector3 q = gd_mad(p, d, row ? .247f : .314f);
+        float r = .277f - .232f * f;
+        gd_rod(gd_mad(p, d, -.04f), q, r, r - .0145f,
+               i % 3 ? g->steel : g->iron);
+        Vector3 bar = gd_add(p, gd_v(0, 0, r * .95f));
+        gd_rod(bar, gd_add(q, gd_v(0, 0, r - .02f)), r * .16f, r * .13f,
+               g->fire);
+        if (i % 2 == 0) {
+          Vector3 barb =
+              gd_add(p, gd_v(s * sinf(a) * r * 1.7f, -cosf(a) * r * 1.7f, r));
+          gd_blade(p, barb, .38f, r * .49f, r * .55f, g->gilt, g->rim,
+                   g->shade);
+        }
+        p = q;
+      }
+      float radius = .23f + .08f * g->rage + .12f * g->cast;
+      gd_ring(p, radius, .029f, pulse, 20, 5, g->light, g->fire);
+      for (int j = 0; j < 4; j++) {
+        float a = pulse * .36f + j * PI / 2;
+        gd_blade(p, gd_polar(p, a, radius * 1.43f), .22f, .073f, .08f, g->white,
+                 g->fire, g->gilt);
+      }
+    }
+}
+
 // The stained glass vanes pivot at the scapulae. Each vane has a separate
 // cutting edge, luminous inlay and shorter overlapping cover feather.
 static void gd_wing(const GodMetal *g, int sign) {
@@ -172,6 +289,8 @@ static void gd_wing(const GodMetal *g, int sign) {
              g->steel, g->shade);
     gd_stone(gd_add(cap, gd_v(0, 0, .03f)), .083f, .20f, .07f, g->gilt,
              g->light);
+    if (g->form == 1 && i % 2 == 0)
+      gd_watcher(g, gd_lerp(a, b, i == 2 ? .63f : .73f), i, sign);
   }
 }
 
@@ -362,6 +481,8 @@ void draw_god(Vector3 pos, int stage, float t, float hp, float hit,
   gd_nimbus(&g);
   for (int sign = -1; sign <= 1; sign += 2)
     gd_wing(&g, sign);
+  if (g.form == 2)
+    gd_coils(&g);
   gd_body(&g);
   for (int sign = -1; sign <= 1; sign += 2) {
     gd_arm(&g, sign, 0);
@@ -372,6 +493,8 @@ void draw_god(Vector3 pos, int stage, float t, float hp, float hit,
   rlTranslatef(0, .09f * sinf(t * 2.7f) + .32f * g.fall, .05f * g.cast);
   rlRotatef(4 * sinf(t * 1.19f), 0, 1, 0);
   rlBegin(RL_TRIANGLES);
+  if (g.form == 0)
+    gd_furnace(&g);
   gd_face(&g);
   rlEnd();
   rlPopMatrix();

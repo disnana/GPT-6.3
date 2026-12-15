@@ -114,6 +114,17 @@ pub struct Game {
     rng: u32,
     slot: i32,
     denied: i32,
+    mirror: i32,
+    road: i32,
+    roads: [i32; 2],
+    omen: i32,
+    raid: i32,
+    reward: f32,
+    grace: f32,
+    meteor: f32,
+    discovery: f32,
+    slayer: i32,
+    judgment: i32,
 }
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -126,6 +137,8 @@ pub struct Input {
     ult: i32,
     build: i32,
     autoaim: i32,
+    sanctuary: i32,
+    smite: i32,
 }
 #[no_mangle]
 pub extern "C" fn abi() -> i32 {
@@ -155,15 +168,15 @@ impl Game {
         self.events |= 1 << n;
     }
     fn fx(&mut self, k: i32, a: V, b: V, r: f32, t: f32) {
-        // The first 24 entries are reserved for damaging telegraphs. Cosmetic events never erase them.
-        let idx = if matches!(k, 10 | 12) {
-            self.fx[..24]
-                .iter()
-                .position(|f| f.life <= 0.)
-                .expect("telegraph limit")
+        // Hazard and healing lifetimes drive gameplay. Never overwrite them with particles.
+        let idx = if matches!(k, 10 | 12 | 18 | 19 | 20 | 21 | 22 | 23) {
+            let Some(j) = self.fx[..40].iter().position(|f| f.life <= 0.) else {
+                return;
+            };
+            j
         } else {
-            self.slot = (self.slot + 1) % 104;
-            24 + self.slot as usize
+            self.slot = (self.slot + 1) % 88;
+            40 + self.slot as usize
         };
         self.fx[idx] = Effect {
             a,
@@ -188,6 +201,19 @@ impl Game {
     }
     fn next(&mut self) {
         self.age = 0.;
+        self.reward = 0.;
+        self.discovery = 0.;
+        self.judgment = (self.slayer > 0) as i32;
+        self.warn = 0.;
+        self.omen = 0;
+        self.meteor = 1.3;
+        self.grace = 0.;
+        self.blast = 0.;
+        self.dash = 0.;
+        self.inv = 0.;
+        self.combo = 0;
+        self.hero.cd = 0.;
+        self.hero.p = v(0., 3.);
         self.death = 0.;
         self.spawn = 0.4;
         self.cd = 2.6;
@@ -198,8 +224,22 @@ impl Game {
             (700. + self.stage as f32 * 350.) * 1.13_f32.powi((self.stage - 1).min(40)),
             0,
         );
-        if self.stage % 4 == 0 {
+        if self.mirror != 0 {
+            let hp = 1650.
+                * (1. + 0.27 * (self.stage - 1) as f32)
+                * 1.08_f32.powi((self.stage - 1).min(35));
+            self.god = Unit::new(v(0., -9.), hp, 4);
+        } else if self.stage % 4 == 0 {
             self.god.kind = 4;
+        }
+        self.raid = if self.god.kind != 4 && self.rand(100) < 35 {
+            1
+        } else {
+            0
+        };
+        if self.road == 6 {
+            self.hero.heal(60.);
+            self.core.heal(60.);
         }
         self.hero.slow = 0.;
         self.hero.heal(60.);
@@ -223,7 +263,7 @@ impl Game {
                 return;
             }
             // Crossing half health calls a guard wave once. Towers can break the ward.
-            let ward = self.mob.iter().any(|u| u.hp > 0. && u.tier == 2);
+            let ward = self.slayer == 0 && self.mob.iter().any(|u| u.hp > 0. && u.tier == 2);
             let half = self.god.maxhp * 0.5;
             let before = self.god.hp;
             self.god.hurt(if ward { amount * 0.25 } else { amount });
@@ -256,10 +296,17 @@ impl Game {
             u.hurt(d);
             if u.hp <= 0. {
                 let pos = u.p;
+                if u.kind == 9 {
+                    self.gold += 80;
+                    self.mana = (self.mana + 35.).min(100.);
+                    self.reward = 3.;
+                    self.emit(17);
+                    self.fx(11, pos, pos, 3., 0.8);
+                }
                 self.fx(6, pos, pos, 1.3, 0.5);
                 self.emit(6);
                 self.kills += 1;
-                self.gold += 7 + self.relic[6] * 3;
+                self.gold += (7 + self.relic[6] * 3) * if self.road == 3 { 2 } else { 1 };
                 self.mana += 3. + self.r(8) * 2.;
                 self.hero.heal(self.r(2) * 2.5);
                 if self.pair(2) {
@@ -300,7 +347,7 @@ impl Game {
     }
     fn summon(&mut self) {
         let stage = self.stage;
-        let n = (2 + stage / 2).min(8);
+        let n = (2 + stage / 2).min(8) + if self.road == 3 { 2 } else { 0 };
         for j in 0..n {
             let Some(i) = self.mob.iter().position(|u| u.hp <= 0.) else {
                 break;
@@ -318,7 +365,7 @@ impl Game {
     fn strike(&mut self, p: V, r: f32, echo: bool) {
         let d = 16. + self.stage as f32 * 3.;
         if p.dist(self.hero.p) < r && self.inv <= 0. {
-            self.hero.hurt(d);
+            self.hero.hurt(d * if self.road == 1 { 1.35 } else { 1. });
             if echo {
                 self.hero.slow = 3.;
             }
@@ -346,17 +393,72 @@ impl Game {
         let p = self.hero.p;
         self.emit(8);
         self.warn = 1.45;
+        self.omen = 0;
         let radius = 2.45 + 0.09 * wave as f32;
         if self.god.kind == 4 {
             // Lock both positions now. Crossing the centre later cannot retarget the echo.
             self.cd = self.cd.max(2.55);
             self.warn = 2.;
+            let pattern = (self.god.tier - 2 + (self.stage - 1) % 3) % 3;
+            self.omen = 4 + pattern;
+            if pattern == 1 {
+                // A broken clock face: the gap rotates each cast.
+                let gap = self.rand(8);
+                for j in 0..8 {
+                    if j == gap {
+                        continue;
+                    }
+                    let a = j as f32 * std::f32::consts::FRAC_PI_4;
+                    let q = p.add(v(a.cos(), a.sin()), 4.2).bound();
+                    self.fx(12, q, q, 1.62, 1.75);
+                }
+                self.fx(10, p, p, 2.5, 2.);
+                return;
+            } else if pattern == 2 {
+                for j in -3..=3 {
+                    let q = v(j as f32 * 3.55, p.z);
+                    self.fx(12, q, q, 2., 1.10 + (3 - j) as f32 * 0.15);
+                }
+                return;
+            }
             self.fx(10, p, p, radius, 1.15);
             self.fx(12, v(-p.x, p.z), p, radius + 0.6, 2.);
             if self.god.hp <= self.god.maxhp * 0.5 {
                 for side in [-1., 1.] {
                     let q = v(side * 6., (p.z + 4.).min(9.));
                     self.fx(12, q, q, 2., 2.);
+                }
+            }
+            return;
+        }
+        if self.god.tier % 2 == 0 {
+            self.omen = (self.stage - 1) % 3 + 1;
+            self.emit(23);
+            match self.omen {
+                1 => {
+                    // A fissure leaves persistent fire after each impact.
+                    for j in -2..=2 {
+                        let q = v(p.x + j as f32 * 3.8, p.z);
+                        if q.x.abs() < 14. {
+                            self.fx(21, q, q, 1.95, 1.45);
+                        }
+                    }
+                }
+                2 => {
+                    // Eyes steal charge only when the player fails to dodge.
+                    self.fx(18, p, p, 3.1, 1.45);
+                    for side in [-1., 1.] {
+                        let q = v(-p.x, p.z + side * 4.).bound();
+                        self.fx(18, q, q, 2.3, 1.75);
+                    }
+                }
+                _ => {
+                    // Stars collapse from the edge inward.
+                    for j in 0..9 {
+                        let a = j as f32 * 1.22;
+                        let q = p.add(v(a.cos(), a.sin()), 7. - 0.86 * j as f32).bound();
+                        self.fx(10, q, q, 1.8, 0.95 + j as f32 * 0.14);
+                    }
                 }
             }
             return;
@@ -431,7 +533,8 @@ impl Game {
                 continue;
             };
             let p = self.pos(i);
-            let scale = (1. + self.r(7) * 0.45)
+            let scale = (if self.road == 4 { 1.6 } else { 1. })
+                * (1. + self.r(7) * 0.45)
                 * (if self.pair(6) { 1.5 } else { 1. })
                 * (1. + (u.tier - 1) as f32 * 0.75);
             let d = [26., 14., 17.][(u.kind - 4) as usize] * scale;
@@ -469,8 +572,13 @@ impl Game {
             .bound();
         let mut q = i.aim;
         let active = self.phase == 0;
+        let (reach, delay, base, effect, sound) = match self.hero.kind {
+            7 => (3.65, 0.18, 26., 14, 18),
+            8 => (11., 0.46, 46., 15, 19),
+            _ => (4.8, 0.32, 39., 0, 2),
+        };
         let target = if i.autoaim != 0 && active {
-            self.aim(self.hero.p, 4.8)
+            self.aim(self.hero.p, reach)
         } else {
             None
         };
@@ -485,7 +593,7 @@ impl Game {
                 dir
             };
             self.hero.p = p.add(aim, 4.6).bound();
-            self.dash = 2. / (1. + 0.3 * self.r(11));
+            self.dash = (if self.road == 2 { 3.2 } else { 2. }) / (1. + 0.3 * self.r(11));
             self.hero.slow = 0.;
             self.inv = 0.38;
             self.fx(8, p, self.hero.p, 1., 0.33);
@@ -505,15 +613,27 @@ impl Game {
         }
         let p = self.hero.p;
         let power = self.power();
+        if i.smite != 0 && self.judgment == 1 {
+            self.judgment = 0;
+            self.inv = self.inv.max(0.65);
+            self.fx(22, p, self.god.p, 6., 1.25);
+            self.emit(21);
+        }
+        if i.sanctuary != 0 && self.grace <= 0. {
+            self.grace = 12.;
+            self.fx(20, p, p, 4.6, 4.);
+            self.emit(22);
+        }
         if (i.attack != 0 || target.is_some()) && self.hero.cd <= 0. {
-            self.hero.cd = 0.32 / (1. + 0.25 * self.r(1));
+            self.hero.cd = delay / (1. + 0.25 * self.r(1));
             self.hero.swing = 1.;
             let f = p.towards(q);
-            self.fx(0, p, p.add(f, 4.), 4.8, 0.24);
-            self.emit(2);
+            self.fx(effect, p, p.add(f, reach), reach, delay.min(0.28));
+            self.emit(sound);
             let mut hit = false;
             let d = power
-                * 39.
+                * base
+                * if self.road == 1 { 1.6 } else { 1. }
                 * if self.pair(0) && self.combo % 3 == 2 {
                     2.
                 } else {
@@ -521,12 +641,19 @@ impl Game {
                 };
             for n in 0..49 {
                 let b = self.pos(n);
-                if (n < 48 && self.mob[n].hp <= 0.) || p.dist(b) >= if n == 48 { 6.6 } else { 4.8 }
+                if (n < 48 && self.mob[n].hp <= 0.)
+                    || p.dist(b) >= reach + if n == 48 { 1.8 } else { 0. }
                 {
                     continue;
                 }
                 let u = p.towards(b);
-                if f.x * u.x + f.z * u.z < 0.12 && p.dist(b) > 1.5 {
+                let dot = f.x * u.x + f.z * u.z;
+                if self.hero.kind == 8 {
+                    let width = if n == 48 { 2. } else { 0.95 };
+                    if dot < 0. || ((b.x - p.x) * f.z - (b.z - p.z) * f.x).abs() > width {
+                        continue;
+                    }
+                } else if dot < 0.12 && p.dist(b) > 1.5 {
                     continue;
                 }
                 self.damage(n, d, false);
@@ -546,26 +673,59 @@ impl Game {
                 self.combo += 1;
                 self.streak = 2.;
                 self.emit(3);
-                self.mana += 4.;
+                self.mana += match self.hero.kind {
+                    7 => 2.8,
+                    8 => 6.,
+                    _ => 4.,
+                };
             }
         }
         if i.spell != 0 && self.blast <= 0. {
             let r = 3.4 + self.r(4);
             let b = i.aim.bound();
-            self.blast = 3.;
-            self.aoe(b, r, 91. * power, self.r(4) > 0.);
-            self.fx(3, p, b, 1., 0.28);
-            self.fx(2, b, b, r, 0.53);
-            self.emit(4);
+            self.blast = if self.road == 4 { 4.5 } else { 3. };
+            match self.hero.kind {
+                7 => {
+                    let end = p.add(p.towards(b), p.dist(b).min(6.)).bound();
+                    self.hero.p = end;
+                    self.inv = self.inv.max(0.32);
+                    self.aoe(end, r, 108. * power, self.r(4) > 0.);
+                    self.fx(8, p, end, 1., 0.32);
+                    self.fx(16, end, end, r, 0.54);
+                    self.emit(20);
+                }
+                8 => {
+                    self.aoe(b, r + 1., 76. * power, true);
+                    self.fx(15, p, b, 1., 0.35);
+                    self.fx(17, b, b, r + 1., 0.6);
+                    self.emit(19);
+                }
+                _ => {
+                    self.aoe(b, r, 91. * power, self.r(4) > 0.);
+                    self.fx(3, p, b, 1., 0.28);
+                    self.fx(2, b, b, r, 0.53);
+                    self.emit(4);
+                }
+            }
         }
         if i.ult != 0 && self.mana >= 100. {
             let r = if self.pair(8) { 18. } else { 9. };
             self.mana = 0.;
             self.inv = 0.75;
             self.shake = 0.8;
-            self.aoe(p, r, (280. + 100. * self.r(9)) * power, false);
-            self.fx(2, p, p, r, 0.9);
-            self.emit(9);
+            let (center, dmg, k, sound) = match self.hero.kind {
+                7 => (self.hero.p, 335., 16, 20),
+                8 => (i.aim.bound(), 260., 17, 21),
+                _ => (self.hero.p, 280., 2, 9),
+            };
+            self.aoe(
+                center,
+                r,
+                (dmg + 100. * self.r(9)) * power,
+                self.hero.kind == 8,
+            );
+            self.fx(k, center, center, r, 0.9);
+            self.emit(sound);
         }
         self.mana = self.mana.min(100.);
     }
@@ -576,6 +736,18 @@ impl Game {
                 continue;
             }
             u.tick(dt);
+            if u.kind == 9 {
+                if u.cd <= 0. {
+                    let q = v(-self.hero.p.x, self.hero.p.z);
+                    self.fx(12, q, q, 2.65, 1.65);
+                    self.fx(10, self.hero.p, self.hero.p, 1.85, 1.05);
+                    u.swing = 1.;
+                    u.cd = 4.2;
+                    self.emit(8);
+                }
+                self.mob[j] = u;
+                continue;
+            }
             let mut target = usize::MAX;
             let mut p = self.core.p;
             if u.p.dist(self.hero.p) < 2.8 {
@@ -593,14 +765,17 @@ impl Game {
             if u.p.dist(p) > 1.3 {
                 let speed =
                     [0., 2.3, 3.9, 1.7][u.kind as usize] * if u.slow > 0. { 0.3 } else { 1. };
-                u.p = u.p.add(u.p.towards(p), dt * speed);
+                u.p = u.p.add(
+                    u.p.towards(p),
+                    dt * speed * if self.road == 2 { 0.65 } else { 1. },
+                );
             } else if u.cd <= 0. {
                 u.swing = 1.;
                 u.cd = 0.96;
                 let d = (8. + self.stage as f32 * 1.5) * if u.kind == 3 { 2. } else { 1. };
                 if target == 10 {
                     if self.inv <= 0. {
-                        self.hero.hurt(d);
+                        self.hero.hurt(d * if self.road == 1 { 1.35 } else { 1. });
                         self.inv = 0.35;
                         self.emit(7);
                     }
@@ -614,6 +789,78 @@ impl Game {
             self.mob[j] = u;
         }
     }
+    fn junction(&mut self) {
+        self.phase = 7;
+        let mut ids = [1, 2, 3, 4, 5, 6];
+        for i in 0..2 {
+            let j = i + self.rand((6 - i) as u32) as usize;
+            ids.swap(i, j);
+        }
+        self.roads = [ids[0], ids[1]];
+        if self.roads.contains(&self.road) {
+            let i = if self.roads[0] == self.road { 0 } else { 1 };
+            self.roads[i] = ids[2];
+        }
+    }
+    fn encounter(&mut self, dt: f32) {
+        self.reward = (self.reward - dt).max(0.);
+        if self.raid == 1 && self.age >= 3. && self.god.hp > 0. {
+            // One drop roll on arrival, independent of which type of encounter follows.
+            let drop = self.rand(5) == 0;
+            self.emit(16);
+            if self.rand(2) == 0 {
+                // The intruder takes the throne. The original boss awards no kill,
+                // and its pending strikes cannot resolve during the transition.
+                self.raid = 3;
+                self.phase = 8;
+                self.death = 0.;
+                self.god.hp = 0.;
+                self.warn = 0.;
+                self.mob.fill(Unit::default());
+                // Keep the player's sanctuary. Refund a judgment still in flight.
+                for e in &mut self.fx {
+                    if e.kind == 22 && e.life > 0.75 {
+                        self.judgment = 1;
+                    }
+                    if e.kind != 20 {
+                        *e = Effect::default();
+                    }
+                }
+                self.fx(13, self.god.p, self.god.p, 4., 0.8);
+                self.fx(9, self.god.p, self.god.p, 6., 1.65);
+                self.emit(10);
+                self.shake = 0.72;
+            } else {
+                self.raid = 2;
+                let p = v(if self.hero.p.x > 0. { -7. } else { 7. }, -4.);
+                let mut u = Unit::new(p, 105. + self.stage as f32 * 24., 9);
+                u.cd = 1.2;
+                // At three seconds the only existing enemies are the opening waves.
+                if let Some(slot) = self.mob.iter_mut().find(|u| u.hp <= 0.) {
+                    *slot = u;
+                }
+                self.fx(11, p, p, 3., 0.75);
+            }
+            if drop {
+                self.slayer = (self.slayer + 1).min(3);
+                self.judgment = 1;
+                self.discovery = 4.;
+                if self.raid == 2 {
+                    self.fx(23, self.hero.p, self.hero.p, 2., 1.6);
+                    self.emit(15);
+                }
+            }
+        }
+        if self.phase == 0 && self.road == 5 {
+            self.mana = (self.mana + 4. * dt).min(100.);
+            self.meteor -= dt;
+            if self.meteor <= 0. {
+                self.meteor = 2.5;
+                let p = v(self.rand(23) as f32 - 11., self.rand(17) as f32 - 7.);
+                self.fx(10, p, p, 2.9, 1.5);
+            }
+        }
+    }
     fn advance(&mut self) {
         self.stage += 1;
         self.picks = 1;
@@ -625,6 +872,8 @@ impl Game {
 pub extern "C" fn action(g: &mut Game, key: i32) {
     match (g.phase, key) {
         (1, 7) if g.stage == 1 && g.picks == 2 => {
+            g.mirror = 1;
+            g.raid = 0;
             g.god = Unit::new(v(0., -9.), 1650., 4);
             g.gold = 145 + 20 * g.level[2];
         }
@@ -658,12 +907,25 @@ pub extern "C" fn action(g: &mut Game, key: i32) {
             g.phase = 0;
             g.emit(1);
         }
-        (5, 6) => g.advance(),
+        (5 | 6, 6) => g.junction(),
+        (7, 1..=2) => {
+            g.road = g.roads[(key - 1) as usize];
+            g.advance();
+            g.emit(24);
+        }
+        (1, 8..=10) if g.stage == 1 && g.picks == 2 => {
+            g.hero.kind = [0, 7, 8][(key - 8) as usize];
+            g.hero.maxhp = [150., 135., 120.][(key - 8) as usize] + 20. * g.level[1] as f32;
+            g.hero.hp = g.hero.maxhp;
+        }
         _ => {}
     }
 }
 #[no_mangle]
 pub extern "C" fn cost(g: &Game, p: V) -> i32 {
+    if g.road == 6 {
+        return -1;
+    }
     for u in g.tower {
         if u.hp > 0. && u.p.dist(p) < 1.55 {
             return if u.tier < 3 { 25 + 20 * u.tier } else { -1 };
@@ -681,6 +943,30 @@ pub extern "C" fn cost(g: &Game, p: V) -> i32 {
 }
 #[no_mangle]
 pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
+    if g.phase == 8 {
+        g.death += dt;
+        g.shake = (g.shake - 2. * dt).max(0.);
+        for e in &mut g.fx {
+            if e.kind == 20 {
+                continue;
+            }
+            e.life = (e.life - dt).max(0.);
+        }
+        if g.death >= 1.8 {
+            g.god = Unit::new(v(0., -9.), g.god.maxhp * 1.1, 4);
+            g.death = 0.;
+            g.phase = 0;
+            g.cd = 2.3;
+            g.spawn = 1.2;
+            g.omen = 0;
+            g.inv = 0.7;
+            if g.discovery > 0. {
+                g.fx(23, g.hero.p, g.hero.p, 2., 1.6);
+                g.emit(15);
+            }
+        }
+        return;
+    }
     if !matches!(g.phase, 0 | 2 | 3) {
         return;
     }
@@ -689,6 +975,8 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
     g.hero.tick(dt);
     g.god.tick(dt);
     g.core.tick(dt);
+    g.discovery = (g.discovery - dt).max(0.);
+    g.grace = (g.grace - dt).max(0.);
     g.blast = (g.blast - dt).max(0.);
     g.dash = (g.dash - dt).max(0.);
     g.inv -= dt;
@@ -702,18 +990,56 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         if e.life <= 0. {
             continue;
         }
+        let previous_life = e.life;
+        let span = e.life.min(dt);
         e.life -= dt;
-        if e.life <= 0. && matches!(e.kind, 10 | 12) && g.phase == 0 {
-            let (p, r, echo) = (e.a, e.radius, e.kind == 12);
-            g.strike(p, r, echo);
+        let expired = e.life <= 0.;
+        let (p, r, k) = (e.a, e.radius, e.kind);
+        if g.phase != 0 {
+            continue;
+        }
+        if k == 22 && e.life <= 0.75 && previous_life > 0.75 {
+            let d = g.god.maxhp * (0.20 + 0.10 * g.slayer as f32);
+            g.damage(48, d, false);
+            g.shake = 1.;
+            g.emit(9);
+        }
+        if k == 20 {
+            if g.hero.hp > 0. && g.hero.p.dist(p) < r {
+                g.hero.heal(9. * span);
+            }
+            if g.core.hp > 0. && g.core.p.dist(p) < r {
+                g.core.heal(8. * span);
+            }
+            for u in &mut g.tower {
+                if u.hp > 0. && u.p.dist(p) < r {
+                    u.heal(12. * span);
+                }
+            }
+        }
+        if k == 19 && g.hero.p.dist(p) < r && g.inv <= 0. {
+            g.hero.hurt(if g.road == 1 { 10.8 } else { 8. });
+            g.inv = 0.55;
+            g.emit(7);
+        }
+        if expired && matches!(k, 10 | 12 | 18 | 21) {
+            if k == 18 && g.hero.p.dist(p) < r && g.inv <= 0. {
+                g.mana = (g.mana - 22.).max(0.);
+            }
+            g.strike(p, r, k == 12);
+            if k == 21 {
+                g.fx(19, p, p, r, 2.4);
+            }
         }
     }
     if g.phase == 3 {
         g.death += dt;
         if g.death >= 2.5 {
-            if g.stage == 1 && g.god.kind == 4 {
+            if g.mirror != 0 && g.stage == 1 {
                 g.phase = 6;
                 g.emit(11);
+            } else if g.mirror != 0 || g.stage > 3 {
+                g.junction();
             } else if g.stage == 3 {
                 g.phase = 5;
                 g.emit(11);
@@ -729,6 +1055,10 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
             return;
         }
         g.age += dt;
+        g.encounter(dt);
+        if g.phase == 8 {
+            return;
+        }
         g.cd -= dt;
         g.spawn -= dt;
         if g.spawn <= 0. {
@@ -740,8 +1070,17 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         }
         g.towers(dt);
         if g.god.hp <= 0. {
+            if g.raid == 3 {
+                g.gold += 80;
+                g.mana = (g.mana + 35.).min(100.);
+                g.emit(17);
+            }
             g.phase = 3;
-            g.fx[..24].fill(Effect::default());
+            for e in &mut g.fx[..40] {
+                if e.kind != 22 {
+                    *e = Effect::default();
+                }
+            }
             g.fx(9, g.god.p, g.god.p, 7., 2.5);
             g.emit(10);
             g.shake = 1.;
@@ -832,6 +1171,8 @@ mod tests {
             if stage == 3 {
                 assert_eq!(g.phase, 5);
                 action(&mut g, 6);
+                assert_eq!(g.phase, 7);
+                action(&mut g, 1);
             }
             assert_eq!(g.phase, 1);
             assert!(g.god.maxhp > hp);
@@ -913,9 +1254,15 @@ mod tests {
         }
         assert_eq!(g.phase, 6);
         assert_eq!(g.stage, 1);
+        action(&mut g, 6);
+        assert_eq!(g.phase, 7);
+        action(&mut g, 1);
+        assert_eq!((g.stage, g.god.kind, g.mirror), (2, 4, 1));
+        g.mirror = 0;
         g.stage = 3;
         g.phase = 5;
         action(&mut g, 6);
+        action(&mut g, 1);
         assert_eq!(g.god.kind, 4);
         assert!(g.god.hp > 1650.);
         g.advance();
@@ -929,5 +1276,95 @@ mod tests {
         g.mob[0] = Unit::new(g.core.p, 30., 1);
         simulate(&mut g, Input::default(), 0.016);
         assert_eq!(g.phase, 4);
+    }
+
+    fn arrive(seed: u32) -> Game {
+        let mut g = start();
+        g.phase = 0;
+        g.age = 3.;
+        g.raid = 1;
+        g.rng = seed;
+        g.encounter(0.01);
+        g
+    }
+    #[test]
+    fn usurpation_only_rewards_the_final_kill() {
+        let mut g = arrive(10);
+        assert_eq!((g.phase, g.raid, g.slayer, g.god.hp), (8, 3, 1, 0.));
+        assert_eq!((g.gold, g.kills), (115, 0));
+        for _ in 0..179 {
+            simulate(
+                &mut g,
+                Input {
+                    smite: 1,
+                    attack: 1,
+                    ..Input::default()
+                },
+                0.01,
+            );
+        }
+        assert_eq!((g.phase, g.judgment, g.age), (8, 1, 3.));
+        for _ in 0..2 {
+            simulate(&mut g, Input::default(), 0.01);
+        }
+        assert_eq!((g.phase, g.god.kind, g.god.hp, g.mirror), (0, 4, 1155., 0));
+        g.damage(48, 99999., false);
+        simulate(&mut g, Input::default(), 0.01);
+        assert_eq!((g.phase, g.gold), (3, 195));
+        for _ in 0..260 {
+            simulate(&mut g, Input::default(), 0.01);
+        }
+        assert_eq!((g.stage, g.phase, g.gold, g.mirror), (2, 1, 270, 0));
+    }
+    #[test]
+    fn arrival_rolls_once_in_both_variants() {
+        for (seed, raid, drop) in [(1, 2, 0), (2, 3, 0), (5, 2, 1), (10, 3, 1)] {
+            let mut g = arrive(seed);
+            g.encounter(0.01);
+            assert_eq!((g.raid, g.slayer, g.judgment), (raid, drop, drop));
+            if raid == 2 {
+                assert_eq!(g.mob.iter().filter(|u| u.kind == 9).count(), 1);
+                assert_eq!(g.god.hp, 1050.);
+                g.damage(0, 9999., false);
+                g.damage(0, 9999., false);
+                assert_eq!((g.gold, g.kills), (202, 1));
+            }
+        }
+    }
+    #[test]
+    fn judgment_bypasses_ward_once_and_recharges() {
+        let mut g = arrive(5);
+        g.spawn = 100.;
+        g.cd = 100.;
+        g.mob[0].tier = 2;
+        for tick in 0..140 {
+            simulate(
+                &mut g,
+                Input {
+                    smite: 1,
+                    ..Input::default()
+                },
+                0.01,
+            );
+            if tick == 45 {
+                assert_eq!(g.god.hp, 1050.);
+            }
+        }
+        assert_eq!((g.god.hp, g.judgment), (735., 0));
+        g.advance();
+        assert_eq!((g.slayer, g.judgment), (1, 1));
+    }
+    #[test]
+    fn mirror_routes_keep_the_duel_and_rotate() {
+        let mut g = start();
+        action(&mut g, 7);
+        for _ in 0..30 {
+            g.junction();
+            assert_ne!(g.roads[0], g.roads[1]);
+            assert!(!g.roads.contains(&g.road));
+            let chosen = g.roads[1];
+            action(&mut g, 2);
+            assert_eq!((g.road, g.mirror, g.god.kind, g.raid), (chosen, 1, 4, 0));
+        }
     }
 }

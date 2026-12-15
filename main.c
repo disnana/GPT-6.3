@@ -9,7 +9,8 @@ bool safe_mode;
 static const Color gold = {248, 207, 132, 255}, fog = {177, 191, 213, 255},
                    aqua = {98, 236, 226, 255}, navy = {6, 10, 23, 235};
 static Game g;
-enum { TITLE, PLAY, PAUSE, RELICS, FORGE, OPTIONS, GUIDE };
+enum { TITLE, PLAY, PAUSE, RELICS, FORGE, OPTIONS, GUIDE, HEROES };
+static int special, champion;
 static int screen, focus, back, capture, saveError;
 static int shards, level[3], music = 6, volume = 7, assist, quality = 1, best;
 static const char *savePath = "godbreak.sav";
@@ -65,6 +66,7 @@ static void start(int mirror) {
   reset(&g, GetRandomValue(1, 2000000000), level[0], level[1], level[2]);
   if (mirror)
     action(&g, 7);
+  action(&g, 8 + champion);
   goto_screen(PLAY);
 }
 static void panel(int top, int h, const char *s) {
@@ -132,8 +134,11 @@ static int menus(float t) {
       label("鏡に映った青い時計を避けろ。老化は回避で解除。", 887, 766, 22,
             WHITE, -1);
     }
-    if (a == 0 || a == 1)
-      start(a == 1);
+    if (a == 0 || a == 1) {
+      special = a == 1;
+      goto_screen(HEROES);
+      focus = champion;
+    }
     if (a == 2)
       goto_screen(FORGE);
     if (a == 3 || a == 4) {
@@ -144,7 +149,49 @@ static int menus(float t) {
       return 1;
     label(TextFormat("星晶  %d     /     最高討伐数  %d", shards, best), 112,
           837, 22, gold, -1);
-    label("F11    全画面切替     /     0.2.1", 1547, 840, 18, fog, 1);
+    label("F11    全画面切替     /     0.3.0", 1547, 840, 18, fog, 1);
+    break;
+  }
+  case HEROES: {
+    const char *names[] = {"聖騎士　セリオン", "紅蓮の双剣士　カイ",
+                           "月詠の魔女　リュネ"};
+    const char *style[] = {"前衛    /    広い間合いで群れを断つ",
+                           "遊撃    /    炎をまとって敵陣を駆ける",
+                           "遠距離    /    敵を凍らせ、光線で貫く"};
+    const char *kit[][3] = {
+        {"斬撃    正面を薙ぎ払う", "光槍    指定地点を爆破",
+         "星天斬    自身を中心に衝撃波"},
+        {"双斬    短い間合いで高速連撃", "焔渡り    突進して着地時に炎撃",
+         "紅蓮渦    周囲を焼く大火柱"},
+        {"月光線    直線上の敵を貫通", "凍月    広範囲の眷属を減速",
+         "星降り    指定地点に星を落とす"}};
+    Color accent =
+        (Color[]){aqua, {255, 129, 80, 255}, {197, 155, 255, 255}}[focus];
+    DrawRectangleGradientH(0, 0, 970, 900, (Color){3, 7, 18, 255}, BLANK);
+    label(special ? "02    /    鏡界連戦" : "01    /    神墜戦線", 95, 70, 25,
+          gold, -1);
+    label("出撃する英雄を選択", 91, 112, 49, WHITE, -1);
+    int a = choices(96, 210, 552, 3, names);
+    DrawRectangle(96, 449, 574, 296, navy);
+    DrawRectangle(96, 449, 4, 296, accent);
+    label(style[focus], 124, 473, 24, accent, -1);
+    label(TextFormat("HP   %d", (int[]){150, 135, 120}[focus] + 20 * level[1]),
+          634, 473, 22, gold, 1);
+    DrawLine(124, 516, 635, 516, Fade(accent, .4f));
+    for (int j = 0; j < 3; j++) {
+      label((const char *[]){"左", "右", "Q"}[j], 130, 537 + 46 * j, 23, accent,
+            -1);
+      label(kit[focus][j], 186, 537 + 46 * j, 23, WHITE, -1);
+    }
+    label("R    聖域    周囲の味方施設と自身を回復", 128, 685, 21, gold, -1);
+    label("上下キーで選択     ENTER  決定     ESC  戻る", 96, 808, 22, fog, -1);
+    if (esc) {
+      goto_screen(TITLE);
+      focus = special;
+    } else if (a >= 0) {
+      champion = a;
+      start(special);
+    }
     break;
   }
   case FORGE: {
@@ -176,15 +223,15 @@ static int menus(float t) {
   }
   case GUIDE: {
     panel(57, 786, "戦闘指南");
-    const char *guide[] = {"聖晶核と騎士を守りながら、北の邪神を倒せ。",
+    const char *guide[] = {"聖晶核と英雄を守りながら、北の邪神を倒せ。",
                            "遺物は同じ紋章の二種を揃えると共鳴する。",
                            "塔で進路を塞ぎ、金輪の眷属を倒して結界を破れ。",
                            "WASD   移動    /    SPACE   赤い予兆から回避",
                            "左長押し   連撃    /    F   自動照準・連撃",
-                           "右クリック   光槍    /    Q   充填後に星天斬",
+                           "右   固有技     Q   奥義     R   回復の聖域",
                            "1  陽光・単体    2  氷霜・減速    3  雷鳴・連鎖",
                            "E   建設・同じ塔を強化    /    TAB   遺物一覧",
-                           "三柱討伐後は、さらに強い邪神に挑める。"};
+                           "通常戦と鏡界、どちらも討伐後は連戦可能。"};
     for (int j = 0; j < 9; j++)
       label(guide[j], 800, 193 + j * 54, 24, j < 3 ? gold : WHITE, 0);
     if (choices(555, 714, 490, 1, (const char *[]){"戻る"}) == 0 || esc)
@@ -266,7 +313,8 @@ static int test(void) {
     if (g.tower[0].hp <= 0)
       return 4;
     action(&g, 5);
-    for (int i = 0; i < 3000 && (g.phase == 0 || g.phase == 3); i++)
+    for (int i = 0; i < 3000 && (g.phase == 0 || g.phase == 3 || g.phase == 8);
+         i++)
       simulate(&g,
                (Input){.move = {0, g.hero.p.z > -5 ? -1 : 0},
                        .aim = {0, -9},
@@ -278,6 +326,9 @@ static int test(void) {
   if (g.phase != 5)
     return 5;
   action(&g, 6);
+  if (g.phase != 7)
+    return 11;
+  action(&g, 1);
   if (g.stage != 4 || g.god.kind != 4 || duel(&g))
     return 8;
   reset(&g, 42, 0, 0, 0);
@@ -300,16 +351,22 @@ static int test(void) {
   }
   if (g.phase != 6)
     return 10;
+  action(&g, 6);
+  if (g.phase != 7)
+    return 12;
+  action(&g, 2);
+  if (g.phase != 1 || g.stage != 2 || !duel(&g) || g.god.kind != 4)
+    return 13;
   puts("GODBREAK_MIRROR_PASS");
   puts("GODBREAK_CAMPAIGN_PASS");
   return 0;
 }
 static void play(V aim, float dt, float t) {
-  if (IsKeyPressed(KEY_ESCAPE) && g.phase < 4) {
+  if (IsKeyPressed(KEY_ESCAPE) && (g.phase < 4 || g.phase >= 7)) {
     goto_screen(PAUSE);
     return;
   }
-  if (IsKeyPressed(KEY_TAB) && g.phase < 4) {
+  if (IsKeyPressed(KEY_TAB) && (g.phase < 4 || g.phase >= 7)) {
     back = PLAY;
     goto_screen(RELICS);
     return;
@@ -321,22 +378,27 @@ static void play(V aim, float dt, float t) {
   if (g.phase == 1) {
     int n = draft(&g, mouse, t);
     action(&g, IsKeyPressed(KEY_R) ? 4 : n ? n : key);
-  } else if (g.phase >= 4) {
+  } else if (g.phase == 7) {
+    int choice = routes(&g, mouse, t);
+    if (choice)
+      action(&g, choice);
+  } else if (g.phase >= 4 && g.phase <= 6) {
     int win = g.phase == 5 || g.phase == 6;
     panel(174, 552,
           g.phase == 6     ? "鏡を砕き、時を取り戻した"
           : win            ? "三柱討伐   /   夜明け"
           : g.core.hp <= 0 ? "聖晶核 崩壊"
-                           : "聖騎士 敗北");
+                           : "英雄 敗北");
     label(TextFormat("邪神討伐   %d      撃破数   %d      所持星晶   %d",
                      g.stage - !win, g.kills, shards),
           800, 321, 24, gold, 0);
-    int a =
-        choices(533, 423, 534, 2,
-                (const char *[]){g.phase == 5 ? "無限戦へ進む" : "再挑戦する",
-                                 "タイトルへ"});
+    int a = choices(533, 423, 534, 2,
+                    (const char *[]){g.phase == 6   ? "鏡界連戦へ進む"
+                                     : g.phase == 5 ? "無限戦へ進む"
+                                                    : "再挑戦する",
+                                     "タイトルへ"});
     if (a == 0) {
-      if (g.phase == 5)
+      if (win)
         action(&g, 6);
       else
         start(duel(&g));
@@ -344,7 +406,7 @@ static void play(V aim, float dt, float t) {
     if (a == 1 || IsKeyPressed(KEY_ESCAPE))
       goto_screen(TITLE);
   } else {
-    if (IsKeyPressed(KEY_F)) {
+    if (g.phase != 8 && IsKeyPressed(KEY_F)) {
       assist = !assist;
       save();
     }
@@ -360,14 +422,16 @@ static void play(V aim, float dt, float t) {
                IsKeyPressed(KEY_SPACE),
                IsKeyPressed(KEY_Q),
                IsKeyPressed(KEY_E),
-               assist};
+               assist,
+               IsKeyPressed(KEY_R),
+               IsKeyPressed(KEY_G)};
     int steps = (int)ceilf(dt * 120);
     if (steps < 1)
       steps = 1;
     for (int j = 0; j < steps; j++) {
       int prev = g.phase;
       simulate(&g, i, dt / steps);
-      i.build = i.dash = i.ult = 0;
+      i.smite = i.sanctuary = i.build = i.dash = i.ult = 0;
       if (prev == 0 && g.phase == 3) {
         shards += g.stage;
         if (best < g.stage)
@@ -377,7 +441,7 @@ static void play(V aim, float dt, float t) {
     }
     hud(&g, aim, assist);
   }
-  for (int j = 0; j < 16; j++)
+  for (int j = 0; j < 25; j++)
     if (g.events & (1 << j))
       sfx(j);
   g.events = 0;
@@ -434,6 +498,46 @@ static void showcase(int frame) {
                        .attack = 1},
                1.f / 60);
   }
+  if (frame >= 9 && frame <= 11) {
+    screen = HEROES;
+    focus = frame - 9;
+    special = frame == 11;
+  }
+  if (frame == 12) {
+    screen = PLAY;
+    g.phase = 6;
+    action(&g, 6);
+  }
+  if (frame >= 13 && frame <= 18) {
+    screen = PLAY;
+    reset(&g, 71, 0, 0, 0);
+    action(&g, frame == 13 ? 9 : 10);
+    action(&g, 1);
+    action(&g, 2);
+    g.raid = frame == 13 || frame >= 16 ? 1 : 0;
+    for (int side = -1; side <= 1; side += 2)
+      simulate(&g, (Input){.aim = {side * 5, 2}, .build = 1}, .01f);
+    action(&g, 5);
+    for (int j = 0; j < 235; j++) {
+      if (j == 179)
+        g.rng = frame == 18 ? 10 : frame == 13 ? 1 : 5;
+      if (j == 217)
+        g.mana = 100;
+      simulate(&g,
+               (Input){.move = {0, j < 42 ? -1 : 0},
+                       .aim = {1, -4},
+                       .attack = 1,
+                       .ult = frame == 14 && j == 217,
+                       .smite = frame == 17 && j == 208,
+                       .sanctuary = j == 178},
+               1.f / 60);
+    }
+    if (frame == 15) {
+      g.phase = 5;
+      g.stage = 3;
+      action(&g, 6);
+    }
+  }
 }
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "--test"))
@@ -451,7 +555,7 @@ int main(int argc, char **argv) {
 #endif
   boot_begin();
   SetTraceLogCallback(boot_log);
-  TraceLog(LOG_INFO, "GODBREAK 0.2.1 / startup / safe %d", safe_mode);
+  TraceLog(LOG_INFO, "GODBREAK 0.3.0 / startup / safe %d", safe_mode);
   if (!capture)
     load();
   if (safe_mode)
@@ -483,15 +587,19 @@ int main(int argc, char **argv) {
   reset(&g, 71, 0, 0, 0);
   float t = 0;
   int stop = 0;
-  const char *pics[] = {"title.png",  "draft.png",  "plan.png",
-                        "battle.png", "night.png",  "collection.png",
-                        "forge.png",  "mirror.png", "echo.png"};
+  const char *pics[] = {
+      "title.png",    "draft.png",      "plan.png",   "battle.png",
+      "night.png",    "collection.png", "forge.png",  "mirror.png",
+      "echo.png",     "knight.png",     "blades.png", "witch.png",
+      "junction.png", "raid.png",       "moon.png",   "roads.png",
+      "slayer.png",   "judgment.png",   "usurper.png"};
   for (int frame = 0; !stop && !WindowShouldClose(); frame++) {
     if (capture)
       showcase(frame);
     if (IsKeyPressed(KEY_F11))
       ToggleBorderlessWindowed();
-    if (!capture && !IsWindowFocused() && screen == PLAY && g.phase < 4)
+    if (!capture && !IsWindowFocused() && screen == PLAY &&
+        (g.phase < 4 || g.phase >= 7))
       goto_screen(PAUSE);
     float dt = capture ? 0 : fminf(.1f, GetFrameTime());
     t = capture ? 3.f : t + dt;
@@ -509,7 +617,8 @@ int main(int argc, char **argv) {
     ClearBackground(BLACK);
     V aim = scene_draw(
         &g, t,
-        screen == TITLE && focus == 1
+        screen == HEROES ? 3 + focus
+        : screen == TITLE && focus == 1
             ? 2
             : screen == TITLE || screen == FORGE ||
                   ((screen == OPTIONS || screen == GUIDE) && back == TITLE),

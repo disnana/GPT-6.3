@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { HZ = 32000, TABLE = 2048, SCORE = 52, VOICES = 96 };
+enum { HZ = 32000, TABLE = 2048, SCORE = 52, VOICES = 96, EFFECTS = 25 };
 enum Timbre { FUND, CELLO, CHANT, GLASS, BRASS, AIR };
 
 typedef struct {
@@ -22,7 +22,7 @@ typedef struct {
   Voice notes[VOICES];
   Pipe hall[4];
   uint32_t seed, pulse;
-  int countdown, cooldown[16];
+  int countdown, cooldown[EFFECTS];
   float drive, music, fx;
 } Ensemble;
 
@@ -159,8 +159,12 @@ static void fx_note(int wave, float hz, float end, float gain, float attack,
 }
 
 static void effect(int id) {
-  static const int interval[] = {55,  60,  65,  48,  115, 55,  64,  165,
-                                 210, 120, 500, 500, 500, 100, 100, 190};
+  static const int interval[] = {55,  60,  65,  48,  115, 55,  64,  165,  210,
+                                 120, 500, 500, 500, 100, 100, 190, 1200, 800,
+                                 84,  144, 700, 700, 400, 255, 145};
+  _Static_assert(sizeof interval / sizeof interval[0] == EFFECTS &&
+                     EFFECTS <= 32,
+                 "Each event needs one interval and one request bit");
   if (band.cooldown[id])
     return;
   band.cooldown[id] = interval[id] * HZ / 1000;
@@ -249,6 +253,89 @@ static void effect(int id) {
       fx_note(GLASS, hz, hz, .19f, .006f, 1.35f, (i - 2) * .33f, .08f * i);
     }
     break;
+  case 16:
+    // Mirror clock: pendulum halves a beat apart, then an out-of-tune toll.
+    for (int i = 0; i < 4; ++i) {
+      float side = i & 1 ? .68f : -.68f, at = .3125f * i;
+      fx_note(AIR, 4700, 740, .34f, .001f, .045f, side, at);
+      fx_note(GLASS, i & 1 ? 847 : 1130, 620, .19f, .001f, .11f, side, at);
+    }
+    fx_note(CELLO, 39, 73.42f, .29f, .29f, 2.5f, 0, 0);
+    for (int i = -1; i <= 1; i += 2)
+      fx_note(CHANT, 176, 147 + 2 * i, .21f, .005f, 2.2f, .42f * i, .625f);
+    fx_note(GLASS, 525, 509, .13f, .002f, 1.9f, .17f, .625f);
+    break;
+  case 17:
+    // The two reflections converge into one D.
+    for (int i = -1; i <= 1; i += 2)
+      fx_note(GLASS, 587 + i * 48, 587, .17f, .006f, .78f, .63f * i, 0);
+    fx_note(GLASS, 880, 880, .21f, .004f, 1.5f, -.25f, .109f);
+    fx_note(GLASS, 1175, 1175, .20f, .004f, 1.85f, .25f, .218f);
+    fx_note(CHANT, 284, 294, .19f, .11f, 1.45f, 0, .20f);
+    break;
+  case 18:
+    for (int i = 0; i < 2; i++) {
+      float side = i ? .59f : -.59f, at = i * .067f;
+      fx_note(AIR, 680, i ? 4900 : 3800, .34f, .029f, .18f, side, at);
+      fx_note(CELLO, (430 + i * 140) * k, 78, .21f, .015f, .16f, side, at);
+    }
+    fx_note(GLASS, 1720 * k, 1180, .082f, .002f, .22f, .18f, .112f);
+    break;
+  case 19:
+    fx_note(AIR, 4800, 530, .21f, .005f, .39f, -p, 0);
+    sound_note(true, FUND, 1240 * k, 294, .25f, .004f, .045f, .38f, p, 0);
+    sound_note(true, GLASS, 395, 880, .14f, .026f, .067f, .42f, -p, .013f);
+    break;
+  case 20:
+    // Fuel ignites, then successive waves spiral out past the listener.
+    fx_note(FUND, 187, 44, .55f, .005f, 1.28f, 0, 0);
+    fx_note(BRASS, 94, 61, .31f, .087f, 1.67f, 0, .015f);
+    for (int i = 0; i < 5; i++) {
+      float side = i & 1 ? .68f : -.68f;
+      fx_note(AIR, 210, 2850 - 315 * i, .54f - .046f * i, .076f, .72f, side,
+              .147f * i);
+      fx_note(AIR, 5100, 320, .22f, .002f, .117f, -side, .147f * i + .08f);
+    }
+    break;
+  case 21: {
+    // A descending glass trail collapses into a single low impact.
+    Voice *fall =
+        sound_note(true, CHANT, 1046, 72, .24f, .06f, .26f, .58f, 0, 0);
+    fall->glide = 1.f / (HZ * .118f);
+    for (int i = 0; i < 4; ++i) {
+      float hz = pitch((int[]){86, 81, 77, 74}[i]);
+      fx_note(GLASS, hz, hz, .175f, .007f, 1.45f, .42f * (i - 1.5f), .08f * i);
+    }
+    fx_note(FUND, 165, 49, .64f, .003f, 1.71f, 0, .32f);
+    fx_note(AIR, 4840, 280, .48f, .003f, 1.12f, 0, .32f);
+    fx_note(CHANT, 111, 147, .25f, .09f, 1.95f, .15f, .34f);
+    break;
+  }
+  case 22:
+    for (int i = 0; i < 3; i++) {
+      float hz = pitch((int[]){62, 69, 76}[i]);
+      sound_note(true, CHANT, .985f * hz, hz, .16f, .19f, .13f, 1.7f,
+                 (i - 1) * .47f, .084f * i);
+      fx_note(GLASS, 2 * hz, 2 * hz, .12f, .016f, 1.2f, (1 - i) * .56f,
+              .118f * i);
+    }
+    break;
+  case 23:
+    // Opposing glissandi meet a tritone apart.
+    for (int i = -1; i <= 1; i += 2) {
+      Voice *v = sound_note(true, BRASS, i > 0 ? 42 : 328, i > 0 ? 147 : 104,
+                            .24f, .072f, .105f, .83f, .52f * i, 0);
+      v->glide = 1.f / (HZ * .082f);
+    }
+    fx_note(AIR, 480, 2480, .32f, .129f, .52f, p, 0);
+    fx_note(CELLO, 117, 42, .36f, .012f, .72f, 0, .18f);
+    break;
+  case 24:
+    fx_note(AIR, 1920, 235, .27f, .004f, .11f, 0, 0);
+    fx_note(CELLO, 186, 147, .23f, .006f, .49f, 0, 0);
+    fx_note(GLASS, 440, 440, .17f, .004f, .69f, -.31f, .03f);
+    fx_note(GLASS, 659, 659, .155f, .004f, .85f, .31f, .122f);
+    break;
   }
 }
 
@@ -325,7 +412,7 @@ static void render_audio(void *output, unsigned int frames) {
   float drive = (c & 255) / 255.f, music = ((c >> 8) & 255) / 255.f,
         fx = ((c >> 16) & 255) / 255.f;
   unsigned int pending = atomic_exchange(&requests, 0);
-  for (int i = 0; i < 16; i++) {
+  for (int i = 0; i < EFFECTS; i++) {
     if (band.cooldown[i] > 0)
       band.cooldown[i] = frames < (unsigned)band.cooldown[i]
                              ? band.cooldown[i] - (int)frames
@@ -361,7 +448,7 @@ void music_tick(float intensity, float music_volume, float fx_volume) {
 }
 
 void sfx(int id) {
-  if (running && (unsigned)id < 16)
+  if (running && (unsigned)id < EFFECTS)
     atomic_fetch_or(&requests, 1u << id);
 }
 
