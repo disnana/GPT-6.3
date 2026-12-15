@@ -1,7 +1,7 @@
 // GODBREAK combat simulation. All times in seconds, XZ in arena metres.
 // C owns one plain-old-data snapshot. No pointers or allocations cross the ABI.
 #[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
+#[derive(Copy, Clone, PartialEq, Default, Debug)]
 pub struct V {
     x: f32,
     z: f32,
@@ -31,7 +31,7 @@ impl V {
     }
 }
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, PartialEq, Default)]
 struct Unit {
     p: V,
     hp: f32,
@@ -70,7 +70,7 @@ impl Unit {
     }
 }
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, PartialEq, Default)]
 struct Effect {
     a: V,
     b: V,
@@ -80,6 +80,7 @@ struct Effect {
     kind: i32,
 }
 #[repr(C)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Game {
     hero: Unit,
     god: Unit,
@@ -1856,3 +1857,7 @@ mod tests {
         }
     }
 }
+
+mod integrity;
+use integrity::Profile;
+mod save;

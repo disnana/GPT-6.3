@@ -2,6 +2,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #ifdef _WIN32
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #endif
@@ -29,6 +32,27 @@ void boot_begin(void) {
   }
 #endif
   logfile = fopen("godbreak.log", "w");
+#ifdef _WIN32
+  // Only affect modules loaded by this game after startup. Keep graphics
+  // drivers and local runtime dependencies available.
+  DWORD locations =
+      LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+  if (!SetDefaultDllDirectories(locations) && logfile)
+    fprintf(logfile, "Restricted library search unavailable (%lu)\n",
+            GetLastError());
+  PROCESS_MITIGATION_IMAGE_LOAD_POLICY images = {0};
+  images.NoRemoteImages = 1;
+  images.NoLowMandatoryLabelImages = 1;
+  if (!SetProcessMitigationPolicy(ProcessImageLoadPolicy, &images,
+                                  sizeof images) &&
+      logfile)
+    fprintf(logfile, "Image policy unavailable (%lu)\n", GetLastError());
+  PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY extensions = {0};
+  extensions.DisableExtensionPoints = 1;
+  if (!SetProcessMitigationPolicy(ProcessExtensionPointDisablePolicy, &extensions,
+                                  sizeof extensions) && logfile)
+    fprintf(logfile, "Extension policy unavailable (%lu)\n", GetLastError());
+#endif
 }
 
 int boot_failure(const char *msg) {

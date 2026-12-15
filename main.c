@@ -12,56 +12,41 @@ static Game g;
 enum { TITLE, PLAY, PAUSE, RELICS, FORGE, OPTIONS, GUIDE, HEROES };
 static int special, champion;
 static char mastery[101];
-static int mastered, attempt_hits;
+static int mastered;
 static int screen, focus, back, capture, saveError;
 static int shards, level[3], music = 6, volume = 7, assist, quality = 1, best;
-static const char *savePath = "godbreak.sav";
+static Profile profile;
 static Vector2 mouse;
-static int click;
-static void save(void) {
-  if (capture)
-    return;
-  FILE *fp = fopen(savePath, "w");
-  if (!fp) {
-    saveError = 1;
-    return;
-  }
-  int n = fprintf(fp, "GB1 %d %d %d %d %d %d %d %d %d\n", shards, level[0],
-                  level[1], level[2], music, volume, assist, quality, best);
-  if (fprintf(fp, "M1 %s\n", mastery) < 0)
-    n = -1;
-  saveError = fclose(fp) != 0 || n < 0;
+static int click, notice;
+static double alertUntil, retryAt;
+static void progress(void) {
+  shards = profile.shards;
+  memcpy(level, profile.level, sizeof level);
+  best = profile.best;
+  memcpy(mastery, profile.mastery, 100);
+  mastered = 0;
+  for (int j = 0; j < 100; j++)
+    mastered += mastery[j] == '1';
 }
-static void load(void) {
-  FILE *fp = fopen(savePath, "r");
-  if (!fp)
+static void flush(void) {
+  if (capture || (saveError && GetTime() < retryAt))
     return;
-  int a[9] = {0};
-  int n = fscanf(fp, "GB1 %d %d %d %d %d %d %d %d %d", a, a + 1, a + 2, a + 3,
-                 a + 4, a + 5, a + 6, a + 7, a + 8);
-  char history[101] = {0};
-  int valid =
-      fscanf(fp, " M1 %100[01]", history) == 1 && strlen(history) == 100;
-  fclose(fp);
-  if (n != 9)
-    return;
-  for (int j = 0; j < 9; j++)
-    if (a[j] < 0 || a[j] > (j == 0 || j == 8 ? 1000000
-                            : j == 7         ? 2
-                            : j == 6         ? 1
-                                             : 10))
-      return;
-  shards = a[0];
-  memcpy(level, a + 1, sizeof level);
-  music = a[4];
-  volume = a[5];
-  assist = a[6];
-  quality = a[7];
-  best = a[8];
-  if (valid) {
-    memcpy(mastery, history, 101);
-    for (int j = 0; j < 100; j++)
-      mastered += mastery[j] == '1';
+  int changed = live_flush(&profile);
+  if (changed < 0) {
+    if (!saveError)
+      TraceLog(LOG_WARNING,
+               "Profile save failed or concurrent change detected");
+    retryAt = GetTime() + 5;
+    saveError = 1;
+  } else
+    saveError = 0;
+  if (changed)
+    progress();
+}
+static void save(void) {
+  if (!capture) {
+    live_options(music, volume, assist, safe_mode ? profile.quality : quality);
+    flush();
   }
 }
 void label(const char *s, float x, float y, float size, Color c, int align) {
@@ -75,22 +60,21 @@ static void goto_screen(int n) {
   sfx(1);
 }
 static void start(int mirror) {
-  reset(&g, GetRandomValue(1, 2000000000), level[0], level[1], level[2]);
-  if (mirror)
-    action(&g, 7);
-  action(&g, 8 + champion);
+  live_start(&g, GetRandomValue(1, 2000000000), champion, mirror, 0);
   goto_screen(PLAY);
 }
 static void rehearsal(int n) {
-  reset(&g, 71, 0, 0, 0);
-  action(&g, 7);
-  action(&g, 8 + champion);
-  g.phase = 0;
-  attempt_hits = 0;
-  g.practice = (n + 99) % 100 + 1;
-  g.cd = .01f;
-  g.gold = 0;
-  g.mana = 100;
+  if (capture) {
+    reset(&g, 71, 0, 0, 0);
+    action(&g, 7);
+    action(&g, 8 + champion);
+    g.phase = 0;
+    g.practice = n;
+    g.cd = .01f;
+    g.gold = 0;
+    g.mana = 100;
+  } else
+    live_start(&g, 71, champion, 1, (n + 99) % 100 + 1);
   goto_screen(PLAY);
 }
 static void panel(int top, int h, const char *s) {
@@ -182,7 +166,7 @@ static int menus(float t) {
       return 1;
     label(TextFormat("星晶  %d     /     最高討伐数  %d", shards, best), 112,
           837, 22, gold, -1);
-    label("F11    全画面切替     /     0.5.2", 1547, 840, 18, fog, 1);
+    label("F11    全画面切替     /     0.6.0", 1547, 840, 18, fog, 1);
     break;
   }
   case HEROES: {
@@ -245,10 +229,9 @@ static int menus(float t) {
     int a = choices(483, 320, 634, 4, n);
     if (esc || a == 3)
       goto_screen(TITLE);
-    else if (a >= 0 && level[a] < 10 && shards > level[a]) {
-      shards -= ++level[a];
+    else if (a >= 0 && !capture && live_upgrade(a)) {
       sfx(15);
-      save();
+      flush();
     } else if (a >= 0)
       sfx(0);
     label("必要な星晶が揃った項目を選ぶと強化できます", 800, 671, 23, fog, 0);
@@ -334,7 +317,7 @@ static int menus(float t) {
   return 0;
 }
 static int test(void) {
-  if (abi() != sizeof(Game))
+  if (abi() != sizeof(Game) || profile_size() != sizeof(Profile))
     return 2;
   reset(&g, 42, 0, 0, 0);
   for (int j = 1; j <= 3; j++) {
@@ -390,14 +373,39 @@ static int test(void) {
   action(&g, 2);
   if (g.phase != 1 || g.stage != 2 || !duel(&g) || g.god.kind != 4)
     return 13;
+  // Exercise the shipped C/Rust boundary without writing the user's profile.
+  Profile check;
+  reset(&g, 42, 0, 0, 0);
+  if (live_load(&g, &check) < 0)
+    return 14;
+  live_start(&g, 42, 0, 0, 0);
+  live_action(&g, 1);
+  live_action(&g, 1);
+  live_action(&g, 5);
+  live_commit();
+  int hp = g.hero.hp, original = check.shards;
+  g.hero.hp = 0;
+  check.shards = -1;
+  if (!live_sync(&g, &check) || g.hero.hp != hp || check.shards != original)
+    return 15;
+  live_step(&g, (Input){.move = {0, -1}}, .016f);
+  live_clear_events(&g);
+  live_commit();
+  if (live_sync(&g, &check) || g.age <= 0 || g.phase != 0)
+    return 16;
+  puts("GODBREAK_INTEGRITY_PASS");
   puts("GODBREAK_MIRROR_PASS");
   puts("GODBREAK_CAMPAIGN_PASS");
   return 0;
 }
+static void command(int key) {
+  if (!capture)
+    live_action(&g, key);
+}
 static void play(V aim, float dt, float t) {
   if (g.practice) {
     if (IsKeyPressed(KEY_ESCAPE)) {
-      g.practice = 0;
+      live_start(&g, 71, champion, 0, 0);
       goto_screen(TITLE);
       return;
     }
@@ -430,11 +438,11 @@ static void play(V aim, float dt, float t) {
       key = j;
   if (g.phase == 1) {
     int n = draft(&g, mouse, t);
-    action(&g, IsKeyPressed(KEY_R) ? 4 : n ? n : key);
+    command(IsKeyPressed(KEY_R) ? 4 : n ? n : key);
   } else if (g.phase == 7) {
     int choice = routes(&g, mouse, t);
     if (choice)
-      action(&g, choice);
+      command(choice);
   } else if (g.phase >= 4 && g.phase <= 6) {
     int win = g.phase == 5 || g.phase == 6;
     panel(174, 552,
@@ -452,7 +460,7 @@ static void play(V aim, float dt, float t) {
                                      "タイトルへ"});
     if (a == 0) {
       if (win)
-        action(&g, 6);
+        command(6);
       else
         start(duel(&g));
     }
@@ -464,15 +472,15 @@ static void play(V aim, float dt, float t) {
       save();
     }
     if (key)
-      action(&g, key);
+      command(key);
     if (g.phase == 2 && IsKeyPressed(KEY_X)) {
-      action(&g, 12);
+      command(12);
       champion = g.hero.kind == 7 ? 1 : g.hero.kind == 8 ? 2 : 0;
     }
     if (IsKeyPressed(KEY_Z))
-      action(&g, 11);
+      command(11);
     if (IsKeyPressed(KEY_ENTER))
-      action(&g, 5);
+      command(5);
     Input i = {{IsKeyDown(KEY_D) - IsKeyDown(KEY_A),
                 IsKeyDown(KEY_S) - IsKeyDown(KEY_W)},
                aim,
@@ -484,31 +492,9 @@ static void play(V aim, float dt, float t) {
                assist,
                IsKeyPressed(KEY_R),
                IsKeyPressed(KEY_G)};
-    int steps = (int)ceilf(dt * 120);
-    if (steps < 1)
-      steps = 1;
-    for (int j = 0; j < steps; j++) {
-      int prev = g.phase;
-      float before = g.timer;
-      simulate(&g, i, dt / steps);
-      if (g.practice) {
-        if (before <= 0 && g.timer > 0)
-          attempt_hits = g.hits;
-        if (before > 0 && g.timer <= 0 && g.hits == attempt_hits &&
-            mastery[g.practice - 1] != '1') {
-          mastery[g.practice - 1] = '1';
-          mastered++;
-          save();
-          sfx(26);
-        }
-      }
-      i.smite = i.sanctuary = i.build = i.dash = i.ult = 0;
-      if (!g.practice && prev == 0 && g.phase == 3) {
-        shards += g.stage;
-        if (best < g.stage)
-          best = g.stage;
-        save();
-      }
+    if (!capture) {
+      live_step(&g, i, dt);
+      flush();
     }
     hud(&g, aim, assist);
     if (g.practice) {
@@ -523,7 +509,10 @@ static void play(V aim, float dt, float t) {
   for (int j = 0; j < 31; j++)
     if (g.events & (1 << j))
       sfx(j);
-  g.events = 0;
+  if (!capture)
+    live_clear_events(&g);
+  else
+    g.events = 0;
 }
 static void showcase(int frame) {
   if (frame == 1)
@@ -662,7 +651,7 @@ int main(int argc, char **argv) {
   memset(mastery, '0', 100);
   if (argc > 1 && !strcmp(argv[1], "--test"))
     return test();
-  if (abi() != sizeof(Game))
+  if (abi() != sizeof(Game) || profile_size() != sizeof(Profile))
     return 2;
   for (int arg = 1; arg < argc; arg++) {
     if (!strcmp(argv[arg], "--capture"))
@@ -675,9 +664,20 @@ int main(int argc, char **argv) {
 #endif
   boot_begin();
   SetTraceLogCallback(boot_log);
-  TraceLog(LOG_INFO, "GODBREAK 0.5.2 / startup / safe %d", safe_mode);
-  if (!capture)
-    load();
+  TraceLog(LOG_INFO, "GODBREAK 0.6.0 / startup / safe %d", safe_mode);
+  reset(&g, 71, 0, 0, 0);
+  if (!capture) {
+    notice = live_load(&g, &profile);
+    if (notice < 0)
+      return boot_failure("保存先を確認できません");
+    if (notice)
+      TraceLog(LOG_WARNING, "Profile migration/recovery status %d", notice);
+    progress();
+    music = profile.music;
+    volume = profile.volume;
+    assist = profile.assist;
+    quality = profile.quality;
+  }
   if (safe_mode)
     quality = 0;
   SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
@@ -704,8 +704,9 @@ int main(int argc, char **argv) {
     music_init();
   }
   TraceLog(LOG_INFO, "Starting title screen");
-  reset(&g, 71, 0, 0, 0);
   float t = 0;
+  alertUntil = GetTime() + 10;
+  flush();
   int stop = 0;
   const char *pics[] = {
       "title.png",    "draft.png",      "plan.png",    "battle.png",
@@ -720,6 +721,17 @@ int main(int argc, char **argv) {
   for (int frame = 0; !stop && !WindowShouldClose(); frame++) {
     if (capture)
       showcase(frame);
+    else {
+      if (live_sync(&g, &profile)) {
+        notice = 4;
+        if (GetTime() > alertUntil || frame == 0)
+          TraceLog(LOG_WARNING, "Battle display restored from simulation");
+        alertUntil = GetTime() + 5;
+      }
+      progress();
+      if (saveError)
+        flush();
+    }
     if (IsKeyPressed(KEY_F11))
       ToggleBorderlessWindowed();
     if (!capture && !g.practice && !IsWindowFocused() && screen == PLAY &&
@@ -753,9 +765,20 @@ int main(int argc, char **argv) {
       play(aim, dt, t);
     else
       stop = menus(t);
-    if (saveError)
-      label("保存できません。書き込み権限を確認してください", 800, 5, 20, RED,
-            0);
+    if (!capture)
+      live_commit();
+    if (saveError || (notice && GetTime() < alertUntil)) {
+      const char *messages[] = {
+          "", "旧セーブを保護形式に移行しました",
+          "セーブの検証に失敗し、バックアップを復元しました",
+          "記録を確認できません。次の保存時に原本を退避します",
+          "戦闘データの不一致を検出し、表示を復元しました"};
+      DrawRectangle(0, 0, 1600, 43, navy);
+      label(saveError ? "保存できません。書き込み権限や他の起動中のゲームを確認"
+                        "してください"
+                      : messages[notice],
+            800, 7, 21, saveError ? RED : gold, 0);
+    }
     rlPopMatrix();
     if (capture) {
       rlDrawRenderBatchActive();
@@ -768,6 +791,8 @@ int main(int argc, char **argv) {
     if (frame == 0)
       TraceLog(LOG_INFO, "First frame presented");
   }
+  if (!capture)
+    live_flush(&profile);
   music_close();
   scene_close();
   UnloadFont(font);

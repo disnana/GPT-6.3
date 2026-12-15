@@ -40,6 +40,21 @@ typedef struct {
   V move, aim;
   int attack, spell, dash, ult, build, autoaim, sanctuary, smite;
 } Input;
+typedef struct {
+  int shards, level[3], music, volume, assist, quality, best;
+  char mastery[100];
+} Profile;
+int profile_size(void);
+int live_load(Game *, Profile *);
+void live_commit(void);
+int live_sync(Game *, Profile *);
+void live_start(Game *, int, int, int, int);
+void live_action(Game *, int);
+void live_step(Game *, Input, float);
+void live_clear_events(Game *);
+int live_upgrade(int);
+void live_options(int, int, int, int);
+int live_flush(Profile *);
 void reset(Game *, int seed, int damage, int defense, int supply);
 void action(Game *, int key);
 void simulate(Game *, Input, float);

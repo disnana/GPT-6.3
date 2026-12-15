@@ -63,8 +63,8 @@ jobs:
           read -ra libs <<< "$(sed -n 's/^note: native-static-libs: //p' rust-build.log | tr -d '\r')"
           test "${#libs[@]}" -gt 0
           python3 pack.py
-          gcc -Wl,--stack,8388608 -std=c11 -O2 -static -mwindows -I"$RAY/include" *.c libsim.a \
-            "$RAY/lib/libraylib.a" "${libs[@]}" -lopengl32 -lgdi32 -lwinmm -lm -o Godbreak.exe
+          gcc -Wl,--stack,8388608 -Wl,--dynamicbase,--high-entropy-va,--nxcompat -std=c11 -O2 -static -mwindows -I"$RAY/include" *.c libsim.a \
+            "$RAY/lib/libraylib.a" "${libs[@]}" -lcrypt32 -lkernel32 -lopengl32 -lgdi32 -lwinmm -lm -o Godbreak.exe
 
       - name: Bundle game and licenses
         run: |
@@ -132,7 +132,7 @@ jobs:
 
   release-windows:
     needs: windows
-    if: github.event_name == 'push' && github.ref == 'refs/heads/godbreak' && github.event.head_commit.message == 'Release GODBREAK Windows x64 v0.5.2'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/godbreak' && github.event.head_commit.message == 'Release GODBREAK Windows x64 v0.6.0'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -148,6 +148,6 @@ jobs:
           sha256sum -c Godbreak-Windows-x64.zip.sha256
           unzip -tq Godbreak-Windows-x64.zip
           unzip -Z1 Godbreak-Windows-x64.zip
-          gh release create godbreak-v0.5.2 Godbreak-Windows-x64.zip Godbreak-Windows-x64.zip.sha256 \
+          gh release create godbreak-v0.6.0 Godbreak-Windows-x64.zip Godbreak-Windows-x64.zip.sha256 \
             --draft --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title 'GODBREAK 神墜戦線 v0.5.2 — Windows x64' --notes '日本語プレイテスト版'
+            --title 'GODBREAK 神墜戦線 v0.6.0 — Windows x64' --notes '日本語プレイテスト版'

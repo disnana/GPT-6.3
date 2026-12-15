@@ -7,3 +7,8 @@ godbreak
 *.sav
 assets.c
 godbreak.log
+godbreak.*.recovery
+godbreak.*.legacy
+godbreak.*.tmp
+godbreak.lock
+godbreak.bak
