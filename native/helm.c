@@ -22,20 +22,90 @@ Vec helm_ray(const App *a, float x, float y) {
 typedef struct {
     float x, z, tilt, scale, y, slope, half;
 } Glass;
-static Glass glass(const App *a, int side) {
-    float t = a->console.travel[side], f = t * t * (3 - 2 * t), sign = side ? 1 : -1;
-    if (side == 2) {
-        // Keep the mission display clear of the reticle at every base FOV.
-        if (wrist_mission_active(a)) {
-            float base = a->g.focal / (a->free_look ? 1 + a->helm.zoom : 1);
-            float z = .52f * fmaxf(1, base) / 730;
-            return (Glass){-.27f, z, .14f, .00047f, -.116f - (1 - f) * .28f, .18f + .48f * (1 - f), 130};
-        }
-        // A small 21.6 by 12.2 cm projector near the left armrest.
-        return (Glass){-.187f, .52f, .22f, .00047f, -.104f - (1 - f) * .28f, .26f + .48f * (1 - f), 130};
+// User offsets are the displacement of the panel centre in the unzoomed
+// forward view. Keep them independent of head turns and magnification.
+static float base_focal(const App *a) {
+    return (a->g.focal > 1 ? a->g.focal : 730) / (a->free_look ? 1 + a->helm.zoom : 1);
+}
+static Glass resting_glass(const App *a, int side, float base) {
+    if (side != 2) {
+        float k = 1.f / fmaxf(730, base), sign = side ? 1 : -1;
+        return (Glass){sign * 493 * k, 1, -sign * .24f, k, 0, 0, 276};
     }
-    float scale = 1.f / fmaxf(730, a->g.focal / (a->free_look ? 1 + a->helm.zoom : 1));
-    return (Glass){sign * (493 + (1 - f) * 410) * scale, 1, -sign * (.24f + .5f * (1 - f)), scale, 0, 0, 276};
+    bool mission = wrist_mission_active(a);
+    Glass b = mission ? (Glass){-.27f, .52f * base / 730, .14f, .00047f, -.116f, .18f, 130}
+                      : (Glass){-.187f, .52f, .22f, .00047f, -.104f, .26f, 130};
+    // Clear the reticle before sliding across from the left armrest.
+    // With both wings open the longest mission leaf spans y=526..805.
+    float t = a->console.travel[0], f = t * t * (3 - 2 * t);
+    float z = .52f * base / 730;
+    b.x *= 1 - f;
+    b.z += (z - b.z) * f;
+    b.tilt *= 1 - f;
+    b.slope *= 1 - f;
+    b.scale += ((mission ? .53f : .625f) * z / base - b.scale) * f;
+    b.y += (-(mission ? 286 : 210) * z / base - b.y) * f * (2 - f);
+    return b;
+}
+
+// At fixed tilt the projected corner constraints are linear in the offset.
+// Bound all four corners, including the negative-v mission leaf, so even a
+// layout saved at another FOV can still be grabbed in the forward view.
+static void constrain_glass(const App *a, int side, Glass b, float base, float *x, float *y) {
+    float x0 = -1450, x1 = 1450, y0 = -850, y1 = 850;
+    float extra = side == 2 ? wrist_height(a) : 0;
+    for (int i = 0; i < 4; i++) {
+        float u = (i & 1 ? 230 : -230) * b.scale;
+        float v = (i & 2 ? b.half + extra : -b.half) * b.scale;
+        float z = b.z + u * b.tilt + v * b.slope;
+        x0 = fmaxf(x0, (-790 * z - base * (b.x + u)) / b.z);
+        x1 = fminf(x1, (790 * z - base * (b.x + u)) / b.z);
+        y0 = fmaxf(y0, (-440 * z + base * (b.y + v)) / b.z);
+        y1 = fminf(y1, (440 * z + base * (b.y + v)) / b.z);
+    }
+    *x = SDL_clamp(*x, ceilf(x0), floorf(x1));
+    *y = SDL_clamp(*y, ceilf(y0), floorf(y1));
+}
+static Glass deploy_glass(const App *a, int side, Glass b) {
+    float t = a->console.travel[side], fold = 1 - t * t * (3 - 2 * t);
+    if (side == 2) {
+        b.y -= fold * .28f;
+        b.slope += fold * .48f;
+    } else {
+        float sign = side ? 1 : -1;
+        b.x += sign * 410 * fold * b.scale;
+        b.tilt -= sign * .5f * fold;
+    }
+    return b;
+}
+static Glass glass(const App *a, int side) {
+    float base = base_focal(a);
+    Glass b = resting_glass(a, side, base);
+    float x = a->p.hud_x[side], y = a->p.hud_y[side];
+    constrain_glass(a, side, b, base, &x, &y);
+    b.x += x * b.z / base;
+    b.y -= y * b.z / base;
+    return deploy_glass(a, side, b);
+}
+
+void glass_move(App *a, int side, float u, float v, float x, float y) {
+    if ((unsigned)side >= 3)
+        return;
+    float base = base_focal(a);
+    Glass rest = resting_glass(a, side, base), b = deploy_glass(a, side, rest);
+    Vec d = helm_ray(a, x, y);
+    if (d.z <= .001f)
+        return;
+    // A parallel translation leaves each texel's depth unchanged. Intersect
+    // the pointer ray at the grabbed texel's depth, not the bezel centre.
+    float h = (u - 230) * b.scale;
+    float k = (b.half - v) * (.3f + .7f * a->console.travel[side]) * b.scale;
+    float z = b.z + h * b.tilt + k * b.slope;
+    float dx = (d.x * z / d.z - b.x - h) * base / b.z;
+    float dy = (b.y + k - d.y * z / d.z) * base / b.z;
+    constrain_glass(a, side, rest, base, &dx, &dy);
+    a->p.hud_x[side] = (int)roundf(dx);
+    a->p.hud_y[side] = (int)roundf(dy);
 }
 bool glass_uv(const App *a, int side, float x, float y, float *u, float *v) {
     Glass b = glass(a, side);

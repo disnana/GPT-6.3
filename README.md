@@ -2,12 +2,14 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.0](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.0) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.1](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.1) ・ [日本語の操作ガイド](native/README.md)
 
 [自由航行と船内生活を見る（MP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-life.mp4) ・ [操縦席のレーダー](docs/native-radar-bank.jpg) ・ [船窓からの戦闘](docs/native-porthole.jpg)
 
 母港で **F8** を押すと、任務を受けずに[自由航行](docs/native-cruise.jpg)に出られます。飛行中の **F10** で操縦と戦闘をAIに任せて離席できます。船内を歩いている間も時間は進みます。
 
+- **Alt + 上端を左ドラッグ** で、[索敵・動力・手元の3枚](docs/native-workspace.jpg)を[好きな位置に移動](docs/native-reposition.jpg)。配置を自動保存します。
+- **/** を2秒間押して離すと、60 EN を使って[星蝕](docs/native-starfall.jpg)を発動。充填中と発動後4秒間は発電が止まります。
 - ホイールを押し込んでドラッグすると旋回を維持。真上・真下を越えて宙返りできます。**F6 → F4** で下を向くと、[操縦桿・推力レバー・ペダル](docs/native-grips.jpg)を直接操作できます。
 - **D → B** で[乗員を一括雇用](docs/native-staffing.jpg)。土地を購入後、Tab でブリッジへの自動配置を選べます。
 - **L → B** で[僚機を一括雇用](docs/native-recruit.jpg)。Tab で[自動編成](docs/native-balance.jpg)に切り替え、出撃数と方針を選べます。

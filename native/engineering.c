@@ -12,6 +12,112 @@
 static const float duration = 6, recovery = 16;
 static const char *const items[][2] = {{"補修材", "Patch"}, {"冷却剤", "Coolant"}, {"電力セル", "Cell"}};
 
+static const float eclipse_time = 2, eclipse_cost = 60, eclipse_recovery = 4;
+
+static bool stellar_target(const Game *g) {
+    if ((unsigned)g->target >= (unsigned)g->unit_count)
+        return false;
+    const Unit *u = &g->units[g->target];
+    return u->hp > 0 && (u->kind == 0 || u->kind == 1);
+}
+
+static bool interrupted(const App *a) {
+    return a->page != FLIGHT || a->g.status || a->g.hp <= 0 || a->walk.active || a->op || a->crew.open ||
+           a->crew.orders || a->console.pointer || a->free_look || a->nav || a->market.approach ||
+           a->market.clamp_time > 0 || a->spool > 0 || a->g.hyper > 0;
+}
+
+void eclipse_input(App *a, bool held, float dt) {
+    Game *g = &a->g;
+    bool pressed = held && !a->eclipse_held;
+    a->eclipse_held = held;
+    if (interrupted(a) || a->eclipse_lock > 0) {
+        a->eclipse_charge = 0;
+        return;
+    }
+    if (held && dt <= 0) {
+        if (pressed)
+            a->eclipse_held = false;
+        return;
+    }
+    if (!pressed && !a->eclipse_charge)
+        return;
+    if (!stellar_target(g) || (!pressed && g->target != a->eclipse_target)) {
+        a->eclipse_charge = 0;
+        notify(a, L("星蝕   /   敵を選択してください", "Starfall   /   Select a hostile"));
+        return;
+    }
+    if (pressed) {
+        if (g->energy < eclipse_cost) {
+            notify(a, L("星蝕   /   電力 60 EN が必要です", "Starfall   /   60 EN required"));
+            return;
+        }
+        a->eclipse_target = g->target;
+        audio_event(SOUND_DEPLOY);
+    }
+    a->eclipse_point = g->units[g->target].pos;
+    if (!held) {
+        bool ready = a->eclipse_charge >= eclipse_time;
+        a->eclipse_charge = 0;
+        if (!ready) {
+            notify(a, L("星蝕   /   充填中止", "Starfall   /   Charge cancelled"));
+            audio_event(SOUND_RETRACT);
+            return;
+        }
+        a->eclipse_lock = eclipse_recovery;
+        g->recharge_delay = fmaxf(g->recharge_delay, eclipse_recovery);
+        g->shot = 1;
+        g->victim = g->target;
+        g->cold = 0;
+        bool boss = (a->mode == 1 || a->mode == 2) && a->battle.boss == g->target && a->battle.maximum > 0;
+        damage_unit(g, g->target, boss ? fminf(420, a->battle.maximum * .25f) : 420);
+        audio_module(2, 2);
+        audio_event(SOUND_COUNTER);
+        return;
+    }
+    // Rust decrements this timer before crediting each passive generation step.
+    // Do not shorten a longer lock already imposed by another ship system.
+    g->recharge_delay = fmaxf(g->recharge_delay, dt + .0001f);
+    if (a->eclipse_charge >= eclipse_time)
+        return;
+    float next = a->eclipse_charge + dt;
+    if (next >= eclipse_time - .00005f)
+        next = eclipse_time;
+    float cost = (next - a->eclipse_charge) * (eclipse_cost / eclipse_time);
+    if (g->energy + .001f < cost) {
+        a->eclipse_charge = 0;
+        notify(a, L("星蝕   /   電力不足で中止", "Starfall   /   Out of energy"));
+        audio_event(SOUND_RETRACT);
+        return;
+    }
+    g->energy = fmaxf(0, g->energy - cost);
+    a->eclipse_charge = next;
+    if (next >= eclipse_time)
+        audio_event(SOUND_PANEL);
+}
+
+void eclipse_hud(const App *a) {
+    if ((!a->eclipse_charge && !a->eclipse_lock) || interrupted(a))
+        return;
+    bool locked = a->eclipse_lock > 0;
+    bool ready = a->eclipse_charge >= eclipse_time;
+    float fraction = locked ? 1 - a->eclipse_lock / eclipse_recovery : a->eclipse_charge / eclipse_time;
+    Color tint = locked ? GOLD : ready ? ICE : 0xcbb2ffff;
+    char state[96];
+    if (locked)
+        snprintf(state, sizeof state, L("発電停止   %.1f 秒", "Generator offline   %.1f s"), a->eclipse_lock);
+    else if (ready)
+        snprintf(state, sizeof state, "%s", L("キーを離して解放", "Release / to unleash"));
+    else
+        snprintf(state, sizeof state, L("充填   %d%%    %.0f EN", "Charging   %d%%    %.0f EN"),
+                 (int)(100 * fraction), a->g.energy);
+    box(608, 627, 384, 41, 0x061327ee);
+    text(624, 635, 17, tint, L("/    星蝕", "/    STARFALL"));
+    text(976 - measure(17, state), 635, 17, PAPER, state);
+    box(608, 665, 384, 3, 0x384360ff);
+    box(608, 665, 384 * fraction, 3, tint);
+}
+
 static bool on_deck(const App *a) {
     return a->page == FLIGHT && a->walk.active && !a->walk.docked && !a->walk.station && !a->op &&
            !a->g.status && a->g.hp > 0;
@@ -39,6 +145,8 @@ void engineering_key(App *a, SDL_Keycode key) {
     if (key == SDLK_g) {
         if (!nearby(a))
             notify(a, L("左舷の動力炉に近づいてください", "Move to the port reactor"));
+        else if (a->eclipse_lock > 0)
+            notify(a, L("星蝕   /   発電停止中", "Starfall   /   Generator offline"));
         else if (a->generator > 0)
             notify(a, L("発電機は増出力中です", "Generator boost already active"));
         else if (a->overload > 0)
@@ -92,6 +200,17 @@ void engineering_key(App *a, SDL_Keycode key) {
 void engineering_tick(App *a, float dt) {
     if (dt <= 0 || a->page != FLIGHT || a->g.status || (a->walk.active && a->walk.docked))
         return;
+    if (a->eclipse_charge > 0)
+        return;
+    if (a->eclipse_lock > 0) {
+        float locked = fminf(dt, a->eclipse_lock);
+        a->eclipse_lock -= locked;
+        if (a->eclipse_lock < .00001f)
+            a->eclipse_lock = 0;
+        dt -= locked;
+        if (dt <= 0)
+            return;
+    }
     if (a->generator > 0) {
         bool interrupted = trip(a);
         float t = interrupted ? 0 : fminf(a->generator, dt);
@@ -132,7 +251,11 @@ void engineering_hud(App *a) {
     gauge(245, 181, L("熱量", "Heat"), g->heat, true);
     char buf[96];
     Color c = ICE;
-    if (a->generator > 0)
+    if (a->eclipse_lock > 0) {
+        c = GOLD;
+        snprintf(buf, sizeof buf, L("星蝕   発電停止   %.1f 秒", "Starfall   Offline   %.1f s"),
+                 a->eclipse_lock);
+    } else if (a->generator > 0)
         snprintf(buf, sizeof buf, L("発電機   増出力   %.1f 秒", "Generator   Boost   %.1f s"), a->generator);
     else if (a->overload > 0) {
         c = GOLD;
@@ -165,7 +288,74 @@ void engineering_hud(App *a) {
     }
 }
 
+static int eclipse_test(void) {
+    App a = {.preview = true, .page = FLIGHT};
+    Game *g = &a.g;
+    start_game(g, 0, 1);
+    g->unit_count = 2;
+    g->target = 0;
+    g->units[0] = (Unit){.hp = 100, .kind = 3};
+    g->units[1] = (Unit){.hp = 100, .pos = {0, 0, 186}};
+    eclipse_input(&a, true, 1);
+    if (a.eclipse_charge || g->energy != 100)
+        return 1;
+    eclipse_input(&a, false, .01f);
+    g->units[0].kind = 0;
+    eclipse_input(&a, true, .5f);
+    eclipse_input(&a, false, .01f);
+    if (a.eclipse_charge || a.eclipse_lock || g->energy != 85 || g->units[0].hp != 100)
+        return 1;
+    eclipse_input(&a, true, .5f);
+    g->target = 1;
+    eclipse_input(&a, true, 2);
+    eclipse_input(&a, false, .01f);
+    if (a.eclipse_charge || a.eclipse_lock || g->energy != 70 || g->units[1].hp != 100)
+        return 1;
+    a.generator = 5;
+    g->energy = 60;
+    float dt = 1.f / 60;
+    for (int i = 0; i < 140; i++) {
+        eclipse_input(&a, true, dt);
+        step_game(g, (Input){0}, dt);
+        engineering_tick(&a, dt);
+    }
+    if (a.eclipse_charge != eclipse_time || g->energy > .001f || a.generator != 5)
+        return 1;
+    eclipse_input(&a, false, dt);
+    if (g->units[1].hp || g->units[0].hp != 100 || a.eclipse_lock != eclipse_recovery || a.eclipse_charge ||
+        a.eclipse_point.z != g->units[1].pos.z)
+        return 1;
+    for (int i = 0; i < 239; i++) {
+        step_game(g, (Input){0}, dt);
+        engineering_tick(&a, dt);
+    }
+    if (!a.eclipse_lock || g->energy > .001f || a.generator != 5)
+        return 1;
+    engineering_tick(&a, .5f);
+    if (a.eclipse_lock || g->energy <= 0 || a.generator >= 5)
+        return 1;
+
+    g->target = 0;
+    g->energy = 100;
+    g->units[0] = (Unit){.kind = 1, .hp = 900};
+    a.mode = 2;
+    a.battle.maximum = 900;
+    a.battle.boss = 0;
+    eclipse_input(&a, true, 2);
+    a.page = PAUSE;
+    eclipse_input(&a, false, dt);
+    if (a.eclipse_charge || a.eclipse_lock || g->units[0].hp != 900)
+        return 1;
+    a.page = FLIGHT;
+    g->energy = 100;
+    eclipse_input(&a, true, 2);
+    eclipse_input(&a, false, 0);
+    return g->units[0].hp < 675 || g->units[0].hp >= 900;
+}
+
 int engineering_test(void) {
+    if (eclipse_test())
+        return 1;
     App a = {.preview = true, .page = FLIGHT};
     a.walk.active = true;
     a.g.hp = a.g.energy = 100;

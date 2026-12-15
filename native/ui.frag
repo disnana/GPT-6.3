@@ -51,7 +51,7 @@ vec3 deck(vec3 base,vec3 n){
 }
 void main(){
     if(material==0){
-        float coverage=uv.x<0?1.:textureLod(atlas,uv,0).r;
+        float coverage=uv.x<-.5?1.:textureLod(atlas,uv,0).r;
         pixel=vec4(color.rgb,color.a*coverage);
         return;
     }

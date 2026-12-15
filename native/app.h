@@ -32,6 +32,7 @@ typedef struct {
     int wrist_mission;
     int module[4];
     int stock[3], experience[3];
+    int hud_x[3], hud_y[3]; // Offsets in the 1600 x 900 design space.
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -41,6 +42,8 @@ typedef struct {
 typedef struct {
     int mask, hover, pressed;
     float travel[3], spring;
+    int drag, front;
+    float grab_u, grab_v;
     bool pointer, wrist_auto, wrist_manual;
 } ConsoleState;
 typedef struct {
@@ -65,6 +68,10 @@ typedef struct {
     Walk walk;
     AutoState copilot;
     float generator, overload, chat_until;
+    float eclipse_charge, eclipse_lock;
+    bool eclipse_held;
+    int eclipse_target;
+    Vec eclipse_point;
     int speaker, dialogue;
     bool cruising;
     int seated_ai;

@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.0
+STARFALL / ARMADA    Windows x64    0.3.1
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -22,6 +22,8 @@ F2 設定 / F3 言語 / F11 全画面 / F10 船内を歩く
 飛行時はマウスで旋回、W/S で加減速、左クリックで射撃、Tab で目標切り替え。
 ホイールを押し込んでドラッグすると旋回を維持。離すと中立。複数目標のロックは N 長押しに変更。真上・真下を越えて宙返りできます。
 F6 → F4 で下を向き、右の操縦桿や左の推力レバーを左ドラッグ。ペダルを長押しでロール。
+Alt + タイトルバーを左ドラッグで索敵・動力・F1パネルを移動、自動保存。Alt + 上端ダブルクリックで1枚、Delete で全体の配置を初期化。
+星蝕は敵を選択して / を2秒間長押しし、離して解放。60 EN 消費。充填中と解放後4秒間は発電停止。
 F5 追尾 / F6 操縦席 / F4 見回し / F1 手元 / K 計器 / 9 乗員指示
 Backspace → 1 → Enter で戦術・機関を AI に委任できます。
 
@@ -36,6 +38,8 @@ During flight, walk to the port reactor and press G to boost power. Use 1 for a 
 Insert cycles full combat AI, fire only and off. Press 9 for clickable AI and docking controls.
 Hold the middle mouse button and drag to sustain turns. Release to center. Hold N for multi-lock. Vertical loops are unrestricted.
 F6 then F4, look down and left-drag the stick or throttle. Hold either pedal to roll.
+Alt + drag the HUD headers to reposition the left, right and F1 panels. Alt + double-click a header to reset it, or Delete to reset all.
+Select a hostile, hold / for two seconds and release for Starfall. Costs 60 EN. Generation stops during charge and for four seconds afterward.
 Use F2 for settings, F6 for cockpit view and F10 for deck exploration.
 E then Tab at home opens loadout. I toggles linked fire. Alt + 1-4 edits the group in flight.
 In flight, 0 toggles direct fire on 1-4. Hold multiple keys alongside the left mouse button.

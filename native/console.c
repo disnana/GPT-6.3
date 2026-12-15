@@ -49,17 +49,21 @@ void console_tick(App *a, float dt) {
     for (int i = 0; i < 3; i++) {
         float v = c->travel[i];
         bool visible = c->mask & (1 << i);
-        if (i == 2 && show && (c->mask & 1))
-            visible = false;
         c->travel[i] = SDL_clamp(v + dt * (visible ? 5.f : -6.5f), 0, 1);
     }
 }
 bool console_key(App *a, SDL_Keycode k) {
     ConsoleState *c = &a->console;
     int next = c->mask;
-    if (k == SDLK_F1 && wrist_mission_active(a) && (next & 1))
-        next = (next & ~1) | 4;
-    else if (k == SDLK_F1)
+    if (k == SDLK_DELETE && next) {
+        for (int i = 0; i < 3; ++i)
+            a->p.hud_x[i] = a->p.hud_y[i] = 0;
+        c->drag = c->front = 0;
+        save_profile(a);
+        notify(a, L("パネルを初期位置に戻しました", "Panel positions reset"));
+        return true;
+    }
+    if (k == SDLK_F1)
         next ^= 4;
     else if (k >= SDLK_5 && k <= SDLK_8 && ((next & 4) || a->p.seat[2] == 3)) {
         a->g.priority = k - SDLK_5;
@@ -87,35 +91,87 @@ bool console_key(App *a, SDL_Keycode k) {
     audio_event(next > c->mask ? SOUND_DEPLOY : SOUND_RETRACT);
     if (c->wrist_auto && !(next & 4))
         c->wrist_manual = false;
+    console_drop(a);
     c->mask = next;
     c->hover = 0;
     a->cinematic = a->front_view = false;
     return true;
 }
+// Paint and hit-test the same stack. A panel body shields buttons behind it.
+static int layer(const ConsoleState *c, int n) {
+    int top = c->front ? c->front - 1 : 2;
+    return n == 2 ? top : n + (n >= top);
+}
+static int surface(const App *a, float x, float y, float *u, float *v) {
+    const ConsoleState *c = &a->console;
+    for (int n = 2; n >= 0; n--) {
+        int i = layer(c, n);
+        if (c->travel[i] > .1f && glass_uv(a, i, x, y, u, v))
+            return c->travel[i] >= .99f && (c->mask & (1 << i)) ? i : -1;
+    }
+    return -1;
+}
+static bool header(const App *a, int i, float u, float v) {
+    if (i == 2 && v < 0)
+        return v < -wrist_height(a) + 50;
+    return u < 390 && v >= 0 && v < (i == 2 ? 45 : 56);
+}
+void console_drop(App *a) {
+    if (a->console.drag) {
+        a->console.drag = 0;
+        save_profile(a);
+    }
+}
+void console_move(App *a, float x, float y) {
+    ConsoleState *c = &a->console;
+    if (c->drag)
+        glass_move(a, c->drag - 1, c->grab_u, c->grab_v, x, y);
+}
+bool console_grab(App *a, float x, float y, bool reset) {
+    ConsoleState *c = &a->console;
+    float u, v;
+    int i = surface(a, x, y, &u, &v);
+    if (i < 0 || !header(a, i, u, v))
+        return false;
+    c->front = i + 1;
+    c->hover = 14 + i;
+    c->grab_u = u;
+    c->grab_v = v;
+    c->drag = i + 1;
+    if (reset) {
+        a->p.hud_x[i] = a->p.hud_y[i] = 0;
+        console_drop(a);
+    }
+    return true;
+}
+void glass_handle(const App *a, int id, float x, float y) {
+    const ConsoleState *c = &a->console;
+    Color ink = c->drag == id+1 ? G : c->hover == 14+id ? W : 0x89c6ddbf;
+    for (int k = -1; k <= 1; k++)
+        box(x, y + k*6, 32, 2, ink);
+}
 SDL_Keycode console_hit(App *a, float x, float y) {
     ConsoleState *c = &a->console;
     c->hover = 0;
-    float sx, sy;
-    if (c->travel[2] > .1f && glass_uv(a, 2, x, y, &sx, &sy)) {
-        if (c->travel[2] < .99f || !(c->mask & 4))
-            return 0;
-        if (sx >= 395 && sy >= 0 && sy < 56) {
+    float u, v;
+    int i = surface(a, x, y, &u, &v);
+    if (i < 0 || c->drag)
+        return 0;
+    if (header(a, i, u, v)) {
+        c->hover = 14+i;
+        return 0;
+    }
+    if (i == 2) {
+        if (u >= 395 && v >= 0 && v < 56) {
             c->hover = 13;
             return SDLK_F1;
         }
-        if (sy >= 180 && sy <= 246 && sx >= 14 && sx < 446) {
-            int n = (int)((sx - 14) / 108);
+        if (v >= 180 && v <= 246 && u >= 14 && u < 446) {
+            int n = (int)((u - 14) / 108);
             c->hover = 9 + n;
             return SDLK_5 + n;
         }
-        return 0;
-    }
-    for (int i = 0; i < 2; i++) {
-        if (c->travel[i] < .99f || !(c->mask & (1 << i)))
-            continue;
-        float u, v;
-        if (!glass_uv(a, i, x, y, &u, &v))
-            continue;
+    } else {
         if (u >= 390 && u <= 448 && v >= 8 && v <= 58) {
             c->hover = 7 + i;
             return toggle[i];
@@ -201,6 +257,7 @@ static void panel(const App *a, int id, float x, float y, bool remote) {
          : id == 1 ? "03    /    FLUX"
                    : "02    /    FRAME");
     if (!remote) {
+        glass_handle(a, id, x+334, y+32);
         bool lit = a->console.hover == 7 + id;
         box(x + 394, y + 15, 48, 36, lit ? G : 0x354d60ff);
         for (int j = -1; j <= 1; j += 2)
@@ -239,7 +296,13 @@ void console_draw(const App *a) {
     const Game *g = &a->g;
     const ConsoleState *c = &a->console;
     bool deployed = c->travel[0] > 0 || c->travel[1] > 0;
-    for (int i = 0; i < 2; i++) {
+    for (int n = 0; n < 3; n++) {
+        int i = layer(c,n);
+        if (i == 2) {
+            if (c->travel[i] > 0)
+                wrist_draw(a);
+            continue;
+        }
         float t = c->travel[i];
         if (t <= 0)
             continue;
@@ -249,8 +312,6 @@ void console_draw(const App *a) {
             box(18, 64 + 400 * t, 425, 2, A);
         glass_project(a, i, start);
     }
-    if (c->travel[2] > 0)
-        wrist_draw(a);
     if (a->free_look)
         return;
     if (deployed) {
@@ -262,8 +323,8 @@ void console_draw(const App *a) {
                  g->hp, g->shield, g->heat, g->boost);
         center(800, 117, 18, g->heat > 80 ? G : W, s);
         center(800, 147, 16, A,
-               L("K   収納      [  ]   左右      ALT + クリック   操作      F12   副画面",
-                 "K   Close     [  ]   Sides     ALT + Click   Operate     F12   Display"));
+               L("K  収納    ALT + 上端ドラッグ  移動    DEL  配置リセット",
+                 "K   Close     ALT + Drag header   Move     DEL   Reset layout"));
     } else if (g->time < 8) {
         center(800, 114, 16, A,
                L("INS  戦闘AI    ENTER  着艦    9  指示    F1  手元    K  計器    F12  副画面",
@@ -366,11 +427,15 @@ int console_test(void) {
     console_tick(&a, .25f);
     console_key(&a, SDLK_LEFTBRACKET);
     console_tick(&a, .25f);
-    if (a.console.travel[2] || !a.console.travel[0])
+    if (!a.console.travel[2] || !a.console.travel[0])
         return 1;
     console_key(&a, SDLK_F1);
     console_tick(&a, .25f);
-    if (a.console.travel[0] || !a.console.travel[2])
+    if (!a.console.travel[0] || a.console.travel[2])
+        return 1;
+    console_key(&a, SDLK_F1);
+    console_tick(&a, .25f);
+    if (!a.console.travel[0] || !a.console.travel[2])
         return 1;
     // Text above the switch must not activate the close button through the glass.
     for (int i = 0; i < 2; i++) {
@@ -382,5 +447,35 @@ int console_test(void) {
         if (!glass_uv(&a, 2, x, y, &u, &v) || console_hit(&a, x, y) != (i ? SDLK_F1 : 0))
             return 1;
     }
+    console_key(&a, SDLK_RIGHTBRACKET);
+    console_tick(&a, .25f);
+    for (int side = 0; side < 3; ++side) {
+        // Follow the projected tab, and operate a button in its new location.
+        float v = side == 2 ? -wrist_height(&a) + 20 : 30;
+        int start = used;
+        box(220, v, 1, 1, W);
+        glass_project(&a, side, start);
+        float x = batch[start].x, y = batch[start].y;
+        used = start;
+        if (!console_grab(&a, x, y, false) || a.console.drag != side + 1)
+            return 1;
+        x += side == 1 ? -58 : 58;
+        y -= 35;
+        console_move(&a, x, y);
+        console_drop(&a);
+        float u, h;
+        if (!glass_uv(&a, side, x, y, &u, &h) || fabsf(u-220) > 2 || fabsf(h-v) > 2)
+            return 1;
+        box(70, side == 2 ? 206 : 510, 1, 1, W);
+        glass_project(&a, side, start);
+        SDL_Keycode action = console_hit(&a, batch[start].x, batch[start].y);
+        used = start;
+        if (action != (side == 2 ? SDLK_5 : keys[3*side]))
+            return 1;
+        if (!console_grab(&a, x, y, true) || a.console.drag || a.p.hud_x[side] || a.p.hud_y[side])
+            return 1;
+    }
+    if (a.console.mask != 7)
+        return 1;
     return 0;
 }

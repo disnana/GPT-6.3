@@ -216,8 +216,10 @@ static void command(App *a, SDL_Keycode key) {
         ftl_key(a);
         return;
     }
-    if (key == SDLK_g)
+    if (key == SDLK_g) {
+        a->eclipse_charge = 0;
         a->spool = 0;
+    }
     if (key == SDLK_TAB)
         a->copilot.retarget = 4;
     arsenal_key(a, key);
@@ -433,13 +435,15 @@ static Input sample(App *a, float mx, float my, float dt) {
     if (a->console.pointer || a->crew.orders)
         mx = my = 0;
     if (a->free_look) {
-        a->helm.hand = a->grip || (a->p.view == 1 && (SDL_GetModState() & KMOD_ALT));
+        a->helm.hand = a->console.drag || a->grip || (a->p.view == 1 && (SDL_GetModState() & KMOD_ALT));
         if (a->helm.hand) {
             a->helm.dx = SDL_clamp(a->helm.dx + mx * 1.2f, -786, 786);
             a->helm.dy = SDL_clamp(a->helm.dy + my * 1.2f, -436, 436);
             mx = my = 0;
         } else
             a->helm.dx = a->helm.dy = 0;
+        if (a->console.drag)
+            console_move(a, 800 + a->helm.dx, 450 + a->helm.dy);
         a->helm.zoom += (a->helm.goal - a->helm.zoom) * (1 - expf(-dt * 15));
         float speed = .00055f * a->p.sensitivity / (1 + a->helm.zoom);
         a->look_yaw = remainderf(a->look_yaw + mx * speed, 6.2831853f);
@@ -606,6 +610,7 @@ static void flight_view(App *a) {
     }
     market_field(scene);
     playfield(scene);
+    eclipse_fx(scene);
     bool cabin = a->aft_view || (a->p.view == 1 && (detailed || a->free_look));
     if (cabin) {
         a->walk = (Walk){.z = a->aft_view ? 1.86f : 3,
@@ -647,6 +652,7 @@ static void flight_view(App *a) {
     }
     if (!a->crew.orders) {
         berth_hud(a);
+        eclipse_hud(a);
     }
 }
 static bool frame(App *a, const char *path) {
@@ -969,6 +975,39 @@ static bool gallery(App *a) {
     console_tick(&demo, .25f);
     if (!wrist_mission_active(&demo) || demo.console.mask != 4 || !frame(&demo, "wrist-flight.ppm"))
         return false;
+    {
+        App desk = demo;
+        command(&desk, SDLK_k);
+        console_tick(&desk, .25f);
+        if (desk.console.mask != 7 || !frame(&desk, "workspace.ppm"))
+            return false;
+        int first = used;
+        box(224, 30, 1, 1, 0xffffffff);
+        glass_project(&desk, 0, first);
+        float x = batch[first].x, y = batch[first].y;
+        used = first;
+        if (!console_grab(&desk, x, y, false))
+            return false;
+        console_move(&desk, x+92, y-88);
+        if (!frame(&desk, "reposition.ppm"))
+            return false;
+    }
+    {
+        App nova = demo;
+        nova.p.wrist_mission = 0;
+        console_tick(&nova, .25f);
+        nova.g.energy = 100;
+        nova.g.vel = (Vec){0};
+        for (int i = 0; i < 250; ++i) {
+            eclipse_input(&nova, true, 1.f/120);
+            simulate(&nova, (Input){.track = 1}, 1.f/120);
+        }
+        eclipse_input(&nova, false, 1.f/120);
+        for (int i = 0; i < 16; ++i)
+            simulate(&nova, (Input){0}, 1.f/120);
+        if (!nova.eclipse_lock || !frame(&nova, "starfall.ppm"))
+            return false;
+    }
     command(&demo, SDLK_F4);
     demo.look_yaw = -.475f;
     demo.look_pitch = -.1f;
@@ -1992,6 +2031,8 @@ int main(int argc, char **argv) {
                                               : (e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN));
                     break;
                 }
+                if (a.console.drag)
+                    break;
                 if (a.page == FLIGHT && !a.op && !a.walk.active && a.free_look && a.p.view == 1)
                     a.helm.goal = SDL_clamp(a.helm.goal + e.wheel.y * .25f, 0, 1.5f);
                 else if (a.page != FLIGHT || a.op)
@@ -2004,7 +2045,9 @@ int main(int argc, char **argv) {
                 }
                 if (a.crew.open)
                     break;
-                if (a.console.pointer && a.page == FLIGHT && !a.op && !a.walk.active)
+                if (a.console.drag && !a.free_look)
+                    console_move(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale);
+                else if (a.console.pointer && a.page == FLIGHT && !a.op && !a.walk.active)
                     console_hit(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale);
                 else if ((a.walk.active || a.page == FLIGHT) && !a.op) {
                     mx += e.motion.xrel;
@@ -2013,6 +2056,12 @@ int main(int argc, char **argv) {
                     tap(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale, false);
                 break;
             case SDL_MOUSEBUTTONUP:
+                if (e.button.button == SDL_BUTTON_LEFT && a.console.drag) {
+                    if (!a.free_look)
+                        console_move(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale);
+                    console_drop(&a);
+                    mx = my = 0;
+                }
                 if (e.button.button == SDL_BUTTON_LEFT && a.grip) {
                     a.grip = 0;
                     mx = my = 0;
@@ -2043,6 +2092,10 @@ int main(int argc, char **argv) {
                 else if (a.page == FLIGHT && !a.op && !a.walk.active && a.free_look && a.p.view == 1 &&
                          e.button.button == SDL_BUTTON_LEFT) {
                     a.suppress_click = true;
+                    if ((SDL_GetModState() & KMOD_ALT) && console_grab(&a, 800+a.helm.dx, 450+a.helm.dy, e.button.clicks >= 2)) {
+                        mx = my = 0;
+                        break;
+                    }
                     SDL_Keycode key = helm_select(&a);
                     if (a.grip)
                         mx = my = 0;
@@ -2051,6 +2104,8 @@ int main(int argc, char **argv) {
                 } else if (a.console.pointer && a.page == FLIGHT && !a.walk.active && !a.op &&
                            e.button.button == SDL_BUTTON_LEFT) {
                     a.suppress_click = true;
+                    if (console_grab(&a, (e.button.x-ox)/scale, (e.button.y-oy)/scale, e.button.clicks >= 2))
+                        break;
                     SDL_Keycode action =
                         console_hit(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale);
                     if (action)
@@ -2065,6 +2120,7 @@ int main(int argc, char **argv) {
             }
             if (was_menu != (a.crew.open || a.crew.orders) || before != a.page ||
                 was_walking != a.walk.active || before_op != a.op) {
+                console_drop(&a);
                 a.grip = 0;
                 a.mouse_stick = (MouseStick){0};
                 a.arsenal.held = a.arsenal.tapped = 0;
@@ -2077,12 +2133,19 @@ int main(int argc, char **argv) {
             SDL_Delay(80);
             continue;
         }
+        if (a.console.drag && (!(SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) ||
+                               !(SDL_GetModState() & KMOD_ALT) || a.cinematic))
+            console_drop(&a);
         bool pointer = !a.crew.orders && !a.crew.open && a.page == FLIGHT && !a.walk.active && !a.op &&
                        !a.free_look && !a.cinematic && a.console.mask && (SDL_GetModState() & KMOD_ALT);
         if (pointer != a.console.pointer) {
             mx = my = 0;
             a.console.hover = 0;
             a.console.pointer = pointer;
+        }
+        if (a.page != FLIGHT || a.op || a.crew.open || a.crew.orders || a.walk.active) {
+            a.eclipse_charge = 0;
+            a.eclipse_held = false;
         }
         if (a.op == 8)
             passage_tick(&a, dt);
@@ -2096,6 +2159,8 @@ int main(int argc, char **argv) {
         } else if (a.page == FLIGHT && !a.op && !a.crew.open) {
             float sim_dt = (a.crew.orders && a.p.seat[1] != 3 && a.p.seat[2] != 3) ? dt * .25f : dt;
             console_tick(&a, dt);
+            if (!a.crew.orders)
+                eclipse_input(&a, SDL_GetKeyboardState(NULL)[SDL_SCANCODE_SLASH], sim_dt);
             simulate(&a, sample(&a, mx, my, sim_dt), sim_dt);
             if (a.page != FLIGHT || a.op || a.walk.active)
                 a.crew.orders = false;

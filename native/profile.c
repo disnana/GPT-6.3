@@ -15,6 +15,12 @@ static uint32_t checksum(const Profile *p, size_t size) {
         hash = (hash ^ bytes[i]) * 16777619u;
     return hash;
 }
+static void clamp_layout(Profile *p) {
+    for (size_t i = 0; i < SDL_arraysize(p->hud_x); ++i) {
+        p->hud_x[i] = SDL_clamp(p->hud_x[i], -1450, 1450);
+        p->hud_y[i] = SDL_clamp(p->hud_y[i], -850, 850);
+    }
+}
 static bool valid(const Profile *p) {
     for (int i = 0; i < 3; i++)
         if ((unsigned)p->stock[i] > 9 || (unsigned)p->experience[i] > 999)
@@ -126,11 +132,20 @@ void load_profile(App *a) {
                       : (ok && !memcmp(magic, "SF7 ", 4)) ? offsetof(Profile, module)
                       : (ok && !memcmp(magic, "SF8 ", 4)) ? offsetof(Profile, stock)
                                                           : sizeof p;
-        ok = ok && (size < sizeof p || !memcmp(magic, "SF9 ", 4)) && fread(&p, size, 1, f) == 1 &&
-             fread(&sum, 4, 1, f) == 1 && checksum(&p, size) == sum && fgetc(f) == EOF;
+        if (ok && size == sizeof p) {
+            // The first SF9 builds ended after experience. Check the envelope length
+            // before reading the payload so its checksum never becomes a HUD offset.
+            ok = !memcmp(magic, "SF9 ", 4) && fseek(f, 0, SEEK_END) == 0;
+            if (ok && ftell(f) == (long)(sizeof magic + offsetof(Profile, hud_x) + sizeof sum))
+                size = offsetof(Profile, hud_x);
+            ok = ok && fseek(f, sizeof magic, SEEK_SET) == 0;
+        }
+        ok = ok && fread(&p, size, 1, f) == 1 && fread(&sum, 4, 1, f) == 1 &&
+             checksum(&p, size) == sum && fgetc(f) == EOF && !ferror(f);
     }
     fclose(f);
     if (ok && valid(&p)) {
+        clamp_layout(&p);
         a->p = p;
         return;
     }
@@ -144,6 +159,7 @@ void save_profile(App *a) {
     if (!a->dir)
         return;
     a->save_error = true;
+    clamp_layout(&a->p);
     if (!valid(&a->p))
         return;
     char path[4096], tmp[4096];
@@ -212,6 +228,12 @@ bool legacy_profile_test(App *a, const char *path) {
             return false;
         a->p.module[i] = 1 + i % 2;
     }
+    a->p.hud_x[0] = -1500;
+    a->p.hud_x[1] = 1500;
+    a->p.hud_x[2] = -125;
+    a->p.hud_y[0] = 900;
+    a->p.hud_y[1] = -900;
+    a->p.hud_y[2] = 47;
     a->p.stock[2] = 8;
     a->p.experience[1] = 35;
     a->p.wrist_mission = 1;
@@ -220,14 +242,27 @@ bool legacy_profile_test(App *a, const char *path) {
     a->p.seat[1] = 2;
     a->p.seat[2] = 3;
     Profile saved = a->p;
+    saved.hud_x[0] = -1450;
+    saved.hud_x[1] = 1450;
+    saved.hud_y[0] = 850;
+    saved.hud_y[1] = -850;
     save_profile(a);
     if (a->save_error)
         return false;
     load_profile(a);
     if (a->save_error || memcmp(&saved, &a->p, sizeof saved))
         return false;
-    if (!load_fixture(a, path, "SF8 ", offsetof(Profile, stock)) || a->p.stock[2] != 2 || a->p.experience[1])
+    if (!load_fixture(a, path, "SF9 ", offsetof(Profile, hud_x)))
         return false;
+    for (int i = 0; i < 3; ++i)
+        if (a->p.hud_x[i] || a->p.hud_y[i])
+            return false;
+    a->p = saved;
+    if (!load_fixture(a, path, "SF8 ", offsetof(Profile, stock)))
+        return false;
+    for (int i = 0; i < 3; ++i)
+        if (a->p.stock[i] != 2 || a->p.experience[i] || a->p.hud_x[i] || a->p.hud_y[i])
+            return false;
     if (!load_fixture(a, path, "SF7 ", offsetof(Profile, module)))
         return false;
     for (size_t i = 0; i < SDL_arraysize(a->p.module); ++i)

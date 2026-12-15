@@ -354,7 +354,7 @@ impl Game {
                 self.hyper = spec.burn;
                 self.drive_cd = spec.cooldown + spec.burn;
                 self.energy -= spec.cost as f32;
-                self.recharge_delay = 2.;
+                self.recharge_delay = self.recharge_delay.max(2.);
             }
             5 => self.formation = (self.formation + 1) % 3,
             6 if self.warp_cd > 7. => {
@@ -384,7 +384,7 @@ impl Game {
                     _ => return,
                 }
                 self.energy -= 40.;
-                self.recharge_delay = 2.;
+                self.recharge_delay = self.recharge_delay.max(2.);
             }
             8 => self.inertia ^= 1,
             9 if self.skill_cd <= 0. => self.skill(),

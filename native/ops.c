@@ -19,6 +19,8 @@ void open_ops(App *a, int op) {
 }
 static void launch_ship(App *a, int mission, bool cruise) {
     a->cruising = cruise;
+    a->eclipse_lock = a->eclipse_charge = 0;
+    a->eclipse_held = false;
     a->generator = a->overload = a->chat_until = 0;
     a->speaker = -1;
     a->walk = (Walk){0};

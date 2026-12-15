@@ -76,9 +76,11 @@ void systems_draw(const App *a, float x, float y) {
     const Game *g = &a->g;
     const Telemetry *t = &a->tele;
     core(x + 98, y + 96, g);
-    text(x + 206, y + 9, 16, DIM, english ? "Rated output" : "定格出力");
+    bool stopped = a->eclipse_charge > 0 || a->eclipse_lock > 0;
+    text(x + 206, y + 9, 16, stopped ? WARN : DIM,
+         stopped ? (english ? "Offline" : "発電停止") : (english ? "Rated output" : "定格出力"));
     char output[32];
-    snprintf(output, sizeof output, "%d EN/s", 5 + 2 * g->reactor);
+    snprintf(output, sizeof output, "%d EN/s", stopped ? 0 : 5 + 2 * g->reactor);
     text(x + 206, y + 29, 31, WHITE, output);
     box(x + 206, y + 78, 199, 1, 0x618fb66c);
     text(x + 206, y + 87, 16, DIM, english ? "Power priority" : "電力配分");

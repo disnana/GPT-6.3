@@ -126,9 +126,11 @@ void wrist_draw(const App *a) {
     tri(126, 259, 212, 302, 254, 259, 0x48faff25);
     glow(212, 300, 45, 0x4eeaffbe);
     box(192, 299, 40, 3, CYAN);
-    box(0, 16, 460, 228, 0x00182d78);
-    box(16, 0, 428, 16, 0x00182d78);
-    box(16, 244, 428, 16, 0x00182d78);
+    // Shield the small readout from bright instrument text in the centre stack.
+    Color backing = 0x00182d78 + (unsigned)(112*c->travel[0]);
+    box(0, 16, 460, 228, backing);
+    box(16, 0, 428, 16, backing);
+    box(16, 244, 428, 16, backing);
     for (int i = 0; i < 2; i++) {
         float x = i * 460, y = i * 260, sign = i ? -1 : 1;
         edge(16, y, 444, y);
@@ -144,6 +146,7 @@ void wrist_draw(const App *a) {
         box(10, k * 11, 440, 1, 0x65e6ff0b);
     float scan = fmodf(g->time * .35f, 1) * 224 + 18;
     box(8, scan, 444, 1, 0x78faff50);
+    glass_handle(a, 2, 255, 22);
     label(112, 11, 18, CYAN, english ? "F1   /   POWER BUS" : "F1   /   電力配分");
     for (int i = 0; i < 5; i++)
         box(337 + i * 8, 28 - 3 * i, 5, 5 + 3 * i, 0x8affebdd);
