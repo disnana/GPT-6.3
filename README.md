@@ -1,6 +1,10 @@
 # STARFALL / ARMADA
 
-**[C11・Rust・Vulkan 移植版の起動と操作](native/README.md)**　Linux 向けに3作戦を試遊可能。[母港](docs/native-home.jpg) ・ [戦闘](docs/native-battle.jpg)
+**[Windows / Linux ネイティブ版の起動・セーブ移行・操作](native/README.md)**
+
+C11・Rust・Vulkan で飛ぶ宇宙傭兵の世界。5機種から愛機を選び、最大120機の僚機を率いて救助や護衛、討伐連戦に挑む。3港を結ぶ交易で稼ぎ、母船を配備できる。[母港](docs/native-home.jpg) ・ [艦隊編成](docs/native-fleet.jpg) ・ [環境設定](docs/native-settings.jpg)
+
+![ネイティブ版の戦闘](docs/native-hunt.jpg)
 
 ## Godot 版
 

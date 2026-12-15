@@ -2,7 +2,9 @@
 
 ## ネイティブ移植版
 
-ba446a8 から native/ に独立した C11 + Rust 版を追加。native/README.md と star.h を先に読む。Godot は .gdignore で移植版を除外。Linux の make check と Vulkan 実行を CI の native ジョブで検証する。セーブ、操作、機体、バランスは両版で独立。Godot 版の手順と試験は以下に残す。
+対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan の15画面を検証する。配布物を作る game ジョブは従来の Godot 版用。
+
+pilot.cfg は --import-godot で初回のみ変換できる。新しいセーブは SF3。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
 
 ## 2026-12-15 JST 更新
 

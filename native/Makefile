@@ -5,7 +5,7 @@ CFLAGS += -std=c11 -Wall -Wextra
 LDLIBS = $(shell pkg-config --libs sdl2 freetype2 vulkan) -lm
 ifeq ($(OS),Windows_NT)
 CPPFLAGS += -DSDL_MAIN_HANDLED -DNOMINMAX
-LDLIBS += -lws2_32 -luserenv -lbcrypt -ladvapi32 -lntdll -lsynchronization -ldbghelp -lkernel32 -luser32
+LDLIBS += -lws2_32 -luserenv -lbcrypt -ladvapi32 -lntdll -lsynchronization -ldbghelp -lkernel32 -luser32 -lshell32
 EXT = .exe
 else
 LDLIBS += -ldl -pthread

@@ -22,7 +22,8 @@ typedef struct {
     Profile p;
     Game g;
     int row, mission, reward;
-    bool end, preview, save_error;
+    bool end, preview, save_error, cinematic;
+    float camera_start;
     float time, entered, spool;
     char *dir;
     int op, cursor, column, option, mode, wave, deployed, nav;

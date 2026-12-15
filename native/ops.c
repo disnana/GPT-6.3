@@ -16,6 +16,7 @@ void open_ops(App *a, int op) {
 }
 void start_sortie(App *a, int mission) {
     a->op = 0;
+    a->cinematic = false;
     a->nav = 0;
     a->spool = 0;
     a->notice_until = 0;

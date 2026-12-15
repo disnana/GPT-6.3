@@ -122,7 +122,8 @@ void playfield(App *a) {
     Game *g = &a->g;
     Vec v = g->vel;
     float speed = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
-    stars(g, speed);
+    if (!a->cinematic)
+        stars(g, speed);
     Contact contacts[SDL_arraysize(g->units)];
     int n = 0;
     float tx = 800, ty = 450;
@@ -181,6 +182,8 @@ void playfield(App *a) {
         }
     }
     incoming(g);
+    if (a->cinematic)
+        return;
     float scale = a->p.view == 2 ? 350 : 270;
     if (g->shot > 0) {
         for (int j = -1; j <= 1; j += 2) {

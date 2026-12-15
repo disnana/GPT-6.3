@@ -1,6 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ops.h"
 #include "platform.h"
+#ifdef _WIN32
+#include <shellapi.h>
+#endif
 #include <SDL_vulkan.h>
 #include <math.h>
 #include <stdio.h>
@@ -61,6 +64,13 @@ static void command(App *a, SDL_Keycode key) {
 
         return;
     }
+    if (key == SDLK_F9) {
+        a->cinematic = !a->cinematic;
+        a->camera_start = a->g.time;
+        return;
+    }
+    if (key == SDLK_v)
+        a->cinematic = false;
     if (key == SDLK_h && a->g.hyper <= 0) {
         if (a->spool > 0)
             a->spool = 0;
@@ -179,12 +189,41 @@ static void pilot(App *a) {
                 .action = !g->assist ? 2 : 0};
     simulate(a, in, 1.f / 60);
 }
+// Orbit a copy. Both simulation and targeting keep the pilot's coordinate frame.
+static bool orbit_frame(const App *live, const char *path) {
+    App camera = *live;
+    Game *g = &camera.g;
+    float t = g->time - camera.camera_start;
+    float distance = 36 + 10 * sinf(t * .71f);
+    float arc = 1.31f * cosf(t * .48f);
+    g->bank = 0;
+    g->yaw -= arc;
+    g->pitch = -.26f + .17f * sinf(t * .52f);
+    g->pos.x -= distance * sinf(g->yaw) * cosf(g->pitch);
+    g->pos.y -= distance * sinf(g->pitch);
+    g->pos.z -= distance * cosf(g->yaw) * cosf(g->pitch);
+    market_field(&camera);
+    playfield(&camera);
+    float x, y, z;
+    if (!project(g, live->g.pos, &x, &y, &z))
+        return false;
+    ship(x, y, 14500 / z, arc, live->g.pitch - g->pitch, g->roll + live->g.bank,
+         g->model >= 3 ? g->model + 2 : g->model, .8f, g->time);
+    box(0, 0, 1600, 82, 0x000000ff);
+    box(0, 818, 1600, 82, 0x000000ff);
+    return used < MAX_VERTS - 6 && gpu_frame(batch, used,
+                                             (Sky){camera.time, g->yaw, g->pitch, 1 + camera.mission,
+                                                   camera.p.quality, camera.p.glow * .25f, 0},
+                                             path);
+}
 static bool frame(App *a, const char *path) {
     used = 0;
     english = a->p.language;
     draw_glow(a->p.glow * .25f);
     gpu_settings(a->p.vsync, a->p.aa);
     bool live = a->page == FLIGHT && !a->op;
+    if (live && a->cinematic)
+        return orbit_frame(a, path);
     if (a->op)
         operation_screen(a);
     else if (a->page == OPTIONS)
@@ -339,7 +378,11 @@ static bool gallery(App *a) {
     for (int i = 0; i < 60; i++)
         pilot(a);
     a->time += 1;
-    return a->deployed == 120 && frame(a, "armada.ppm");
+    if (a->deployed != 120 || !frame(a, "armada.ppm"))
+        return false;
+    command(a, SDLK_F9);
+    Game snapshot = a->g;
+    return a->cinematic && frame(a, "orbit.ppm") && !memcmp(&snapshot, &a->g, sizeof snapshot);
 }
 
 static int capture(App *a) {
@@ -497,11 +540,52 @@ static int benchmark(App *a, SDL_Window *window, bool armada, int count) {
     return 0;
 }
 
+static int trailer(App *a) {
+    a->p.count = 12;
+    for (int i = 0; i < a->p.count; i++)
+        a->p.wing[i] =
+            (Wing){.active = 1, .model = i % 5, .chip = i % 5, .part = i % 4, .chips = 31, .parts = 15};
+    for (int scene = 0; scene < 3; scene++) {
+        a->p.model = (int[]){0, 3, 4}[scene];
+        start_sortie(a, scene);
+        command(a, SDLK_F9);
+        Uint64 start = SDL_GetPerformanceCounter(), freq = SDL_GetPerformanceFrequency();
+        for (int i = 0; i < 360 && a->page == FLIGHT; i++) {
+            SDL_Event e;
+            while (SDL_PollEvent(&e))
+                if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE))
+                    return 0;
+            pilot(a);
+            a->time += 1.f / 60;
+            audio_update(&a->g, .55f);
+            if (!frame(a, NULL))
+                return 1;
+            double remaining = 1000. * ((i + 1) / 60. - (double)(SDL_GetPerformanceCounter() - start) / freq);
+            if (remaining >= 1)
+                SDL_Delay((Uint32)remaining);
+        }
+    }
+    return 0;
+}
 int main(int argc, char **argv) {
     App a = {0};
     SDL_SetMainReady();
-    if (argc == 3 && !strcmp(argv[1], "--import-godot"))
+    if (argc == 3 && !strcmp(argv[1], "--import-godot")) {
+#ifdef _WIN32
+        // Narrow argv follows the Windows code page. SDL paths are UTF-8.
+        int n = 0;
+        LPWSTR *args = CommandLineToArgvW(GetCommandLineW(), &n);
+        char name[4096];
+        bool ok =
+            args && n == 3 &&
+            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, args[2], -1, name, sizeof name, NULL, NULL);
+        if (args)
+            LocalFree(args);
+        return ok ? import_profile(name) : 1;
+#else
         return import_profile(argv[2]);
+#endif
+    }
     bool bench =
         (argc == 2 || argc == 3) && (!strcmp(argv[1], "--bench") || !strcmp(argv[1], "--fleet-bench"));
     int count = 1200;
@@ -512,7 +596,8 @@ int main(int argc, char **argv) {
             return 2;
         count = (int)n;
     }
-    a.preview = bench || (argc == 2 && (!strcmp(argv[1], "--capture") || !strcmp(argv[1], "--test")));
+    bool reel = argc == 2 && !strcmp(argv[1], "--trailer");
+    a.preview = reel || bench || (argc == 2 && (!strcmp(argv[1], "--capture") || !strcmp(argv[1], "--test")));
     if (argc > 1 && !a.preview)
         return 2;
     if (a.preview) {
@@ -550,7 +635,9 @@ int main(int argc, char **argv) {
     }
     audio_init();
     if (a.preview) {
-        result = bench ? benchmark(&a, w, !strcmp(argv[1], "--fleet-bench"), count) : capture(&a);
+        result = reel    ? trailer(&a)
+                 : bench ? benchmark(&a, w, !strcmp(argv[1], "--fleet-bench"), count)
+                         : capture(&a);
         goto done;
     }
     result = 0;
