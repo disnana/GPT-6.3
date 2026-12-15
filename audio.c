@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { HZ = 32000, TABLE = 2048, SCORE = 52, VOICES = 96, EFFECTS = 25 };
+enum { HZ = 32000, TABLE = 2048, SCORE = 52, VOICES = 96, EFFECTS = 27 };
 enum Timbre { FUND, CELLO, CHANT, GLASS, BRASS, AIR };
 
 typedef struct {
@@ -161,7 +161,7 @@ static void fx_note(int wave, float hz, float end, float gain, float attack,
 static void effect(int id) {
   static const int interval[] = {55,  60,  65,  48,  115, 55,  64,  165,  210,
                                  120, 500, 500, 500, 100, 100, 190, 1200, 800,
-                                 84,  144, 700, 700, 400, 255, 145};
+                                 84,  144, 700, 700, 400, 255, 145, 180, 800};
   _Static_assert(sizeof interval / sizeof interval[0] == EFFECTS &&
                      EFFECTS <= 32,
                  "Each event needs one interval and one request bit");
@@ -335,6 +335,24 @@ static void effect(int id) {
     fx_note(CELLO, 186, 147, .23f, .006f, .49f, 0, 0);
     fx_note(GLASS, 440, 440, .17f, .004f, .69f, -.31f, .03f);
     fx_note(GLASS, 659, 659, .155f, .004f, .85f, .31f, .122f);
+    break;
+  case 25:
+    // A bright catch above the dash, then the counter snaps back in the bass.
+    fx_note(GLASS, 1740, 1760, .24f, .001f, .36f, -.32f, 0);
+    fx_note(FUND, 2560, 2350, .12f, .002f, .25f, .32f, 0);
+    fx_note(AIR, 900, 5100, .29f, .045f, .12f, .46f, .022f);
+    fx_note(CELLO, 332, 73.42f, .39f, .003f, .39f, 0, .081f);
+    fx_note(GLASS, 880, 1175, .23f, .003f, .79f, -.16f, .085f);
+    break;
+  case 26:
+    // A short high answer to the victory theme, leaving the low register free.
+    for (int i = 0; i < 4; ++i) {
+      float hz = pitch((int[]){74, 81, 77, 86}[i]);
+      fx_note(GLASS, hz, hz, .22f, .006f, i == 3 ? 1.55f : .72f,
+              i & 1 ? .42f : -.42f, .104f * i);
+    }
+    fx_note(CHANT, 435, 440, .16f, .083f, 1.26f, -.23f, .31f);
+    fx_note(CHANT, 590, 587.33f, .16f, .083f, 1.26f, .23f, .31f);
     break;
   }
 }

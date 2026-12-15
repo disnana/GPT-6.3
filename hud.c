@@ -162,6 +162,50 @@ static void skills(const Game *g) {
   }
 }
 
+static void oath_panel(const Game *g) {
+  const char *goals[] = {"着弾直前に範囲内で回避", "連撃を10回つなぐ",
+                         "眷属などを6体撃破"};
+  const char *prizes[] = {"奥義ゲージ満タン", "軍資金  +60 G",
+                          "英雄・核・全塔を50回復"};
+  int n = g->oath;
+  if (g->phase == 2) {
+    plaque(1156, 113, 412, 152);
+    plaque(1156, 277, 412, 55);
+    const char *next = g->hero.kind == 0   ? "双剣士 カイ"
+                       : g->hero.kind == 7 ? "魔女 リュネ"
+                                           : "聖騎士 セリオン";
+    label("X  英雄交代", 1176, 291, 21, brass, -1);
+    label(next, 1546, 291, 21, ink, 1);
+    label("誓約を選択", 1176, 127, 23, brass, -1);
+    label(TextFormat("Z  切替    %d / 3", n + 1), 1546, 128, 20, sea, 1);
+    DrawRectangle(1176, 163, 370, 1, line);
+    label(goals[n], 1176, 178, 23, ink, -1);
+    label(TextFormat("達成  /  %s", prizes[n]), 1176, 219, 21, sea, -1);
+    return;
+  }
+  if (!g->fulfilled) {
+    int total[] = {1, 10, 6};
+    int count[] = {0, g->combo, g->kills - g->kill_start};
+    plaque(32, 601, 345, 78);
+    label("誓約", 48, 611, 18, brass, -1);
+    label(TextFormat("%d / %d", count[n], total[n]), 356, 611, 18, ink, 1);
+    label(goals[n], 48, 638, 20, ink, -1);
+    meter(32, 674, 345, 5, (float)count[n] / total[n], sea, total[n]);
+  } else if (g->blessing > 0) {
+    plaque(32, 601, 345, 78);
+    gem(60, 639, 10, brass);
+    label("誓約達成", 83, 610, 20, brass, -1);
+    label(prizes[n], 83, 638, 20, sea, -1);
+    meter(32, 675, 345, 4, g->blessing / 2.2f, brass, 1);
+  }
+  if (g->counter > 0 || counter_ready(g)) {
+    plaque(602, 658, 396, 65);
+    label(g->counter > 0 ? "見切り成功  /  反撃！"
+                         : "SPACE    今だ！  見切り反撃",
+          800, 677, 23, g->counter > 0 ? brass : sea, 0);
+  }
+}
+
 void hud(Game *g, V aim, int autoaim) {
   if (g->phase == 8) {
     DrawRectangle(0, 0, 1600, 80, dusk);
@@ -194,6 +238,7 @@ void hud(Game *g, V aim, int autoaim) {
       label("簒奪者撃破    +80 G    魔力 +35%", 800, 236, 22, brass, 0);
     return;
   }
+  oath_panel(g);
   if (g->god.kind == 4 && g->phase == 2) {
     plaque(32, 113, 435, 108);
     label("青い時計は針が一周すると発動", 48, 126, 21, ink, -1);

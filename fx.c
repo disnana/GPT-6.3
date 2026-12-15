@@ -573,6 +573,41 @@ static void godslayer_loot(Vector3 p, float u) {
   }
 }
 
+// Counterlight follows the dodge origin, then cuts across the boss silhouette.
+// Lift the impact towards the camera so the blade clears the boss's armour.
+static void counterlight(Vector3 from, Vector3 to, float r, float u) {
+  Vector3 start = lift(from, 1.12f), impact = add(lift(to, 3.6f), eye, 2.3f);
+  float flash = sat(1 - 3 * u);
+  glint(start, r * .84f, holy, flash);
+  if (u < .5f) {
+    float head = sat(u * 4), tail = sat(u * 3 - .5f);
+    Vector3 tip = Vector3Lerp(start, impact, head);
+    Vector3 base = Vector3Lerp(start, impact, tail);
+    ray(base, tip, .092f, aqua, 1 - tail);
+    ray(base, tip, .028f, holy, 1 - tail);
+    glint(tip, .85f, aqua, 1 - tail);
+  }
+  if (u < .2f)
+    return;
+  float v = (u - .2f) * 1.25f;
+  for (int i = 0; i < 2; i++) {
+    float age = sat((v - .14f * i) / (1 - .14f * i));
+    if (age <= 0)
+      continue;
+    Vector3 dir = Vector3Scale(up, .6f);
+    dir.x = i ? -.8f : .8f;
+    Color col = i ? sun : aqua;
+    float reach = r * (1.18f + .44f * age);
+    float k = 1 - age;
+    Vector3 base = add(impact, dir, -reach);
+    Vector3 tip = add(impact, dir, reach * (2 * ease(sat(age * 4)) - 1));
+    ray(base, tip, .14f * k, col, k);
+    ray(base, tip, .035f * k, holy, k);
+    glint(tip, .83f * k, col, k);
+  }
+  glint(impact, r * .8f, holy, sat(1 - 2 * v));
+  sparks(impact, r * 1.4f, v, aqua, 15);
+}
 void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
                  float t) {
   float u = sat(age), fade = 1 - u, r = fmaxf(.15f, radius);
@@ -580,6 +615,9 @@ void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
   Vector3 a = lift(q, 2.08f), b = lift(p, 1.12f);
   effects_begin();
   switch (kind) {
+  case 24:
+    counterlight(q, p, r, u);
+    break;
   case 22:
     godslayer(q, p, r, u);
     break;

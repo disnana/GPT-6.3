@@ -27,6 +27,8 @@ typedef struct {
   int mirror, road, roads[2], omen, raid;
   float reward, grace, meteor, discovery;
   int slayer, judgment;
+  int oath, fulfilled, kill_start;
+  float counter, blessing;
 } Game;
 typedef struct {
   V move, aim;
@@ -35,6 +37,7 @@ typedef struct {
 void reset(Game *, int seed, int damage, int defense, int supply);
 void action(Game *, int key);
 void simulate(Game *, Input, float);
+int counter_ready(const Game *);
 int cost(const Game *, V);
 int abi(void);
 void draw_mirror(Vector3 pos, float t, float hp, float hit, float attack,

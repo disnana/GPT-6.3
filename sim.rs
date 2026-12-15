@@ -125,6 +125,11 @@ pub struct Game {
     discovery: f32,
     slayer: i32,
     judgment: i32,
+    oath: i32,
+    fulfilled: i32,
+    kill_start: i32,
+    counter: f32,
+    blessing: f32,
 }
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
@@ -201,6 +206,11 @@ impl Game {
     }
     fn next(&mut self) {
         self.age = 0.;
+        self.fulfilled = 0;
+        self.kill_start = self.kills;
+        self.oath = (self.stage - 1) % 3;
+        self.counter = 0.;
+        self.blessing = 0.;
         self.reward = 0.;
         self.discovery = 0.;
         self.judgment = (self.slayer > 0) as i32;
@@ -564,6 +574,41 @@ impl Game {
             }
         }
     }
+    // Sample the origin, before movement or impact. Overlapping circles count once.
+    fn can_counter(&self) -> bool {
+        self.phase == 0
+            && self.dash <= 0.
+            && self.god.hp > 0.
+            && self.fx[..40].iter().any(|e| {
+                matches!(e.kind, 10 | 12 | 18 | 21)
+                    && e.life > 0.
+                    && e.life <= 0.24
+                    && self.hero.p.dist(e.a) < e.radius
+            })
+    }
+    fn check_oath(&mut self) {
+        if self.fulfilled != 0 {
+            return;
+        }
+        match self.oath {
+            0 if self.counter > 0. => self.mana = 100.,
+            1 if self.combo >= 10 => self.gold += 60,
+            2 if self.kills - self.kill_start >= 6 => {
+                self.core.heal(50.);
+                self.hero.heal(50.);
+                for u in &mut self.tower {
+                    if u.hp > 0. {
+                        u.heal(50.);
+                    }
+                }
+            }
+            _ => return,
+        }
+        self.fulfilled = 1;
+        self.blessing = 2.2;
+        self.fx(11, self.hero.p, self.hero.p, 2., 0.65);
+        self.emit(26);
+    }
     fn player(&mut self, i: Input, dt: f32) {
         let p = self.hero.p;
         let dir = i.movement.unit();
@@ -903,6 +948,23 @@ pub extern "C" fn action(g: &mut Game, key: i32) {
             g.selected = key - 1;
             g.emit(1);
         }
+        (2, 12) => {
+            // Change only base HP. Preserve the current health fraction and all relic bonuses.
+            let (kind, delta) = match g.hero.kind {
+                0 => (7, -15.),
+                7 => (8, -15.),
+                _ => (0, 30.),
+            };
+            let fraction = g.hero.hp / g.hero.maxhp;
+            g.hero.kind = kind;
+            g.hero.maxhp += delta;
+            g.hero.hp = g.hero.maxhp * fraction;
+            g.emit(1);
+        }
+        (2, 11) => {
+            g.oath = (g.oath + 1) % 3;
+            g.emit(1);
+        }
         (2, 5) => {
             g.phase = 0;
             g.emit(1);
@@ -920,6 +982,10 @@ pub extern "C" fn action(g: &mut Game, key: i32) {
         }
         _ => {}
     }
+}
+#[no_mangle]
+pub extern "C" fn counter_ready(g: &Game) -> i32 {
+    g.can_counter() as i32
 }
 #[no_mangle]
 pub extern "C" fn cost(g: &Game, p: V) -> i32 {
@@ -971,6 +1037,8 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         return;
     }
     g.time += dt;
+    g.counter = (g.counter - dt).max(0.);
+    g.blessing = (g.blessing - dt).max(0.);
     g.shake = (g.shake - dt * 2.).max(0.);
     g.hero.tick(dt);
     g.god.tick(dt);
@@ -985,6 +1053,15 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
         g.combo = 0;
     }
     g.warn = (g.warn - dt).max(0.);
+    if i.dash != 0 && g.can_counter() {
+        g.inv = g.inv.max(0.38);
+        g.blast = 0.;
+        g.counter = 1.15;
+        g.mana = (g.mana + 20.).min(100.);
+        g.fx(24, g.hero.p, g.god.p, 2., 0.65);
+        g.damage(48, g.god.maxhp * 0.055, false);
+        g.emit(25);
+    }
     for j in 0..128 {
         let e = &mut g.fx[j];
         if e.life <= 0. {
@@ -1069,6 +1146,7 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
             g.attacks();
         }
         g.towers(dt);
+        g.check_oath();
         if g.god.hp <= 0. {
             if g.raid == 3 {
                 g.gold += 80;
@@ -1366,5 +1444,92 @@ mod tests {
             action(&mut g, 2);
             assert_eq!((g.road, g.mirror, g.god.kind, g.raid), (chosen, 1, 4, 0));
         }
+    }
+
+    #[test]
+    fn last_moment_counter_once_even_on_overlap() {
+        let mut g = start();
+        g.phase = 0;
+        g.blast = 2.;
+        for kind in [10, 12, 18, 21] {
+            g.fx(kind, g.hero.p, g.hero.p, 3., 0.005);
+        }
+        assert!(g.can_counter());
+        simulate(
+            &mut g,
+            Input {
+                dash: 1,
+                ..Input::default()
+            },
+            0.008,
+        );
+        assert_eq!(
+            (g.hero.hp, g.mana, g.blast, g.fulfilled),
+            (150., 100., 0., 1)
+        );
+        assert_eq!(g.god.hp, 1050. * (1. - 0.055));
+        assert!(!g.can_counter());
+        g.mana = 0.;
+        simulate(&mut g, Input::default(), 0.008);
+        assert_eq!(g.mana, 0.);
+    }
+    #[test]
+    fn no_counter_on_early_dodge_cooldown_fire_or_near_miss() {
+        for (kind, delay, x, cd) in [
+            (12, 0.25, 0., 0.),
+            (10, 0.1, 0., 1.),
+            (19, 0.2, 0., 0.),
+            (21, 0.1, 4., 0.),
+        ] {
+            let mut g = start();
+            g.phase = 0;
+            g.dash = cd;
+            g.fx(kind, v(x, 3.), g.hero.p, 3., delay);
+            simulate(
+                &mut g,
+                Input {
+                    dash: 1,
+                    ..Input::default()
+                },
+                0.008,
+            );
+            assert_eq!((g.god.hp, g.counter), (1050., 0.));
+        }
+    }
+    #[test]
+    fn change_hero_preserves_relic_and_health_fraction() {
+        let mut g = start();
+        g.phase = 2;
+        g.hero.maxhp = 200.;
+        g.hero.hp = 100.;
+        for (kind, hp) in [(7, 185.), (8, 170.), (0, 200.)] {
+            action(&mut g, 12);
+            assert_eq!((g.hero.kind, g.hero.maxhp, g.hero.hp), (kind, hp, hp / 2.));
+        }
+        action(&mut g, 5);
+        action(&mut g, 12);
+        assert_eq!(g.hero.kind, 0);
+    }
+    #[test]
+    fn oath_rewards_once_and_counts_only_current_battle() {
+        let mut g = start();
+        g.phase = 2;
+        action(&mut g, 11);
+        action(&mut g, 5);
+        action(&mut g, 11);
+        assert_eq!(g.oath, 1);
+        g.combo = 10;
+        g.check_oath();
+        g.check_oath();
+        assert_eq!(g.gold, 175);
+        g.kills = 17;
+        g.advance();
+        g.oath = 2;
+        g.core.hp = 10.;
+        g.check_oath();
+        assert_eq!(g.fulfilled, 0);
+        g.kills += 6;
+        g.check_oath();
+        assert_eq!((g.core.hp, g.tower[0].hp), (60., 0.));
     }
 }

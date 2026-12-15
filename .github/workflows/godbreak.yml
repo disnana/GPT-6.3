@@ -112,7 +112,7 @@ jobs:
               $log = Get-Content "$folder/godbreak.log" -Raw
               $expected = if ($mode -eq 'safe') { 'Basic renderer / safe mode' } else { 'Custom renderer ready' }
               if (!$log.Contains($expected) -or !$log.Contains('First frame presented')) { throw "Missing renderer $expected" }
-              foreach ($scene in 'title','draft','plan','battle','night','collection','forge','mirror','echo','knight','blades','witch','junction','raid','moon','roads','slayer','judgment','usurper') {
+              foreach ($scene in 'title','draft','plan','battle','night','collection','forge','mirror','echo','knight','blades','witch','junction','raid','moon','roads','slayer','judgment','usurper','timing','counter') {
                 if ((Get-Item "$folder/$scene.png").Length -lt 20000) { throw "Empty image $scene" }
                 Move-Item "$folder/$scene.png" "$folder/$mode-$scene.png"
               }
@@ -132,7 +132,7 @@ jobs:
 
   release-windows:
     needs: windows
-    if: github.event_name == 'push' && github.ref == 'refs/heads/godbreak' && github.event.head_commit.message == 'Release GODBREAK Windows x64 v0.3.0'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/godbreak' && github.event.head_commit.message == 'Release GODBREAK Windows x64 v0.4.0'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -148,6 +148,6 @@ jobs:
           sha256sum -c Godbreak-Windows-x64.zip.sha256
           unzip -tq Godbreak-Windows-x64.zip
           unzip -Z1 Godbreak-Windows-x64.zip
-          gh release create godbreak-v0.3.0 Godbreak-Windows-x64.zip Godbreak-Windows-x64.zip.sha256 \
+          gh release create godbreak-v0.4.0 Godbreak-Windows-x64.zip Godbreak-Windows-x64.zip.sha256 \
             --draft --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title 'GODBREAK 神墜戦線 v0.3.0 — Windows x64' --notes '日本語プレイテスト版'
+            --title 'GODBREAK 神墜戦線 v0.4.0 — Windows x64' --notes '日本語プレイテスト版'

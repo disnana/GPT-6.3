@@ -226,12 +226,12 @@ static int menus(float t) {
     const char *guide[] = {"聖晶核と英雄を守りながら、北の邪神を倒せ。",
                            "遺物は同じ紋章の二種を揃えると共鳴する。",
                            "塔で進路を塞ぎ、金輪の眷属を倒して結界を破れ。",
-                           "WASD   移動    /    SPACE   赤い予兆から回避",
+                           "WASD   移動    /    SPACE   着弾直前の回避で反撃",
                            "左長押し   連撃    /    F   自動照準・連撃",
                            "右   固有技     Q   奥義     R   回復の聖域",
                            "1  陽光・単体    2  氷霜・減速    3  雷鳴・連鎖",
                            "E   建設・同じ塔を強化    /    TAB   遺物一覧",
-                           "通常戦と鏡界、どちらも討伐後は連戦可能。"};
+                           "準備中    Z   誓約を選ぶ    /    X   英雄交代"};
     for (int j = 0; j < 9; j++)
       label(guide[j], 800, 193 + j * 54, 24, j < 3 ? gold : WHITE, 0);
     if (choices(555, 714, 490, 1, (const char *[]){"戻る"}) == 0 || esc)
@@ -412,6 +412,12 @@ static void play(V aim, float dt, float t) {
     }
     if (key)
       action(&g, key);
+    if (g.phase == 2 && IsKeyPressed(KEY_X)) {
+      action(&g, 12);
+      champion = g.hero.kind == 7 ? 1 : g.hero.kind == 8 ? 2 : 0;
+    }
+    if (IsKeyPressed(KEY_Z))
+      action(&g, 11);
     if (IsKeyPressed(KEY_ENTER))
       action(&g, 5);
     Input i = {{IsKeyDown(KEY_D) - IsKeyDown(KEY_A),
@@ -441,7 +447,7 @@ static void play(V aim, float dt, float t) {
     }
     hud(&g, aim, assist);
   }
-  for (int j = 0; j < 25; j++)
+  for (int j = 0; j < 27; j++)
     if (g.events & (1 << j))
       sfx(j);
   g.events = 0;
@@ -473,6 +479,21 @@ static void showcase(int frame) {
                        .attack = 1,
                        .spell = j == 163},
                1.f / 60);
+  }
+  if (frame == 19 || frame == 20) {
+    if (frame == 19) {
+      reset(&g, 71, 0, 0, 0);
+      action(&g, 7);
+      action(&g, 1);
+      action(&g, 2);
+      action(&g, 5);
+      for (int j = 0; j < 215; j++)
+        simulate(&g, (Input){.move = {j < 32 ? 1 : 0, j < 55 ? -1 : 0}},
+                 1.f / 60);
+    } else {
+      for (int j = 0; j < 14; j++)
+        simulate(&g, (Input){.dash = j == 0, .aim = {-5, -5}}, 1.f / 60);
+    }
   }
   if (frame == 5)
     screen = RELICS;
@@ -587,12 +608,13 @@ int main(int argc, char **argv) {
   reset(&g, 71, 0, 0, 0);
   float t = 0;
   int stop = 0;
-  const char *pics[] = {
-      "title.png",    "draft.png",      "plan.png",   "battle.png",
-      "night.png",    "collection.png", "forge.png",  "mirror.png",
-      "echo.png",     "knight.png",     "blades.png", "witch.png",
-      "junction.png", "raid.png",       "moon.png",   "roads.png",
-      "slayer.png",   "judgment.png",   "usurper.png"};
+  const char *pics[] = {"title.png",    "draft.png",  "plan.png",
+                        "battle.png",   "night.png",  "collection.png",
+                        "forge.png",    "mirror.png", "echo.png",
+                        "knight.png",   "blades.png", "witch.png",
+                        "junction.png", "raid.png",   "moon.png",
+                        "roads.png",    "slayer.png", "judgment.png",
+                        "usurper.png",  "timing.png", "counter.png"};
   for (int frame = 0; !stop && !WindowShouldClose(); frame++) {
     if (capture)
       showcase(frame);
