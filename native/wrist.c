@@ -115,9 +115,55 @@ static void mission_leaf(const App *a) {
     }
 }
 
+// HOME has no live flight simulation. The manifest uses the pilot record and
+// the actual airlock actuator, including the pressure cycle at either end.
+static void berth_manifest(const App *a) {
+    const Profile *p = &a->p;
+    const Walk *w = &a->walk;
+    static const char *const hulls[] = {"KITE", "SWIFT", "ATLAS", "MIRAGE", "HELIOS"};
+    static const char *const ports[][2] = {
+        {"メリディアン", "Meridian"}, {"リング", "Ring"}, {"アンブラ", "Umbra"}};
+    char buf[64];
+    snprintf(buf, sizeof buf, "%s   MK %d", hulls[p->model], p->refit[p->model] + 1);
+    field(21, 54, 28, 211, WHITE, buf);
+    snprintf(buf, sizeof buf, "%d CR", p->credits);
+    field(439 - measure(24, buf), 58, 24, 201, AMBER, buf);
+    field(21, 100, 23, 231, CYAN, ports[p->port][english]);
+    const char *berth = w->station ? L("係留中   港内", "MOORED   PORT") : L("係留中   船内", "MOORED   SHIP");
+    field(439 - measure(20, berth), 103, 20, 174, WHITE, berth);
+
+    bool closed = !w->opening && !w->equalize && !w->hatch;
+    bool open = w->opening && w->hatch >= 1;
+    Color ink = closed ? CYAN : AMBER;
+    const char *status = w->equalize ? L("気圧調整中", "Equalizing")
+                         : closed    ? L("閉鎖", "Sealed")
+                         : open      ? L("開放", "Open")
+                         : w->opening ? L("開放中", "Opening")
+                                      : L("閉鎖中", "Closing");
+    box(16, 144, 428, 98, 0x04182ad6);
+    box(16, 144, 4, 98, ink);
+    // Opening width mirrors the two sliding hatch leaves.
+    float leaf = 19 * (1 - w->hatch);
+    box(35, 166, 44, 54, 0x628398ff);
+    box(37, 168, 40, 50, 0x03121dff);
+    if (leaf > 0) {
+        box(37, 169, leaf, 48, ink);
+        box(77 - leaf, 169, leaf, 48, ink);
+    }
+    snprintf(buf, sizeof buf, L("エアロック    /    %s", "Airlock    /    %s"), status);
+    field(96, 151, 23, 336, ink, buf);
+    const char *hint = !closed && !open ? L("作動完了までお待ちください", "Wait for the cycle to finish")
+                       : w->station ? (open ? L("W   乗船", "W   Board ship")
+                                            : L("連絡口で E   開放", "E   Open at the airlock"))
+                       : open ? L("船尾で E   閉鎖", "E   Seal at the aft hatch")
+                              : L("操縦席で E   発進準備", "E   Take seat at helm");
+    field(96, 194, 20, 336, WHITE, hint);
+}
+
 void wrist_draw(const App *a) {
     const ConsoleState *c = &a->console;
     const Game *g = &a->g;
+    bool home = a->page == HOME && a->walk.active;
     int start = used;
     if (wrist_mission_active(a))
         mission_leaf(a);
@@ -127,7 +173,7 @@ void wrist_draw(const App *a) {
     glow(212, 300, 45, 0x4eeaffbe);
     box(192, 299, 40, 3, CYAN);
     // Shield the small readout from bright instrument text in the centre stack.
-    Color backing = 0x00182d78 + (unsigned)(112*c->travel[0]);
+    Color backing = home ? 0x00182dc8 : 0x00182d78 + (unsigned)(112 * c->travel[0]);
     box(0, 16, 460, 228, backing);
     box(16, 0, 428, 16, backing);
     box(16, 244, 428, 16, backing);
@@ -144,15 +190,22 @@ void wrist_draw(const App *a) {
     }
     for (int k = 1; k < 23; k++)
         box(10, k * 11, 440, 1, 0x65e6ff0b);
-    float scan = fmodf(g->time * .35f, 1) * 224 + 18;
+    float scan = fmodf((home ? a->time : g->time) * .35f, 1) * 224 + 18;
     box(8, scan, 444, 1, 0x78faff50);
     glass_handle(a, 2, 255, 22);
-    label(112, 11, 18, CYAN, english ? "F1   /   POWER BUS" : "F1   /   電力配分");
-    for (int i = 0; i < 5; i++)
-        box(337 + i * 8, 28 - 3 * i, 5, 5 + 3 * i, 0x8affebdd);
+    label(112, 11, 18, CYAN, home ? L("F1   /   停泊情報", "F1   /   PORT LOG")
+                                 : L("F1   /   電力配分", "F1   /   POWER BUS"));
+    if (!home)
+        for (int i = 0; i < 5; i++)
+            box(337 + i * 8, 28 - 3 * i, 5, 5 + 3 * i, 0x8affebdd);
     for (int j = -1; j <= 1; j += 2)
         line(413, 24 - 9 * j, 431, 24 + 9 * j, 2.5f, c->hover == 13 ? AMBER : WHITE);
     box(16, 45, 428, 1, 0x69fffe93);
+    if (home) {
+        berth_manifest(a);
+        glass_project(a, 2, start);
+        return;
+    }
     for (int n = 0; n < 40; n++) {
         float angle = 2.31f + .123f * n, r = n % 5 ? 52 : 47;
         line(88 + cosf(angle) * r, 115 + sinf(angle) * r, 88 + cosf(angle) * 58, 115 + sinf(angle) * 58, 3,

@@ -65,9 +65,11 @@ static void command(App *a, SDL_Keycode key) {
         return;
     }
     if (a->walk.active) {
-        if (a->page == FLIGHT && !a->walk.station &&
-            (key == SDLK_k || key == SDLK_F1 || key == SDLK_LEFTBRACKET || key == SDLK_RIGHTBRACKET ||
-             (key >= SDLK_5 && key <= SDLK_8)) && console_key(a, key))
+        bool wrist = key == SDLK_F1 || (key == SDLK_DELETE && a->console.mask);
+        bool power = a->page == FLIGHT && key >= SDLK_5 && key <= SDLK_8;
+        bool dash = a->page == FLIGHT && !a->walk.station && !a->walk.yard &&
+                    (key == SDLK_k || key == SDLK_LEFTBRACKET || key == SDLK_RIGHTBRACKET);
+        if ((wrist || power || dash) && console_key(a, key))
             return;
         if (yard_key(a, key))
             return;
@@ -485,7 +487,8 @@ static bool pointer_allowed(const App *a) {
     if (a->crew.open || a->crew.orders || a->op || a->cinematic)
         return false;
     if (a->walk.active)
-        return !a->walk.station && !a->walk.yard && a->console.mask;
+        return (a->console.mask & 4) || (a->page == FLIGHT && !a->walk.station &&
+                                         !a->walk.yard && (a->console.mask & 3));
     return a->page == FLIGHT && (hand_view(a) || (!a->free_look && a->console.mask));
 }
 static bool pointer_active(const App *a, bool alt) {
@@ -638,8 +641,7 @@ static void room_people(const App *a) {
 }
 
 static void deck_step(App *a, float dx, float dy, float forward, float strafe, float dt) {
-    if (a->page == FLIGHT)
-        console_tick(a,dt);
+    console_tick(a, dt);
     if (a->walk.yard)
         yard_tick(a, dx, dy, forward, strafe, dt);
     else
@@ -803,6 +805,10 @@ static bool frame(App *a, const char *path) {
         parts_draw(a);
     else
         menu(a);
+    // A wrist display travels through the airlock with the wearer. Draw
+    // after the room depth pass, including station and drydock views.
+    if (walking && !a->crew.open && a->console.travel[2] > 0)
+        wrist_draw(a);
     if (live && a->crew.orders)
         orders_draw(a);
     if (!a->crew.open && !a->crew.orders && a->time < a->notice_until) {
@@ -1038,6 +1044,15 @@ static bool gallery(App *a) {
             return false;
     }
     demo.page = HOME;
+    {
+        App home = demo;
+        command(&home, SDLK_p);
+        command(&home, SDLK_F1);
+        deck_step(&home, 0, 0, 0, 0, .3f);
+        if (!home.walk.station || !pointer_allowed(&home) || home.console.travel[2] < 1 ||
+            !frame(&home, "wrist-home.ppm"))
+            return false;
+    }
     demo.p.model = 2;
     command(&demo, SDLK_F10);
     demo.walk.z = -4.2f;
@@ -1106,6 +1121,23 @@ static bool gallery(App *a) {
         console_tick(&desk, .25f);
         if (desk.console.mask != 7 || !frame(&desk, "workspace.ppm"))
             return false;
+        {
+            App away = desk;
+            command(&away, SDLK_F10);
+            away.walk.z = -2.8f;
+            away.walk.yaw = 3.14159265f;
+            away.walk.pitch = -.08f;
+            deck_step(&away, 0, 0, 0, 0, .05f);
+            if (!wrist_mission_active(&away) || !pointer_allowed(&away) ||
+                !frame(&away, "wrist-away.ppm"))
+                return false;
+            command(&away, SDLK_7);
+            if (away.g.priority != 2)
+                return false;
+            command(&away, SDLK_F10);
+            if (away.walk.active || away.console.mask != 7)
+                return false;
+        }
         int first = used;
         box(224, 30, 1, 1, 0xffffffff);
         glass_project(&desk, 0, first);
@@ -1492,6 +1524,16 @@ static bool dock_gallery(void) {
     walk_tick(&a, 0, 0, 1, 0, 1.89f);
     if (!a.walk.station || !frame(&a, "ringport.ppm"))
         return false;
+    {
+        App port = a;
+        command(&port, SDLK_F1);
+        deck_step(&port, 0, 0, 0, 0, .3f);
+        if (!pointer_allowed(&port) || !frame(&port, "wrist-port.ppm"))
+            return false;
+        command(&port, SDLK_F1);
+        if (pointer_allowed(&port))
+            return false;
+    }
     a.walk.x = 6.4f;
     a.walk.z = 5;
     a.walk.yaw = 1.5707963f;

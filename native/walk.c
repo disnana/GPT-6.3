@@ -395,6 +395,11 @@ void walk_hud(App *a) {
                 "WASD   Move     Shift   Run     Ctrl   Zoom     E   Take the helm to depart     ESC   Home")
             : L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   操縦席へ",
                 "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Return to seat");
+    char guide[384];
+    snprintf(guide, sizeof guide, "%s     %s", help,
+             (a->console.mask & 4) ? L("F1  収納    -  ポインター", "F1  Stow    -  Pointer")
+                                   : L("F1  手元", "F1  Wrist"));
+    help = guide;
     float width = measure(17, help) + 42;
     box(800 - width / 2, 816, width, 40, INK);
     center(800, 824, 17, WHITE, help);

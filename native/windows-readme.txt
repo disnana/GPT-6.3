@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.3
+STARFALL / ARMADA    Windows x64    0.3.4
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -28,7 +28,7 @@ Enter → Y で解雇すると追加装備も失います。返金はありま�
 船内から F10 か Esc で戻ると、同じ機体・港・航行状態なら次の F10 で位置と視線を復元します。
 船内で T は会話。航行中は左舷の動力炉で G を押して増出力。1 補修材、2 冷却剤、3 電力セル。
 戦術席・機関席で E は担当変更、飛行中の R は目標・配電の切替。寝台の E は読書灯。
-離席中も F1 と K のパネルは操縦席に残ります。マイナスキーでポインターを切り替えます。
+離席するとF1は手元に追従します。ステーションでも開閉できます。Kの左右計器は操縦席に残ります。マイナスキーでポインターを切り替えます。
 Insert で戦闘AIを全自動 → 射撃のみ → 解除。9 の指示画面からも切替と着艦が可能です。
 F2 設定 / F3 言語 / F11 全画面 / F10 船内を歩く
 徒歩では WASD で移動、Shift でダッシュ、Ctrl で拡大、E で端末を操作。
@@ -65,7 +65,7 @@ F10 hands flight and combat to the AI. Time keeps running. Press T to talk on bo
 After leaving the deck with F10 or Esc, F10 restores your position and view on the same ship
 at the same port and in the same flight or docked state. A fresh sortie resets this.
 At the tactical and engineering desks, E assigns crew and R cycles targets or power in flight.
-E at a bunk toggles its reading light. Deployed panels stay at the helm. Minus toggles the pointer.
+E at a bunk toggles its reading light. F1 follows you on foot, including at stations. K panels stay at the helm. Minus toggles the pointer.
 During flight, walk to the port reactor and press G to boost power. Use 1 for a hull patch, 2 for coolant and 3 for a power cell.
 Insert cycles full combat AI, fire only and off. Press 9 for clickable AI and docking controls.
 Hold the middle mouse button and drag to sustain turns. Release to center. Hold N for multi-lock. Vertical loops are unrestricted.

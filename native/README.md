@@ -6,9 +6,9 @@ Windows x64 と Linux x86-64 向けのオフライン宇宙フライトアクシ
 
 ## Windows x64 版
 
-[配布ページ](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.3) の Starfall-Windows-x64.zip をすべて展開し、starfall.exe を起動します。Windows 10・11 x64 と Vulkan 対応ドライバーが必要です。開発版のセーブは事前にバックアップしてください。
+[配布ページ](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.4) の Starfall-Windows-x64.zip をすべて展開し、starfall.exe を起動します。Windows 10・11 x64 と Vulkan 対応ドライバーが必要です。開発版のセーブは事前にバックアップしてください。
 
-v0.3.3 は **SF10** 形式で保存します。旧セーブ（SF9以前）は次回保存時に移行し、機体ごとの改修は全機 MK 1 から始まります。共有装備や発電機の強化は維持されます。
+v0.3.4 は **SF10** 形式で保存します。旧セーブ（SF9以前）は次回保存時に移行し、機体ごとの改修は全機 MK 1 から始まります。共有装備や発電機の強化は維持されます。
 
 - **SF9** はHUD配置を保存する版と、それ以前の短い版の両方を読み込めます。補給品と乗員経験値を引き継ぎ、HUD配置の記録がない場合だけ既定の位置から始まります。
 - **SF8** から移行すると、補修材・冷却剤・電力セルは各2個、乗員経験値は0、HUDは既定の位置から始まります。
@@ -31,7 +31,7 @@ v0.3.3 は **SF10** 形式で保存します。旧セーブ（SF9以前）は次
 
 飛行中に船内を歩いているとき、別のウィンドウへ切り替えると一時停止します。再開すると同じ位置・向きで歩行を続けられます。
 
-[着艦、下船、再搭乗、出港の実演（音声付き19秒）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.3/docs/native-departure.mp4)
+[着艦、下船、再搭乗、出港の実演（音声付き19秒）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.4/docs/native-departure.mp4)
 
 [船内と港の様子を見る（MP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-life.mp4) ・ [操縦席のレーダー](../docs/native-radar-bank.jpg)
 
@@ -199,7 +199,7 @@ make -j4 check
 初期設定は **前方 HUD**。F2 の[操縦席の任務表示](../docs/native-wrist-settings.jpg)で **手元 HUD** を選ぶと、F6 の[操縦席](../docs/native-wrist-flight.jpg)に入ると左手元に任務パネルが開きます。操縦モードと描画スタイルには依存しません。従来のセーブでは前方 HUD から開始します。
 
 - **F1** で収納・再展開できます。収納中は任務欄が消えて視界が広がります。左の索敵パネルと[同時に表示](../docs/native-workspace.jpg)できます。左を開くと手元は中央下に移動します。
-- **F10** で離席しても展開中のパネルは操縦席に残ります。船内からも **F1** と **K** で開閉できます。**Alt** を押している間、または **マイナスキー** でポインターを有効にすると、離席中もパネルのボタンやタイトルバーを操作できます。
+- **F10** で離席すると、開いていた [F1 の手元 HUD](../docs/native-wrist-away.jpg) が右手元に移ります。左右の K 計器は操縦席に残ります。歩行中や[ステーション](../docs/native-wrist-port.jpg)、整備ドックでも F1 で開閉できます。[母港から徒歩で入った場合](../docs/native-wrist-home.jpg)は機体・所持金・エアロックの状態を確認できます。**Alt** を押している間、または **マイナスキー** でポインターを有効にすると、離席中もパネルのボタンやタイトルバーを操作できます。
 - **Alt を押しながらタイトルバーを左ドラッグ** すると、索敵・動力・手元の各パネルを[移動](../docs/native-reposition.jpg)できます。手元は任務欄の上端でもつかめます。F4 の見回し中も操作できます。位置は手を離したときに保存します。左右の開閉に伴う手元の自動移動には、保存した位置のずれが引き継がれます。
 - **Alt + タイトルバーをダブルクリック** でその1枚、パネルを開いた状態で **Delete** を押すと3枚の配置を初期化します。
 - **F4** で左下を向き、ホイールで[任務の詳細](../docs/native-wrist-mission.jpg)を拡大できます。経過時間・目標・達成状況に加え、受注中の追加契約や懸賞首も表示します。

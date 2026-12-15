@@ -16,19 +16,36 @@ static Eye eye(const App *a) {
     }
     return (Eye){a->g.focal > 1 ? a->g.focal : 730, cosf(yaw), sinf(yaw), cosf(pitch), sinf(pitch)};
 }
-Vec helm_ray(const App *a, float x, float y) {
-    Eye e = eye(a);
+static Vec eye_ray(Eye e, float x, float y) {
     float h = (x - 800) / e.f, v = (450 - y) / e.f, z = e.p - e.q * v;
     return (Vec){h * e.c + z * e.s, e.p * v + e.q, z * e.c - h * e.s};
+}
+Vec helm_ray(const App *a, float x, float y) {
+    return eye_ray(eye(a), x, y);
 }
 // A pitched view must see the same point that the cursor will actuate.
 // The glass wings hinge toward the pilot. Positions use metres.
 typedef struct {
     float x, z, tilt, scale, y, slope, half;
 } Glass;
+// On foot F1 is carried by the observer. Render and pick it through a
+// fixed lens even when inspecting a distant object with the camera zoom.
+static bool portable(const App *a, int side) {
+    return side == 2 && a->walk.active;
+}
+static Eye glass_eye(const App *a, int side) {
+    return portable(a, side) ? (Eye){730, 1, 0, 1, 0} : eye(a);
+}
+static Vec glass_origin(const App *a, int side) {
+    if (!a->walk.active || portable(a, side))
+        return (Vec){0};
+    return (Vec){a->walk.x, a->walk.bob, a->walk.z - 3};
+}
 // User offsets are the displacement of the panel centre in the unzoomed
 // forward view. Keep them independent of head turns and magnification.
-static float base_focal(const App *a) {
+static float base_focal(const App *a, int side) {
+    if (portable(a, side))
+        return 730;
     float zoom = a->walk.active ? a->walk.zoom : a->free_look ? a->helm.zoom : 0;
     return (a->g.focal > 1 ? a->g.focal : 730) / (1 + zoom);
 }
@@ -36,6 +53,12 @@ static Glass resting_glass(const App *a, int side, float base) {
     if (side != 2) {
         float k = 1.f / fmaxf(730, base), sign = side ? 1 : -1;
         return (Glass){sign * 493 * k, 1, -sign * .24f, k, 0, 0, 276};
+    }
+    if (portable(a, side)) {
+        // Keep the wrist below the map and above interaction prompts. The
+        // mission leaf extends upward without shifting the power buttons.
+        float k = .52f / base;
+        return (Glass){410 * k, .52f, -.095f, .78f * k, -136 * k, .10f, 130};
     }
     bool mission = wrist_mission_active(a);
     Glass b = mission ? (Glass){-.27f, .52f * base / 730, .14f, .00047f, -.116f, .18f, 130}
@@ -84,7 +107,7 @@ static Glass deploy_glass(const App *a, int side, Glass b) {
     return b;
 }
 static Glass glass(const App *a, int side) {
-    float base = base_focal(a);
+    float base = base_focal(a, side);
     Glass b = resting_glass(a, side, base);
     float x = a->p.hud_x[side], y = a->p.hud_y[side];
     constrain_glass(a, side, b, base, &x, &y);
@@ -93,27 +116,26 @@ static Glass glass(const App *a, int side) {
     b = deploy_glass(a, side, b);
     // Deployment is relative to the seat. Move the eye only after resolving the
     // hinge and saved layout, using the same origin as room_begin().
-    if (a->walk.active) {
-        b.x -= a->walk.x;
-        b.y -= a->walk.bob;
-        b.z += 3 - a->walk.z;
-    }
+    Vec origin = glass_origin(a, side);
+    b.x -= origin.x;
+    b.y -= origin.y;
+    b.z -= origin.z;
     return b;
 }
 
 void glass_move(App *a, int side, float u, float v, float x, float y) {
     if ((unsigned)side >= 3)
         return;
-    float base = base_focal(a);
+    float base = base_focal(a, side);
     Glass rest = resting_glass(a, side, base), b = deploy_glass(a, side, rest);
-    Vec d = helm_ray(a, x, y);
+    Vec d = eye_ray(glass_eye(a, side), x, y);
     if (d.z <= .001f)
         return;
     // A parallel translation leaves each texel's depth unchanged. Intersect
     // the pointer ray at the grabbed texel's depth, not the bezel centre.
     float h = (u - 230) * b.scale;
     float k = (b.half - v) * (.3f + .7f * a->console.travel[side]) * b.scale;
-    Vec origin = a->walk.active ? (Vec){a->walk.x, a->walk.bob, a->walk.z - 3} : (Vec){0};
+    Vec origin = glass_origin(a, side);
     float z = b.z + h * b.tilt + k * b.slope - origin.z;
     float dx = (origin.x + d.x * z / d.z - b.x - h) * base / b.z;
     float dy = (b.y + k - origin.y - d.y * z / d.z) * base / b.z;
@@ -123,7 +145,7 @@ void glass_move(App *a, int side, float u, float v, float x, float y) {
 }
 bool glass_uv(const App *a, int side, float x, float y, float *u, float *v) {
     Glass b = glass(a, side);
-    Vec d = helm_ray(a, x, y);
+    Vec d = eye_ray(glass_eye(a, side), x, y);
     float den = d.z - d.x * b.tilt - d.y * b.slope;
     if (den <= .001f)
         return false;
@@ -136,7 +158,7 @@ bool glass_uv(const App *a, int side, float x, float y, float *u, float *v) {
 }
 void glass_project(const App *a, int side, int first) {
     Glass b = glass(a, side);
-    Eye e = eye(a);
+    Eye e = glass_eye(a, side);
     float t = a->console.travel[side], height = .3f + .7f * t;
     int end = used;
     used = first;
@@ -489,5 +511,27 @@ int helm_test(void) {
     glass_project(&a, 0, before);
     if (used != before)
         return 1;
+    // Carry a dragged wrist pixel through the ship, station, and yard.
+    // Neither the world camera nor the flight panels can move it.
+    a.console.travel[2] = 1;
+    a.p.wrist_mission = 1;
+    a.page = FLIGHT;
+    for (int room = 0; room < 3; ++room) {
+        a.walk = (Walk){.active = true, .station = room != 0, .yard = room == 2,
+                        .x = 3 - room, .z = -8 + room, .bob = .02f * room,
+                        .yaw = 3.1f - room, .pitch = -.95f + room, .zoom = .5f * room};
+        a.g.focal = (500 + 200 * room) * (1 + a.walk.zoom);
+        a.console.travel[0] = room == 1;
+        if (!room)
+            glass_move(&a, 2, 255, 22, 481, 420);
+        box(255, 22, 1, 1, 0xffffffff);
+        glass_project(&a, 2, before);
+        bool fixed = used > before && fabsf(batch[before].x - 481) < 1 &&
+                     fabsf(batch[before].y - 420) < 1;
+        used = before;
+        if (!fixed || !glass_uv(&a, 2, 481, 420, &u, &v) ||
+            fabsf(u - 255) > 1 || fabsf(v - 22) > 1)
+            return 1;
+    }
     return 0;
 }

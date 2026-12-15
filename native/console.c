@@ -31,7 +31,7 @@ bool wrist_mission_active(const App *a) {
     if (a->cruising || !a->p.wrist_mission || a->page != FLIGHT)
         return false;
     if (a->walk.active)
-        return !a->walk.station && !a->walk.yard && ((a->console.mask & 4) || a->console.travel[2] > 0);
+        return (a->console.mask & 4) || a->console.travel[2] > 0;
     return a->p.view == 1 && !a->aft_view && !a->front_view && !a->cinematic;
 }
 void console_tick(App *a, float dt) {
@@ -110,7 +110,12 @@ static int layer(const ConsoleState *c, int n) {
 static int surface(const App *a, float x, float y, float *u, float *v) {
     const ConsoleState *c = &a->console;
     for (int n = 2; n >= 0; n--) {
-        int i = layer(c, n);
+        // The wearable is painted above the cabin, regardless of which
+        // dash panel was most recently dragged.
+        int i = a->walk.active ? n : layer(c, n);
+        if (a->walk.active && i != 2 &&
+            (a->page != FLIGHT || a->walk.station || a->walk.yard))
+            continue;
         if (c->travel[i] > .1f && glass_uv(a, i, x, y, u, v))
             return c->travel[i] >= .99f && (c->mask & (1 << i)) ? i : -1;
     }
@@ -171,7 +176,7 @@ SDL_Keycode console_hit(App *a, float x, float y) {
             c->hover = 13;
             return SDLK_F1;
         }
-        if (v >= 180 && v <= 246 && u >= 14 && u < 446) {
+        if ((!a->walk.active || a->page == FLIGHT) && v >= 180 && v <= 246 && u >= 14 && u < 446) {
             int n = (int)((u - 14) / 108);
             c->hover = 9 + n;
             return SDLK_5 + n;
@@ -302,7 +307,7 @@ static void projected_panels(const App *a) {
     for (int n = 0; n < 3; n++) {
         int i = layer(c,n);
         if (i == 2) {
-            if (c->travel[i] > 0)
+            if (!a->walk.active && c->travel[i] > 0)
                 wrist_draw(a);
             continue;
         }
@@ -504,9 +509,29 @@ int console_test(void) {
         return 1;
     a.walk.station = true;
     console_tick(&a, .3f);
-    if (wrist_mission_active(&a) || a.console.mask != 7)
+    if (!wrist_mission_active(&a) || a.console.mask != 7)
         return 1;
-    a.walk.station = false;
+    a.console.front = 2;
+    for (int i = 0; i < 3; i++) {
+        a.walk.station = i != 0;
+        a.walk.yard = i == 2;
+        a.walk.yaw = 3.1f;
+        a.walk.z = -6;
+        int first = used;
+        box(280, 205, 1, 1, W);
+        glass_project(&a, 2, first);
+        if (used <= first)
+            return 1;
+        float x = batch[first].x, y = batch[first].y;
+        used = first;
+        if (console_hit(&a, x, y) != SDLK_7)
+            return 1;
+        a.page = HOME;
+        if (console_hit(&a, x, y))
+            return 1;
+        a.page = FLIGHT;
+    }
+    a.walk.station = a.walk.yard = false;
     console_key(&a, SDLK_F1);
     console_tick(&a, .3f);
     a.walk.active = false;
