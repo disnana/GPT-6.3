@@ -11,7 +11,10 @@ sed -n '/^Noto Sans CJK JP Bold/,$p' ../NOTICE.txt > "$out/licenses/Noto.txt"
 test -s "$out/licenses/Noto.txt"
 
 # Resolve transitive UCRT64 imports, leaving Windows system DLLs to the OS.
-queue=("$out/starfall.exe")
+# MSYS2 sdl2-compat uses LoadLibrary, so SDL3 does not appear in PE imports.
+cp /ucrt64/bin/SDL3.dll "$out/"
+pacman -Q "$(pacman -Qoq /ucrt64/bin/SDL3.dll)" > "$out/licenses/packages.txt"
+queue=("$out/starfall.exe" "$out/SDL3.dll")
 shopt -s nocaseglob
 for ((i=0; i<${#queue[@]}; i++)); do
     file=${queue[i]}
