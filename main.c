@@ -182,7 +182,7 @@ static int menus(float t) {
       return 1;
     label(TextFormat("星晶  %d     /     最高討伐数  %d", shards, best), 112,
           837, 22, gold, -1);
-    label("F11    全画面切替     /     0.5.0", 1547, 840, 18, fog, 1);
+    label("F11    全画面切替     /     0.5.1", 1547, 840, 18, fog, 1);
     break;
   }
   case HEROES: {
@@ -623,7 +623,7 @@ static void showcase(int frame) {
     action(&g, 5);
     for (int j = 0; j < 235; j++) {
       if (j == 179)
-        g.rng = frame == 18 ? 10 : frame == 13 ? 1 : 5;
+        g.rng = frame == 18 ? 10 : frame == 13 ? 56 : 5;
       if (j == 217)
         g.mana = 100;
       simulate(&g,
@@ -631,7 +631,7 @@ static void showcase(int frame) {
                        .aim = {1, -4},
                        .attack = 1,
                        .ult = frame == 14 && j == 217,
-                       .smite = frame == 17 && j == 208,
+                       .smite = frame == 17 && j == 194,
                        .sanctuary = j == 178},
                1.f / 60);
     }
@@ -659,7 +659,7 @@ int main(int argc, char **argv) {
 #endif
   boot_begin();
   SetTraceLogCallback(boot_log);
-  TraceLog(LOG_INFO, "GODBREAK 0.5.0 / startup / safe %d", safe_mode);
+  TraceLog(LOG_INFO, "GODBREAK 0.5.1 / startup / safe %d", safe_mode);
   if (!capture)
     load();
   if (safe_mode)

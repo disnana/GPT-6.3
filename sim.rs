@@ -194,8 +194,8 @@ impl Game {
             };
             j
         } else {
-            self.slot = (self.slot + 1) % 88;
-            72 + self.slot as usize
+            self.slot = (self.slot + 1) % 87;
+            73 + self.slot as usize
         };
         self.fx[idx] = Effect {
             a,
@@ -282,6 +282,44 @@ impl Game {
     }
     fn pair(&self, i: usize) -> bool {
         self.relic[i] > 0 && self.relic[i ^ 1] > 0
+    }
+    fn victory(&mut self) {
+        self.timer = 0.;
+        self.condition = 0;
+        if self.raid == 3 {
+            self.gold += 80;
+            self.mana = (self.mana + 35.).min(100.);
+            self.emit(17);
+        }
+        self.phase = 3;
+        for e in &mut self.fx[..72] {
+            if e.kind != 22 {
+                *e = Effect::default();
+            }
+        }
+        self.fx(9, self.god.p, self.god.p, 7., 2.5);
+        self.emit(10);
+        self.shake = 1.;
+    }
+    // Reserve one effect slot for the time stop, even in a full arena.
+    fn slice(&mut self, dt: f32) {
+        self.fx[72].life -= dt;
+        if self.fx[72].life > 0.75 {
+            return;
+        }
+        for j in 0..48 {
+            if self.mob[j].hp > 0. {
+                let p = self.mob[j].p;
+                self.damage(j, self.mob[j].maxhp, false);
+                self.fx(24, p, p, 1.5, 0.55);
+            }
+        }
+        self.damage(48, self.god.maxhp, false);
+        self.judgment = 0;
+        self.mana = self.mana.min(100.);
+        self.check_oath();
+        self.emit(9);
+        self.victory();
     }
     fn power(&self) -> f32 {
         1. + self.r(0) * 0.32 + self.level[0] as f32 * 0.12 + 0.035 * (self.stage - 1) as f32
@@ -683,12 +721,6 @@ impl Game {
         }
         let p = self.hero.p;
         let power = self.power();
-        if i.smite != 0 && self.judgment == 1 {
-            self.judgment = 0;
-            self.inv = self.inv.max(0.65);
-            self.fx(22, p, self.god.p, 6., 1.25);
-            self.emit(21);
-        }
         if i.sanctuary != 0 && self.grace <= 0. {
             self.grace = 12.;
             self.fx(20, p, p, 4.6, 4.);
@@ -874,7 +906,7 @@ impl Game {
         self.reward = (self.reward - dt).max(0.);
         if self.raid == 1 && self.age >= 3. && self.god.hp > 0. {
             // One drop roll on arrival, independent of which type of encounter follows.
-            let drop = self.rand(5) == 0;
+            let drop = self.rand(100) < 99;
             self.emit(16);
             if self.rand(2) == 0 {
                 // The intruder takes the throne. The original boss awards no kill,
@@ -885,11 +917,7 @@ impl Game {
                 self.god.hp = 0.;
                 self.warn = 0.;
                 self.mob.fill(Unit::default());
-                // Keep the player's sanctuary. Refund a judgment still in flight.
                 for e in &mut self.fx {
-                    if e.kind == 22 && e.life > 0.75 {
-                        self.judgment = 1;
-                    }
                     if e.kind != 20 {
                         *e = Effect::default();
                     }
@@ -910,6 +938,11 @@ impl Game {
                 self.fx(11, p, p, 3., 0.75);
             }
             if drop {
+                if self.slayer > 0 {
+                    self.hero.heal(self.hero.maxhp);
+                    self.core.heal(self.core.maxhp);
+                    self.mana = 100.;
+                }
                 self.slayer = (self.slayer + 1).min(3);
                 self.judgment = 1;
                 self.discovery = 4.;
@@ -1066,6 +1099,24 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
     if !matches!(g.phase, 0 | 2 | 3) {
         return;
     }
+    if g.phase == 0 && g.slayer > 0 && g.practice == 0 {
+        if i.smite != 0 && g.judgment == 1 {
+            g.judgment = -1;
+            g.fx[72] = Effect {
+                kind: 22,
+                a: g.hero.p,
+                b: g.god.p,
+                radius: 7.,
+                duration: 1.25,
+                life: 1.25,
+            };
+            g.emit(21);
+        }
+        if g.judgment == -1 {
+            g.slice(dt);
+            return;
+        }
+    }
     g.time += dt;
     g.counter = (g.counter - dt).max(0.);
     g.blessing = (g.blessing - dt).max(0.);
@@ -1124,7 +1175,6 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
                 e.a.add(e.a.towards(g.hero.p), (3. * span).min(e.a.dist(g.hero.p)));
             e.b = e.a;
         }
-        let remaining = e.life;
         let armed = e.duration - e.life >= 0.5;
         let (p, r, k) = (e.a, e.radius, e.kind);
         if g.phase != 0 {
@@ -1141,12 +1191,6 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
             g.hero.hurt(10. + g.stage as f32);
             g.inv = 0.55;
             g.emit(7);
-        }
-        if k == 22 && remaining <= 0.75 && previous_life > 0.75 {
-            let d = g.god.maxhp * (0.20 + 0.10 * g.slayer as f32);
-            g.damage(48, d, false);
-            g.shake = 1.;
-            g.emit(9);
         }
         if k == 20 {
             if g.hero.hp > 0. && g.hero.p.dist(p) < r {
@@ -1224,20 +1268,7 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
             g.check_oath();
         }
         if g.god.hp <= 0. {
-            if g.raid == 3 {
-                g.gold += 80;
-                g.mana = (g.mana + 35.).min(100.);
-                g.emit(17);
-            }
-            g.phase = 3;
-            for e in &mut g.fx[..72] {
-                if e.kind != 22 {
-                    *e = Effect::default();
-                }
-            }
-            g.fx(9, g.god.p, g.god.p, 7., 2.5);
-            g.emit(10);
-            g.shake = 1.;
+            g.victory();
             return;
         }
         g.enemies(dt);
@@ -1474,7 +1505,7 @@ mod tests {
     }
     #[test]
     fn arrival_rolls_once_in_both_variants() {
-        for (seed, raid, drop) in [(1, 2, 0), (2, 3, 0), (5, 2, 1), (10, 3, 1)] {
+        for (seed, raid, drop) in [(56, 2, 0), (289, 3, 0), (5, 2, 1), (10, 3, 1)] {
             let mut g = arrive(seed);
             g.encounter(0.01);
             assert_eq!((g.raid, g.slayer, g.judgment), (raid, drop, drop));
@@ -1503,10 +1534,13 @@ mod tests {
                 0.01,
             );
             if tick == 45 {
+                assert_eq!(g.age, 3.);
                 assert_eq!(g.god.hp, 1050.);
             }
         }
-        assert_eq!((g.god.hp, g.judgment), (735., 0));
+        assert_eq!((g.god.hp, g.judgment), (0., 0));
+        assert_eq!((g.phase, g.kills, g.gold), (3, 1, 202));
+        assert!(g.mob.iter().all(|u| u.hp <= 0.));
         g.advance();
         assert_eq!((g.slayer, g.judgment), (1, 1));
     }
@@ -1736,5 +1770,38 @@ mod tests {
             n += g.raid;
         }
         assert!((4300..4700).contains(&n), "{n}");
+    }
+
+    #[test]
+    fn slicer_drop_rate_and_immortal_boss() {
+        let mut n = 0;
+        for seed in 1..=10000 {
+            n += arrive(seed).slayer;
+        }
+        assert!((9860..9940).contains(&n), "{n}");
+        let mut g = arrive(10);
+        for _ in 0..181 {
+            simulate(&mut g, Input::default(), 0.01);
+        }
+        g.god.hp = 1e20;
+        g.god.maxhp = g.god.hp;
+        g.hero.hp = 1.;
+        g.core.hp = 1.;
+        g.fx(10, g.hero.p, g.hero.p, 5., 0.001);
+        g.fx(10, g.core.p, g.core.p, 5., 0.001);
+        for _ in 0..60 {
+            simulate(
+                &mut g,
+                Input {
+                    smite: 1,
+                    ..Input::default()
+                },
+                0.01,
+            );
+        }
+        assert_eq!(
+            (g.phase, g.god.hp, g.gold, g.core.hp, g.hero.hp),
+            (3, 0., 195, 1., 1.)
+        );
     }
 }

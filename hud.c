@@ -305,7 +305,7 @@ void hud(Game *g, V aim, int autoaim) {
     for (int i = 0; i < 48; i++)
       if (g->mob[i].kind != 9 && g->mob[i].tier == 2 && g->mob[i].hp > 0) {
         plaque(32, 166, 392, 65);
-        label(g->slayer ? "結界貫通中    /    ゴッドスライヤー"
+        label(g->slayer ? "結界貫通中    /    ゴッドスライサー"
                         : "結界  75%軽減   /   金輪の眷属を倒せ",
               48, 185, 20, brass, -1);
         break;
@@ -325,15 +325,15 @@ void hud(Game *g, V aim, int autoaim) {
     Color c = g->judgment ? brass : mist;
     plaque(32, 704, 418, 75);
     gem(54, 726, 9, c);
-    label(TextFormat("ゴッドスライヤー   +%d", g->slayer), 76, 711, 22, c, -1);
-    label(g->judgment ? TextFormat("G  神断   /   最大 HP の %d%%   結界貫通",
-                                   20 + g->slayer * 10)
-                      : "神断 使用済み   /   次戦で再装填",
+    label(TextFormat("ゴッドスライサー   +%d", g->slayer), 76, 711, 22, c, -1);
+    label(g->judgment < 0 ? "時空停止   /   神断発動"
+          : g->judgment   ? "G  神断   /   全敵一撃必殺"
+                          : "次戦で再装填",
           49, 747, 19, c, -1);
     if (g->discovery > 0) {
       plaque(32, 249, 395, 81);
       label("伝説の遺物を獲得", 50, 258, 19, ink, -1);
-      label("ゴッドスライヤー", 50, 284, 29, brass, -1);
+      label("ゴッドスライサー", 50, 284, 29, brass, -1);
       meter(32, 327, 395, 3, g->discovery / 4.f, brass, 1);
     }
   }

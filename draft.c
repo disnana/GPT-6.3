@@ -289,8 +289,8 @@ void collection(Game *g) {
           linked ? aqua : silver, 1);
     label(bonds[j].bonus, 1081, y + 54, 21, linked ? paper : silver, -1);
   }
-  label(g->slayer ? TextFormat("ゴッドスライヤー   +%d     /     結界貫通     "
-                               "G   神断   各戦 1 回       TAB  戻る",
+  label(g->slayer ? TextFormat("ゴッドスライサー   +%d     /     結界貫通     "
+                               "G   神断   全敵一撃必殺       TAB  戻る",
                                g->slayer)
                   : "TAB    戻る",
         800, 844, 22, gold, 0);
