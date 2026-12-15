@@ -8,6 +8,8 @@
 
 [乗員配置](docs/native-crew.jpg) ・ [操縦桿とスロットル](docs/native-grips.jpg) ・ [船内からの視点](docs/native-observer.jpg) ・ [機体正面](docs/native-front.jpg)
 
+**任務表示の切り替え**　[F2 の設定](docs/native-wrist-settings.jpg)で「手元 HUD」を選ぶと、[F6 の操縦席](docs/native-wrist-flight.jpg)で目標・進捗・懸賞情報が[左手元](docs/native-wrist-mission.jpg)に移ります。初期設定は前方表示です。
+
 ![左手元の投影パネル](docs/native-palm.jpg)
 
 [操縦席での操作と戦闘を見る（18秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-flight.mp4) ・ [立体スイッチ](docs/native-switch.jpg) ・ [空中表示](docs/native-glass.jpg) ・ [副画面](docs/native-telemetry.jpg)

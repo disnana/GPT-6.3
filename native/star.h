@@ -88,7 +88,7 @@ int ftl_cost(int drive);
 void hull_damage(Game *g, float damage);
 void damage_unit(Game *g, int index, float amount);
 bool project(const Game *g, Vec p, float *x, float *y, float *depth); // false if behind
-void hud(const Game *g, int view, int range);                         // view 1 cockpit, range meters
+void hud(const Game *g, int view, int range, bool show_mission);      // view 1 cockpit, range meters
 void audio_init(void);
 void audio_update(const Game *game, float volume); // NULL menu
 enum {

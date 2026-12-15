@@ -350,7 +350,7 @@ static void heading(const Game *g) {
     middle(800, 83, 17, g->assist ? GOLD : MUTED, g->assist ? "L   自動操縦中" : "L   自動操縦");
 }
 
-void hud(const Game *g, int view, int range) {
+void hud(const Game *g, int view, int range, bool show_mission) {
     if (view == 1)
         cockpit();
     if (g->hurt > 0) {
@@ -387,22 +387,24 @@ void hud(const Game *g, int view, int range) {
         plot(g, range);
     }
     char buf[96];
-    const char *jobs[] = {"救難艇を回収し敵を一掃", "敵部隊の殲滅", "母船を護衛し敵を一掃"};
-    panel(55, 43, 378, 149, GOLD);
-    snprintf(buf, sizeof buf, "MISSION   /   0%d       %02d:%02d", g->mission + 1, (int)g->time / 60,
-             (int)g->time % 60);
-    text(76, 56, 17, GOLD, buf);
-    text(76, 84, 24, PAPER, jobs[g->mission]);
-    snprintf(buf, sizeof buf, "残敵  %02d      撃墜  %02d", enemies, g->kills);
-    text(76, 125, 18, CYAN, buf);
-    if (g->mission == 0) {
-        snprintf(buf, sizeof buf, "救助  %d / 3    接近 36 m", g->rescued);
-        text(76, 153, 17, MUTED, buf);
-    } else if (g->mission == 2 && carrier) {
-        text(76, 153, 17, MUTED, "母船");
-        bar(133, 162, 262, carrier->hp, carrier->hp < 30 ? RED : BLUE);
-    } else
-        text(76, 153, 17, MUTED, "全機撃破で任務完了");
+    if (show_mission) {
+        const char *jobs[] = {"救難艇を回収し敵を一掃", "敵部隊の殲滅", "母船を護衛し敵を一掃"};
+        panel(55, 43, 378, 149, GOLD);
+        snprintf(buf, sizeof buf, "MISSION   /   0%d       %02d:%02d", g->mission + 1, (int)g->time / 60,
+                 (int)g->time % 60);
+        text(76, 56, 17, GOLD, buf);
+        text(76, 84, 24, PAPER, jobs[g->mission]);
+        snprintf(buf, sizeof buf, "残敵  %02d      撃墜  %02d", enemies, g->kills);
+        text(76, 125, 18, CYAN, buf);
+        if (g->mission == 0) {
+            snprintf(buf, sizeof buf, "救助  %d / 3    接近 36 m", g->rescued);
+            text(76, 153, 17, MUTED, buf);
+        } else if (g->mission == 2 && carrier) {
+            text(76, 153, 17, MUTED, "母船");
+            bar(133, 162, 262, carrier->hp, carrier->hp < 30 ? RED : BLUE);
+        } else
+            text(76, 153, 17, MUTED, "全機撃破で任務完了");
+    }
     Color c = target ? color_of(target->kind) : CYAN;
     panel(1205, 43, 340, 149, c);
     text(1226, 56, 17, c, "TARGET    /    TAB  切替");

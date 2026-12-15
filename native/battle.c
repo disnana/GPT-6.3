@@ -468,6 +468,8 @@ void battle_hud(App *a) {
     }
     if (b->boss >= 0)
         boss_overlay(g, b);
+    if (wrist_mission_active(a))
+        return;
     box(54, 42, 380, 151, INK);
     box(54, 42, 4, 151, GOLD);
     text(76, 56, 23, GOLD, title);

@@ -440,7 +440,11 @@ static void flight_view(App *a) {
                        : "F4   視点固定       F10   席を離れる       飛行継続中");
     } else {
         bool overlay = a->console.travel[0] > 0 || a->console.travel[1] > 0;
-        hud(&a->g, overlay ? 4 : cabin ? 5 : a->p.view, (int[]){300, 600, 1200, 0}[a->p.range]);
+        hud(&a->g,
+            overlay ? 4
+            : cabin ? 5
+                    : a->p.view,
+            (int[]){300, 600, 1200, 0}[a->p.range], !a->mode && !wrist_mission_active(a));
         if (!overlay)
             instruments(a);
         else {
@@ -660,6 +664,43 @@ static bool gallery(App *a) {
         simulate(&demo, (Input){.throttle = 1, .strafe = .42f}, 1.f / 120);
     if (!frame(&demo, "realflight.ppm"))
         return false;
+    command(&demo, SDLK_F2);
+    command(&demo, SDLK_END);
+    command(&demo, SDLK_UP);
+    command(&demo, SDLK_RETURN);
+    if (!demo.p.wrist_mission || !frame(&demo, "wrist-settings.ppm"))
+        return false;
+    command(&demo, SDLK_ESCAPE);
+    command(&demo, SDLK_ESCAPE);
+    demo.time += 1;
+    console_tick(&demo, .25f);
+    if (!wrist_mission_active(&demo) || demo.console.mask != 4 || !frame(&demo, "wrist-flight.ppm"))
+        return false;
+    command(&demo, SDLK_F4);
+    demo.look_yaw = -.475f;
+    demo.look_pitch = -.1f;
+    demo.helm.zoom = .78f;
+    if (!frame(&demo, "wrist-mission.ppm"))
+        return false;
+    command(&demo, SDLK_F4);
+    command(&demo, SDLK_F1);
+    console_tick(&demo, .3f);
+    if (demo.console.mask || !wrist_mission_active(&demo))
+        return false;
+    command(&demo, SDLK_F5);
+    console_tick(&demo, .25f);
+    if (wrist_mission_active(&demo))
+        return false;
+    command(&demo, SDLK_F6);
+    console_tick(&demo, .25f);
+    if (demo.console.mask != 4)
+        return false;
+    command(&demo, SDLK_HOME);
+    console_tick(&demo, .25f);
+    if (demo.console.mask || wrist_mission_active(&demo))
+        return false;
+    demo.p.wrist_mission = 0;
+    command(&demo, SDLK_F6);
     command(&demo, SDLK_F4);
     demo.look_pitch = -.83f;
     if (!frame(&demo, "grips.ppm"))

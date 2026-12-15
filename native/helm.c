@@ -25,6 +25,12 @@ typedef struct {
 static Glass glass(const App *a, int side) {
     float t = a->console.travel[side], f = t * t * (3 - 2 * t), sign = side ? 1 : -1;
     if (side == 2) {
+        // Keep the mission display clear of the reticle at every base FOV.
+        if (wrist_mission_active(a)) {
+            float base = a->g.focal / (a->free_look ? 1 + a->helm.zoom : 1);
+            float z = .52f * fmaxf(1, base) / 730;
+            return (Glass){-.27f, z, .14f, .00047f, -.116f - (1 - f) * .28f, .18f + .48f * (1 - f), 130};
+        }
         // A small 21.6 by 12.2 cm projector near the left armrest.
         return (Glass){-.187f, .52f, .22f, .00047f, -.104f - (1 - f) * .28f, .26f + .48f * (1 - f), 130};
     }
@@ -40,7 +46,7 @@ bool glass_uv(const App *a, int side, float x, float y, float *u, float *v) {
     float t = (b.z - b.tilt * b.x - b.slope * b.y) / den;
     *u = 230 + (d.x * t - b.x) / b.scale;
     *v = b.half - (d.y * t - b.y) / (b.scale * (.3f + .7f * a->console.travel[side]));
-    return *u >= 0 && *u < 460 && *v >= 0 && *v < 2 * b.half;
+    return *u >= 0 && *u < 460 && *v >= (side == 2 ? -wrist_height(a) : 0) && *v < 2 * b.half;
 }
 void glass_project(const App *a, int side, int first) {
     Glass b = glass(a, side);

@@ -100,6 +100,34 @@ static void mark(const Game *g, int id, Color tint) {
     disk(x, y, 2.6f, tint);
 }
 
+void wrist_bounty(const App *a, char *title, size_t cap, char *detail, size_t length) {
+    const bountyState *b = &a->bounty;
+    const Game *g = &a->g;
+    const char *name = names[b->alias][english];
+    bool verified = b->scan >= 1;
+    snprintf(title, cap, english ? "BOUNTY    %s     %d CR" : "懸賞首    %s     %d CR", name, b->price);
+    if (b->down) {
+        snprintf(detail, length, "%s",
+                 verified ? (english ? "Finish mission to collect" : "討伐済み   任務成功で精算")
+                          : (english ? "No scan before kill" : "識別前に撃破   報酬なし"));
+    } else {
+        int d = (int)ceilf(distance_m(g, b->target));
+        if (verified)
+            snprintf(detail, length,
+                     english ? "Verified    Destroy target   %d m" : "識別済み   撃破せよ   %d m", d);
+        else if (g->target != b->target)
+            snprintf(detail, length,
+                     english ? "TAB ×%d    Select target   %d m" : "TAB ×%d   標的を選択   %d m",
+                     tabs_to(g, b->target), d);
+        else if (d > range_m)
+            snprintf(detail, length,
+                     english ? "SPACE    Close to 450 m    %d m" : "SPACE   450 m 以内に接近   %d m", d);
+        else
+            snprintf(detail, length,
+                     english ? "Hold SPACE  1s to scan     %d%%" : "SPACE 長押し   1 秒で識別    %d%%",
+                     (int)(100 * b->scan));
+    }
+}
 void bounty_hud(App *a) {
     const bountyState *b = &a->bounty;
     const Game *g = &a->g;
@@ -128,30 +156,11 @@ void bounty_hud(App *a) {
     if (a->page != FLIGHT)
         return;
     Color tint = verified ? mint : b->down ? dim : gold;
-    snprintf(title, sizeof title, english ? "BOUNTY    %s     %d CR" : "懸賞首    %s     %d CR", name,
-             b->price);
-    if (b->down) {
-        snprintf(detail, sizeof detail, "%s",
-                 verified ? (english ? "Finish mission to collect" : "討伐済み   任務成功で精算")
-                          : (english ? "No scan before kill" : "識別前に撃破   報酬なし"));
-    } else {
-        int d = (int)ceilf(distance_m(g, b->target));
+    if (!b->down)
         mark(g, b->target, tint);
-        if (verified)
-            snprintf(detail, sizeof detail,
-                     english ? "Verified    Destroy target   %d m" : "識別済み   撃破せよ   %d m", d);
-        else if (g->target != b->target)
-            snprintf(detail, sizeof detail,
-                     english ? "TAB ×%d    Select target   %d m" : "TAB ×%d   標的を選択   %d m",
-                     tabs_to(g, b->target), d);
-        else if (d > range_m)
-            snprintf(detail, sizeof detail,
-                     english ? "SPACE    Close to 450 m    %d m" : "SPACE   450 m 以内に接近   %d m", d);
-        else
-            snprintf(detail, sizeof detail,
-                     english ? "Hold SPACE  1s to scan     %d%%" : "SPACE 長押し   1 秒で識別    %d%%",
-                     (int)(100 * b->scan));
-    }
+    if (wrist_mission_active(a))
+        return;
+    wrist_bounty(a, title, sizeof title, detail, sizeof detail);
     box(55, 326, 374, 66, 0x031123df);
     box(55, 326, 3, 66, tint);
     text(71, 332, 17, tint, title);

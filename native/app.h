@@ -26,6 +26,7 @@ typedef struct {
     int estate, staff, claims, drive, route, chapter;
     int realistic, detailed, fov, adaptive, preload, structures;
     int seat[3];
+    int wrist_mission;
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -35,7 +36,7 @@ typedef struct {
 typedef struct {
     int mask, hover, pressed;
     float travel[3], spring;
-    bool pointer;
+    bool pointer, wrist_auto, wrist_manual;
 } ConsoleState;
 typedef struct {
     enum Page page;
@@ -104,6 +105,9 @@ bool read_godot(Profile *, const char *);
 int import_profile(const char *);
 int import_test(void);
 void telemetry_sample(App *);
+bool wrist_mission_active(const App *);
+void wrist_contract(const App *, char *, size_t);
+void wrist_bounty(const App *, char *, size_t, char *, size_t);
 void console_tick(App *, float);
 bool console_key(App *, SDL_Keycode);
 SDL_Keycode console_hit(App *, float, float);

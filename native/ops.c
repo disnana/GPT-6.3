@@ -190,6 +190,7 @@ void instruments(App *a) {
     char buf[128];
     snprintf(buf, sizeof buf, "U  %s   %.1f s     Z  %s", skills[a->g.model], a->g.skill_cd,
              a->g.order ? "集中" : "迎撃");
-    box(55, 425, 374, 33, 0x061422db);
-    text(67, 431, 17, 0x8aeafaff, buf);
+    float y = wrist_mission_active(a) ? 56 : 425;
+    box(55, y, 374, 33, 0x061422db);
+    text(67, y + 6, 17, 0x8aeafaff, buf);
 }

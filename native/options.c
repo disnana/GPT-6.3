@@ -30,14 +30,16 @@ static const Setting controls[] = {
     {"読み込み範囲", "機体の細部と船内データの先読み範囲です。敵を探知できる距離は変わりません。", 0, 3},
     {"画質調整", "自動では目標FPSを優先し、指定した画質を上限に描画負荷を調整します。", 0, 1},
     {"建物・船内", "港の建物、外壁、船内設備の立体表現を切り替えます。", 0, 1},
+    {"操縦席の任務表示", "F6 の操縦席で任務情報を手元に移します。F1 で手元 HUD を開閉できます。", 0, 1},
 };
-enum { PRELOAD = 15, ADAPTIVE = 16, STRUCTURES = 17, EXIT_ROW = 18 };
+enum { PRELOAD = 15, ADAPTIVE = 16, STRUCTURES = 17, WRIST_MISSION = 18, EXIT_ROW = 19 };
 static const int fps[] = {60, 120, 240, 0, 30, 90, 100, 144, 165};
 static const int order[] = {4, 0, 5, 6, 1, 7, 8, 2, 3};
 static int *field(Profile *p, int i) {
-    int *values[] = {&p->realistic, &p->view,  &p->detailed, &p->fov,     &p->sensitivity, &p->range,
-                     &p->volume,    &p->music, &p->effects,  &p->vsync,   &p->limit,       &p->aa,
-                     &p->quality,   &p->glow,  &p->motion,   &p->preload, &p->adaptive,    &p->structures};
+    int *values[] = {&p->realistic, &p->view,     &p->detailed,   &p->fov,          &p->sensitivity,
+                     &p->range,     &p->volume,   &p->music,      &p->effects,      &p->vsync,
+                     &p->limit,     &p->aa,       &p->quality,    &p->glow,         &p->motion,
+                     &p->preload,   &p->adaptive, &p->structures, &p->wrist_mission};
     return values[i];
 }
 static const char *display(int i, int n, char *s) {
@@ -65,6 +67,8 @@ static const char *display(int i, int n, char *s) {
         break;
     case 11:
         return (const char *[]){"オフ", "MSAA 2x", "MSAA 4x"}[n];
+    case WRIST_MISSION:
+        return english ? (n ? "Wrist HUD" : "Forward HUD") : (n ? "手元 HUD" : "前方 HUD");
     case STRUCTURES:
         return english ? (n ? "Detailed" : "Simple") : (n ? "精密" : "簡易");
     case PRELOAD:
@@ -109,8 +113,9 @@ static void adjust(App *a, int delta) {
 }
 // Keep public row indices stable even when adding controls below the two columns.
 static int next_row(int i, int delta) {
-    static const int sequence[] = {0,       1, 2,  STRUCTURES, 3,  4,  5,  6,        7,       8,
-                                   PRELOAD, 9, 10, 11,         12, 13, 14, ADAPTIVE, EXIT_ROW};
+    static const int sequence[] = {
+        0,  1,  2,        STRUCTURES,    3,       4, 5, 6, 7, 8, PRELOAD, 9, 10, 11, 12,
+        13, 14, ADAPTIVE, WRIST_MISSION, EXIT_ROW};
     for (int j = 0; j <= EXIT_ROW; j++)
         if (sequence[j] == i)
             return sequence[(j + delta + EXIT_ROW + 1) % (EXIT_ROW + 1)];
@@ -135,7 +140,7 @@ void options_key(App *a, SDL_Keycode key) {
         else if (i == PRELOAD || i == ADAPTIVE)
             select_row(a, i == PRELOAD ? ADAPTIVE : PRELOAD);
         else
-            select_row(a, i == EXIT_ROW ? 0 : i < 3 ? (i + 1) % 3 : i < 9 ? i + 6 : i - 6);
+            select_row(a, i >= WRIST_MISSION ? 0 : i < 3 ? (i + 1) % 3 : i < 9 ? i + 6 : i - 6);
         break;
     case SDLK_HOME:
         select_row(a, 0);
@@ -169,15 +174,20 @@ static void heading(const char *title, const char *subtitle, bool selected) {
     box(1314, 69, 190, 60, selected ? 0x1a5266ff : INK);
     centered(1409, 85, 22, selected ? PAPER : CYAN, "ESC     戻る");
 }
-// The three wide selectors share their hit geometry with the compact rows.
+// Drawing and pointer hit testing share the same tile geometry.
 static SDL_Rect tile(int i) {
+    if (i == WRIST_MISSION)
+        return (SDL_Rect){96, 709, 1408, 50};
     if (i < 3 || i == STRUCTURES)
         return (SDL_Rect){96 + (i == STRUCTURES ? 3 : i) * 356, 164, 340, 112};
     int column = i >= PRELOAD ? i - PRELOAD : (i - 3) / 6;
     int row = i >= PRELOAD ? 6 : (i - 3) % 6;
     return (SDL_Rect){96 + 717 * column, 324 + 55 * row, 691, 50};
 }
+static int control_left(SDL_Rect r, int i) { return i < 3 || i == STRUCTURES ? r.x + 35 : r.x + r.w - 286; }
 static const char *top_label(const App *a, int i) {
+    if (i == WRIST_MISSION && english)
+        return "Cockpit mission display";
     if (i == STRUCTURES && english)
         return "Architecture";
     if (i == 12 && a->p.adaptive)
@@ -191,6 +201,8 @@ static const char *top_label(const App *a, int i) {
 }
 static const char *hint(const App *a) {
     int i = a->row;
+    if (i == WRIST_MISSION && english)
+        return "Move mission details to your wrist in the F6 cockpit view. Press F1 to toggle the wrist HUD.";
     if (i == EXIT_ROW)
         return english ? "Return to the previous screen." : "前の画面に戻ります。";
     if (i == STRUCTURES && english)
@@ -225,7 +237,7 @@ void options_draw(App *a) {
             text(x, y - 36, 18, GOLD,
                  i == 3 ? (english ? "Controls and sound" : "操作と音量") : "映像と演出");
         text(x + 23, y + (featured ? 13 : 10), featured ? 19 : 20, active ? CYAN : PAPER, top_label(a, i));
-        int left = x + (featured ? 35 : 405), right = x + r.w - 35;
+        int left = control_left(r, i), right = x + r.w - 35;
         int baseline = y + (featured ? 46 : 7);
         char tmp[32];
         centered((left + right) * .5f, baseline, featured ? 29 : 21, GOLD, display(i, value, tmp));
@@ -236,9 +248,9 @@ void options_draw(App *a) {
         for (int j = 0; j < count; j++)
             box(left + 26 + j * step, y + r.h - 10, step - 3, 3, j <= pos - c->min ? CYAN : 0x395273ff);
     }
-    box(96, 718, 1408, 64, INK);
-    text(122, 735, 21, PAPER, hint(a));
-    text(99, 814, 19, CYAN,
+    box(96, 774, 1408, 58, INK);
+    text(122, 788, 21, PAPER, hint(a));
+    text(99, 849, 19, CYAN,
          english
              ? "UP / DOWN    Select      LEFT / RIGHT    Adjust      TAB    Switch column      F3    "
                "Language      F11    Fullscreen"
@@ -371,7 +383,7 @@ void options_tap(App *a, float x, float y, bool press) {
         select_row(a, i);
         if (!press)
             return;
-        float left = r.x + (i < 3 || i == STRUCTURES ? 35 : 405), right = r.x + r.w - 35;
+        float left = control_left(r, i), right = r.x + r.w - 35;
         if (x < left - 35)
             return;
         if (x < left + 26 || x >= right - 26)
@@ -434,6 +446,12 @@ int options_test(void) {
     options_key(&a, SDLK_TAB);
     options_key(&a, SDLK_RETURN);
     if (a.p.preload != 1 || a.p.adaptive != 1 || a.row != ADAPTIVE)
+        return 1;
+    options_key(&a, SDLK_DOWN);
+    if (a.row != WRIST_MISSION)
+        return 1;
+    options_key(&a, SDLK_RETURN);
+    if (!a.p.wrist_mission)
         return 1;
     options_key(&a, SDLK_DOWN);
     return a.row != EXIT_ROW;

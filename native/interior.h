@@ -28,6 +28,7 @@ void glass_project(const App *, int, int);
 bool glass_uv(const App *, int, float, float, float *, float *);
 int helm_test(void);
 
+float wrist_height(const App *);
 void wrist_draw(const App *);
 
 typedef struct {

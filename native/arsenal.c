@@ -435,8 +435,9 @@ void arsenal_hud(App *a) {
                  english ? "BANK  %d    /    HEAT  %.0f%%    /    ARC  %.0f%%"
                          : "装備  %d    /    熱量  %.0f%%    /    放電  %.0f%%",
                  s->selected + 1, g->heat, s->charge);
-        box(55, 555, 374, 37, 0x031123de);
-        text(68, 562, 17, g->heat > 80 ? amber : cyan, line);
+        float y = wrist_mission_active(a) ? 96 : 555;
+        box(55, y, 374, 37, 0x031123de);
+        text(68, y + 7, 17, g->heat > 80 ? amber : cyan, line);
         return;
     }
     char buf[128];

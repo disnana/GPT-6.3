@@ -27,18 +27,39 @@ void telemetry_sample(App *a) {
     t->count = SDL_min(100, t->count + 1);
     t->time = fmaxf(t->time + .1f, g->time + .001f);
 }
+bool wrist_mission_active(const App *a) {
+    return a->p.wrist_mission && a->page == FLIGHT && a->p.view == 1 && !a->aft_view && !a->front_view &&
+           !a->cinematic && !a->walk.active;
+}
 void console_tick(App *a, float dt) {
     ConsoleState *c = &a->console;
+    bool show = wrist_mission_active(a);
+    if (show != c->wrist_auto) {
+        if (show) {
+            c->wrist_manual = (c->mask & 4) != 0;
+            c->mask |= 4;
+        } else if (!c->wrist_manual) {
+            c->mask &= ~4;
+            c->travel[2] = 0;
+            c->hover = 0;
+        }
+        c->wrist_auto = show;
+    }
     c->spring = fmaxf(0, c->spring - dt);
     for (int i = 0; i < 3; i++) {
         float v = c->travel[i];
-        c->travel[i] = SDL_clamp(v + dt * ((c->mask & (1 << i)) ? 5.f : -6.5f), 0, 1);
+        bool visible = c->mask & (1 << i);
+        if (i == 2 && show && (c->mask & 1))
+            visible = false;
+        c->travel[i] = SDL_clamp(v + dt * (visible ? 5.f : -6.5f), 0, 1);
     }
 }
 bool console_key(App *a, SDL_Keycode k) {
     ConsoleState *c = &a->console;
     int next = c->mask;
-    if (k == SDLK_F1)
+    if (k == SDLK_F1 && wrist_mission_active(a) && (next & 1))
+        next = (next & ~1) | 4;
+    else if (k == SDLK_F1)
         next ^= 4;
     else if (k >= SDLK_5 && k <= SDLK_8 && ((next & 4) || a->p.seat[2] == 3)) {
         a->g.priority = k - SDLK_5;
@@ -64,6 +85,8 @@ bool console_key(App *a, SDL_Keycode k) {
         return false;
     }
     audio_event(next > c->mask ? SOUND_DEPLOY : SOUND_RETRACT);
+    if (c->wrist_auto && !(next & 4))
+        c->wrist_manual = false;
     c->mask = next;
     c->hover = 0;
     a->cinematic = a->front_view = false;
@@ -76,7 +99,7 @@ SDL_Keycode console_hit(App *a, float x, float y) {
     if (c->travel[2] > .1f && glass_uv(a, 2, x, y, &sx, &sy)) {
         if (c->travel[2] < .99f || !(c->mask & 4))
             return 0;
-        if (sx >= 395 && sy < 56) {
+        if (sx >= 395 && sy >= 0 && sy < 56) {
             c->hover = 13;
             return SDLK_F1;
         }
@@ -335,6 +358,28 @@ int console_test(void) {
         SDL_Keycode k = console_hit(&a, batch[first].x, batch[first].y);
         used = first;
         if (k != SDLK_5 + n || !console_key(&a, k) || a.g.priority != n)
+            return 1;
+    }
+    a.page = FLIGHT;
+    a.p.view = a.p.wrist_mission = 1;
+    a.g.focal = 730;
+    console_tick(&a, .25f);
+    console_key(&a, SDLK_LEFTBRACKET);
+    console_tick(&a, .25f);
+    if (a.console.travel[2] || !a.console.travel[0])
+        return 1;
+    console_key(&a, SDLK_F1);
+    console_tick(&a, .25f);
+    if (a.console.travel[0] || !a.console.travel[2])
+        return 1;
+    // Text above the switch must not activate the close button through the glass.
+    for (int i = 0; i < 2; i++) {
+        int first = used;
+        box(416, i ? 24 : -92, 1, 1, 0xffffffff);
+        glass_project(&a, 2, first);
+        float x = batch[first].x, y = batch[first].y, u, v;
+        used = first;
+        if (!glass_uv(&a, 2, x, y, &u, &v) || console_hit(&a, x, y) != (i ? SDLK_F1 : 0))
             return 1;
     }
     return 0;

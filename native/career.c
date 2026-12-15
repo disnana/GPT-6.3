@@ -310,6 +310,19 @@ void career_draw(App *a) {
                 "戻る");
 }
 
+void wrist_contract(const App *a, char *out, size_t size) {
+    int i = a->p.deal;
+    const char *names[] = {"Free", "Small crew", "Unscathed", "Warp", "Solo", "Express"};
+    char state[64];
+    if (i == 3)
+        snprintf(state, sizeof state, "%d / 2", SDL_min(a->career.jumps, 2));
+    else if (i == 5)
+        snprintf(state, sizeof state, "%.1f s", fmaxf(0, 45 - a->g.time));
+    else
+        snprintf(state, sizeof state, "%s",
+                 eligible(a, i) ? (english ? "Met" : "条件達成中") : (english ? "Unmet" : "条件未達"));
+    snprintf(out, size, "%s  +%d%%    %s", english ? names[i] : deals[i], rate(&a->p, i), state);
+}
 void career_hud(App *a) {
     const careerState *c = &a->career;
     int i = a->p.deal;
@@ -320,7 +333,7 @@ void career_hud(App *a) {
             label(96, 463, 19, GOLD, "精算済み    %d 波    /    合計 %d CR", c->wave_paid, c->payout);
         else
             label(96, 463, 19, GOLD, "%s   +%d CR      初回 +%d CR", deals[i], c->premium, c->first);
-    } else if (a->page == FLIGHT && a->mode != 1 && i) {
+    } else if (a->page == FLIGHT && !wrist_mission_active(a) && a->mode != 1 && i) {
         char state[64];
         if (i == 3)
             snprintf(state, sizeof state, "%d / 2 回", SDL_min(c->jumps, 2));
