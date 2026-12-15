@@ -23,7 +23,10 @@ static const Console consoles[] = {
     {-7.4f, 5, 1, "ギルド", "Guild"},   {7.4f, -3, 2, "格納庫", "Fleet"},   {7.4f, 5, 6, "居住区", "Crew"},
 };
 
-static const Console *focus(const Walk *w) {
+static float console_z(const Console *c, float extra) { return c->z - (c == &consoles[3] ? extra : 0); }
+static const Console *focus(const App *a) {
+    const Walk *w = &a->walk;
+    float extra = deck_extension(a->p.model);
     float nearest = 2.2f;
     const Console *best = NULL;
     for (int i = w->station ? 4 : 0; i < (w->station ? 9 : 4); ++i) {
@@ -32,7 +35,7 @@ static const Console *focus(const Walk *w) {
         // prompt until the pilot actually turns back across the threshold.
         if (c->op == DOOR && cosf(w->yaw) > -.55f)
             continue;
-        float x = c->x - w->x, z = c->z - w->z, d = hypotf(x, z);
+        float x = c->x - w->x, z = console_z(c, extra) - w->z, d = hypotf(x, z);
         if (d <= nearest && (d < .35f || x * sinf(w->yaw) + z * cosf(w->yaw) > .55f * d)) {
             best = c;
             nearest = d;
@@ -46,16 +49,24 @@ void walk_enter(App *a, bool docked) {
     a->notice_until = 0;
 }
 
-static void move(Walk *w, float forward, float strafe, float dt) {
+static void move(Walk *w, float extra, float forward, float strafe, float dt) {
     float s = sinf(w->yaw), c = cosf(w->yaw);
     float blend = w->station ? SDL_clamp((w->z + 10.9f) * .5f, 0, 1) : 0;
     float speed = 3.7f + 1.3f * blend * blend * (3 - 2 * blend);
     float step = dt * speed / fmaxf(1, hypotf(forward, strafe));
     float wall = w->station ? 7.f : 2.35f;
-    float seam = w->station ? -10.9f : -5.f;
+    float seam = w->station ? -10.9f : -5.f - extra;
     float rear = seam + (w->station ? 1.f : .48f);
     float x = SDL_clamp(w->x + (s * forward + c * strafe) * step, -wall, wall);
     float z = w->z + (c * forward - s * strafe) * step;
+    // The bridge narrows at its aft machinery bulkhead. Slide along
+    // the wall until clear instead of snapping the pilot to the aisle.
+    if (extra && !w->station) {
+        if (w->z < -4.36f)
+            x = SDL_clamp(x, -1.29f, 1.29f);
+        if (fabsf(x) > 1.29f)
+            z = fmaxf(z, -4.36f);
+    }
     // The two room frames share a sill and differ by half a turn. Preserve
     // lateral displacement, view direction, and the remainder of this step.
     bool doorway = w->docked && fabsf(x) < 1.15f;
@@ -75,7 +86,7 @@ static void move(Walk *w, float forward, float strafe, float dt) {
     w->z = z;
     if (doorway && w->z < seam) {
         w->x = -w->x;
-        w->z = -15.9f - w->z;
+        w->z = -15.9f - extra - w->z;
         w->yaw = remainderf(w->yaw + PI_F, 2 * PI_F);
         w->station = !w->station;
         audio_event(SOUND_SEAL);
@@ -92,7 +103,7 @@ void walk_tick(App *a, float dx, float dy, float forward, float strafe, float dt
     w->pitch = SDL_clamp(w->pitch - dy * gain, -1.28f, 1.28f);
     while (dt > 0) {
         float step = fminf(dt, 1.f / 60.f);
-        move(w, forward, strafe, step);
+        move(w, deck_extension(a->p.model), forward, strafe, step);
         dt -= step;
     }
 }
@@ -105,7 +116,7 @@ void walk_key(App *a, SDL_Keycode key) {
         w->active = false;
         return;
     }
-    const Console *c = key == SDLK_ESCAPE ? &consoles[4] : focus(w);
+    const Console *c = key == SDLK_ESCAPE ? &consoles[4] : focus(a);
     if ((key != SDLK_ESCAPE && key != SDLK_e) || !c)
         return;
     if (c->op != DOOR)
@@ -114,7 +125,7 @@ void walk_key(App *a, SDL_Keycode key) {
         w->active = false;
     } else if (c->op == DOOR) {
         if (w->docked) {
-            w->yaw = atan2f(-w->x, c->z - w->z - .3f);
+            w->yaw = atan2f(-w->x, console_z(c, deck_extension(a->p.model)) - w->z - .3f);
             w->pitch = 0;
         }
     } else if (w->docked) {
@@ -130,8 +141,10 @@ static void center(float x, float y, int size, Color color, const char *s) {
     text(x - measure(size, s) * .5f, y, size, color, s);
 }
 
-static void plan(const Walk *w, const Console *selected) {
-    const float cx = 1438, cy = 148, k = w->station ? 8.f : 17.f;
+static void plan(const App *a, const Console *selected) {
+    const Walk *w = &a->walk;
+    float extra = w->station ? 0 : deck_extension(a->p.model);
+    const float cx = 1438, k = w->station ? 8.f : 170.f / (10 + extra), cy = 148 - extra * .5f * k;
     float x = (w->station ? 8.f : 3.2f) * k, y = (w->station ? 11.f : 5.f) * k;
     box(1320, 38, 236, 220, INK);
     box(cx - x, cy - y, 2 * x, 2 * y, 0x133554b0);
@@ -139,9 +152,14 @@ static void plan(const Walk *w, const Console *selected) {
     box(cx - x, cy + y, 2 * x, 1, DIM);
     box(cx - x, cy - y, 1, 2 * y, DIM);
     box(cx + x, cy - y, 1, 2 * y, DIM);
+    if (extra > 0) {
+        float half = 1.55f * k;
+        box(cx - half, cy + y, 2 * half, extra * k, 0x245465ff);
+        box(cx - half, cy + y + extra * k, 2 * half, 1, DIM);
+    }
     for (int i = w->station ? 4 : 0; i < (w->station ? 9 : 4); i++) {
         const Console *c = &consoles[i];
-        float px = cx + c->x * k, py = cy - c->z * k;
+        float px = cx + c->x * k, py = cy - console_z(c, extra) * k;
         Color ink = c == selected ? GOLD : WHITE;
         disk(px, py, 3.5f, ink);
         const char *name = L(c->jp, c->en);
@@ -161,8 +179,8 @@ void walk_hud(App *a) {
     const Walk *w = &a->walk;
     if (!w->active || a->op)
         return;
-    const Console *c = focus(w);
-    plan(w, c);
+    const Console *c = focus(a);
+    plan(a, c);
     box(46, 40, 368, 79, INK);
     box(46, 40, 3, 79, AQUA);
     text(65, 49, 20, AQUA,
@@ -212,6 +230,26 @@ void walk_hud(App *a) {
 int walk_test(void) {
     App a = {.preview = true, .page = HOME};
     Walk *w = &a.walk;
+    for (int i = 0; i < 5; i++) {
+        a.p.model = i;
+        float extra = deck_extension(i);
+        walk_enter(&a, true);
+        w->yaw = PI_F;
+        walk_tick(&a, 0, 0, 1, 0, (7.94f + extra) / 3.7f);
+        if (w->station || focus(&a) != &consoles[3])
+            return 1;
+        walk_tick(&a, 0, 0, 1, 0, .03f);
+        if (!w->station || fabsf(w->z + 10.849f) > .005f)
+            return 1;
+        walk_tick(&a, 0, 0, -1, 0, .03f);
+        if (w->station || fabsf(w->z + 4.94f + extra) > .005f)
+            return 1;
+        walk_enter(&a, false);
+        walk_tick(&a, 0, 0, -1, 0, 7);
+        if (w->station || fabsf(w->z + 4.52f + extra) > .005f)
+            return 1;
+    }
+    a.p.model = 1;
     walk_enter(&a, true);
     walk_key(&a, SDLK_e);
     if (w->active)
@@ -222,13 +260,13 @@ int walk_test(void) {
         return 1;
     w->z = -4.99f;
     w->yaw = PI_F;
-    if (focus(w) != &consoles[3])
+    if (focus(&a) != &consoles[3])
         return 1;
     walk_tick(&a, 0, 0, 1, 0, .01f);
-    if (!w->station || focus(w))
+    if (!w->station || focus(&a))
         return 1;
     w->yaw = PI_F;
-    if (focus(w) != &consoles[4])
+    if (focus(&a) != &consoles[4])
         return 1;
     walk_enter(&a, true);
     // Cross the same sill off-centre in both directions, including overshoot.

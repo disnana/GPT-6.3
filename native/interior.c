@@ -89,16 +89,82 @@ static void console(Wall w, Color c, float t) {
     panel(w, 0, 2.16f, .27f, 2.18f, .13f, .56f, PLATE);
     panel(w, 0, 2.12f, .56f, 1.79f, .04f, .034f, c);
 }
+// Recessed bunks and sealed stores use a shared pressure frame. Keep the
+// centre clear for the walkable aisle through every section.
+static void quarters(Wall w, Color accent) {
+    panel(w, 0, 1.46f, .58f, 2.46f, 2.54f, 1.14f, SEAL);
+    for (int i = 0; i < 2; i++) {
+        float base = .23f + i * 1.22f;
+        panel(w, 0, base + .6f, 1.16f, 2.25f, 1.07f, .05f, VOID);
+        panel(w, 0, base, 1.22f, 2.44f, .125f, .51f, PLATE);
+        panel(w, 0, base + .134f, 1.24f, 2.15f, .18f, .36f, IVORY);
+        panel(w, -.84f, base + .26f, 1.25f, .40f, .12f, .32f, LIGHT);
+        panel(w, .39f, base + .229f, 1.26f, 1.38f, .098f, .405f, 0x266085ff);
+        panel(w, -.3f, base + .23f, 1.27f, .12f, .11f, .415f, LIGHT);
+        panel(w, -.66f, base + 1.045f, 1.21f, .72f, .032f, .12f, WHITE);
+        for (int j = 0; j < 6; j++)
+            panel(w, .48f + .11f * j, base + .63f, 1.38f, .1f, 1.02f, .096f, j % 2 ? STEEL : PLATE);
+        panel(w, 0, base + .032f, 1.49f, 2.36f, .026f, .026f, accent);
+    }
+}
+static void stores(Wall w, Color accent) {
+    panel(w, 0, 1.46f, .54f, 2.44f, 2.68f, 1.07f, SEAL);
+    for (int i = -1; i <= 1; i++) {
+        float u = .785f * i;
+        for (int j = 0; j < 3; j++) {
+            float y = .59f + j * .825f;
+            panel(w, u, y, 1.15f, .74f, .76f, .47f, j == 1 && i == 0 ? SAFETY : LIGHT);
+            panel(w, u, y, 1.394f, .55f, .48f, .042f, STEEL);
+            panel(w, u, y + .14f, 1.429f, .27f, .09f, .034f, VOID);
+            panel(w, u, y - .14f, 1.424f, .17f, .035f, .02f, accent);
+        }
+        for (int j = -1; j <= 1; j += 2)
+            panel(w, u + j * .307f, 1.41f, 1.44f, .05f, 2.48f, .04f, SEAL);
+    }
+}
+static void aft_deck(const App *a, int length) {
+    float mid = -5 - .5f * length;
+    Color accent = (Color[]){ICE, WHITE, GOLD, LILAC, LIME}[a->p.model];
+    int bays = length / 4;
+    if (!bays)
+        bays = 1;
+    float pitch = (float)length / bays;
+    room_box(0, 2.99f, -5, 6.6f, .63f, .22f, STEEL);
+    for (int s = -1; s <= 1; s += 2) {
+        room_box(s * 2.42f, 1.34f, -5, 1.78f, 2.68f, .12f, SEAL);
+        room_box(s * 3.31f, 1.65f, mid, .21f, 3.31f, length, SEAL);
+        room_box(s * 2.37f, 2.992f, mid, 1.78f, .62f, length, STEEL);
+        room_box(s * 1.45f, 2.78f, mid, .19f, .158f, length, LIGHT);
+        room_box(s * 1.38f, 2.74f, mid, .065f, .08f, length, accent);
+        for (int j = 0; j < bays; j++) {
+            float z = -5 - pitch * j;
+            room_box(1.52f * s, 1.4f, z, .16f, 2.8f, .24f, PLATE);
+            room_box(1.42f * s, 1.44f, z, .05f, 2.29f, .05f, accent);
+            room_box(.7f * s, 2.89f, z, 1.41f, .43f, .26f, STEEL);
+            room_box(.7f * s, 2.66f, z, 1.21f, .031f, .14f, WHITE);
+            Wall w = {s * 2.99f, z - .5f * pitch, s};
+            // Build the bays into the walls, facing the clear aisle.
+
+            if ((s < 0 && j == 0) || (a->p.model == 2 && j == 1))
+                quarters(w, accent);
+            else
+                stores(w, accent);
+        }
+    }
+}
 static void cabin(const App *a) {
     float t = a->time;
     bool docked = a->walk.docked;
 
-    room_box(0, -.105f, 0, 6.62f, .19f, 10.2f, VOID);
-    room_box(0, 3.41f, 0, 6.62f, .20f, 10.2f, SEAL);
-    hatch(-5, t, 6.62f, 3.30f, docked);
+    int extra = (int)deck_extension(a->p.model);
+    if (extra)
+        aft_deck(a, extra);
+    room_box(0, -.105f, -extra * .5f, 6.62f, .19f, 10.2f + extra, VOID);
+    room_box(0, 3.41f, -extra * .5f, 6.62f, .20f, 10.2f + extra, SEAL);
+    hatch(-5 - extra, t, 6.62f, 3.30f, docked);
     room_box(0, .49f, 5.10f, 6.62f, .98f, .20f, STEEL);
     room_box(0, 3.12f, 5.10f, 6.62f, .36f, .20f, STEEL);
-    for (int j = 0; j < 10; j++) {
+    for (int j = -extra; j < 10; j++) {
         float z = j - 4.5f;
         room_box(0, -.014f, z, 2.14f, .028f, .975f, STEEL);
         room_box(0, 3.285f, z, 1.94f, .055f, .96f, PLATE);
@@ -108,7 +174,7 @@ static void cabin(const App *a) {
         }
     }
     for (int s = -1; s <= 1; s += 2) {
-        room_box(s * 2.145f, -.015f, 0, 2.10f, .03f, 10, PLATE);
+        room_box(s * 2.145f, -.015f, -.5f * extra, 2.10f, .03f, 10 + extra, PLATE);
         room_box(s * 2.84f, 1.95f, 5.07f, .88f, 2.08f, .19f, STEEL);
         room_box(s * 2.51f, 1.95f, 4.87f, .18f, 2.06f, .23f, LIGHT);
         room_box(s * 3.31f, 1.65f, -1.05f, .21f, 3.31f, 8.1f, SEAL);
@@ -150,7 +216,7 @@ static void cabin(const App *a) {
     canopy_draw(a);
     room_sign(-2.60f, 2.40f, 0, english ? "REACTOR" : "動力炉", GOLD);
     room_sign(2.60f, 2.40f, 0, english ? "NAVIGATION" : "航路図", ICE);
-    room_sign(0, 2.88f, -4.63f, english ? "AIRLOCK" : "エアロック", WHITE);
+    room_sign(0, 2.88f, -4.63f - extra, english ? "AIRLOCK" : "エアロック", WHITE);
 }
 
 static void counter(int side, float z, int id, float t) {

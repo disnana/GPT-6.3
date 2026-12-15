@@ -220,7 +220,69 @@ static void item(const App *a, int i, const char *name, const char *info) {
     text(x + 65, y + 17, 26, fg, name);
     right(x + 410, y + 22, 16, active ? INK : DIM, info);
 }
+void reel_titles(const App *a) {
+    int n = a->reel_frame - 1;
+    char line[90];
+    snprintf(line, sizeof line, "SF   /   0%d      %s      %.0f m", a->p.model + 1, models[a->p.model],
+             hull_length(a->p.model));
+    spaced(86, 30, 18, 2, ICE, line);
+    right(1510, 843, 19, DIM,
+          n < 240    ? "01     /     AEGIS"
+          : n < 1260 ? "02     /     AFTERGLOW"
+                     : "03     /     ARMADA");
+    if (n >= 1644) {
+        box(0, 0, 1600, 900, 0x02091700u + (unsigned)SDL_min(228, 4 * (n - 1644)));
+        if (n >= 1698) {
+            logo(500, 381);
+            spaced(624, 508, 23, 11, ICE, "A R M A D A");
+        }
+    }
+}
+static void compare_fleet(const App *a) {
+    box(0, 0, 1600, 900, 0x020915db);
+    spaced(96, 65, 17, 5, ICE, "ARMADA    /    HANGAR");
+    text(93, 110, 42, PAPER, english ? "Hull comparison" : "機体サイズ比較");
+    right(1499, 130, 19, DIM, english ? "Top view   /   Same scale" : "上面図   /   全機同一縮尺");
+    const float step = 7;
+    for (int j = 0; j <= 40; j++) {
+        float y = 548 - j * step;
+        bool major = j % 5 == 0;
+        box(115, y, major ? 1382 : 8, 1, major ? 0x80dae733 : 0x80dae768);
+        if (major) {
+            char m[16];
+            snprintf(m, sizeof m, "%d m", j);
+            right(106, y - 10, 15, DIM, m);
+        }
+    }
+    float centers[] = {275, 504, 814, 1140, 1358};
+    float aft[] = {44.1f, 55, 44.1f, 59, 58};
+    for (int i = 0; i < 5; i++) {
+        float x = centers[i], unit = step * hull_scale(i);
+        bool current = a->row == i;
+        Color accent = current ? GOLD : ICE;
+        box(x, 216, 1, 345, 0x80dae72f);
+        ship(x, 548 - aft[i] * unit, 112 * unit, 0, 1.5707963f, 0, (i >= 3 ? i + 2 : i) | 32, 0, a->time);
+        box(x - 90, 577, 180, 2, current ? GOLD : 0x80dae745);
+        const char *name = models[i];
+        text(x - measure(26, name) * .5f, 592, 26, accent, name);
+        char line[72];
+        snprintf(line, sizeof line, english ? "Length  %.0f m" : "全長  %.0f m", hull_length(i));
+        text(x - measure(21, line) * .5f, 640, 21, PAPER, line);
+        snprintf(line, sizeof line, english ? "Span  %.1f m" : "全幅  %.1f m", hull_beam(i));
+        text(x - measure(18, line) * .5f, 677, 18, DIM, line);
+        snprintf(line, sizeof line, english ? "Passage  %.0f m" : "船内通路  %.0f m", 8 + deck_extension(i));
+        text(x - measure(18, line) * .5f, 710, 18, DIM, line);
+    }
+    box(96, 792, 1408, 1, 0x88eaff60);
+    text(96, 817, 19, ICE, english ? "TAB / ESC   Return to hangar" : "TAB / ESC   格納庫に戻る");
+    right(1504, 817, 18, DIM,
+          english ? "Passage measured from pilot seat to airlock" : "船内通路は操縦席から連絡口までの距離");
+}
 void menu(App *a) {
+    if (a->page == HANGAR && a->compare_hulls) {
+        compare_fleet(a);
+        return;
+    }
     enum Page p = a->page;
     char buf[128];
     int i = a->row, model = p == HANGAR && i < 5 ? i : a->p.model;
@@ -372,6 +434,14 @@ void menu(App *a) {
              (const char *[]){"扱いやすく、あらゆる作戦に対応。", "速度を生かして救助や追撃を行う。",
                               "母船を守る防御ドームを展開。", "分身で敵の攻撃を引きつける。",
                               "太陽嵐で周囲の敵に損害を与える。"}[i]);
+    }
+    if (p == HANGAR) {
+        box(1024, 627, 477, 52, INK);
+        snprintf(buf, sizeof buf,
+                 english ? "TAB   Compare      /      Length  %.0f m"
+                         : "TAB   機体サイズ比較      /      全長  %.0f m",
+                 hull_length(model));
+        text(1048, 639, 20, ICE, buf);
     }
     box(1024, 690, 477, 100, 0x06121fce);
     box(1024, 690, 4, 100, ICE);

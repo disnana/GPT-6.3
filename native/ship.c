@@ -1,4 +1,4 @@
-#include "star.h"
+#include "app.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -16,6 +16,8 @@ typedef struct {
     float x, y, k, cy, sy, cp, sp, cr, sr;
     int n, detail, model;
     Color paint;
+    float unit, beam, roof, engine_x;
+    enum { OUTER, PRESSURE, GLASS, SPINE } part;
     Plate faces[180];
 } Hull;
 static const Color white = 0xd5e1eaff, dark = 0x354860ff, iron = 0x647c94ff, black = 0x132035ff;
@@ -29,7 +31,7 @@ static Vec project_ship(Hull *h, Vec a) {
     float x = a.x * h->cr - a.y * h->sr, y = a.x * h->sr + a.y * h->cr;
     float z = a.z * h->cy - x * h->sy;
     float depth = z * h->cp - y * h->sp;
-    float scale = detailed ? h->k * 260.f / (260.f + depth) : h->k;
+    float scale = detailed && h->sp < .99999f ? h->k * 260.f / (260.f + depth) : h->k;
     return v(h->x + scale * (x * h->cy + a.z * h->sy), h->y - scale * (y * h->cp + z * h->sp), depth);
 }
 static unsigned channel(unsigned c, float f) { return (unsigned)fminf(255, (c & 255) * f); }
@@ -37,10 +39,32 @@ static Color lit(Color c, float t) {
     return channel(c >> 24, t) << 24 | channel(c >> 16, t * .95f + .05f) << 16 |
            channel(c >> 8, t * .83f + .19f) << 8 | 255;
 }
+// Convert the separate cockpit, hull and fairing into the same local frame
+// before lighting. The canopy is 2.64 m wide on every flyable model.
+static Vec fit_deck(const Hull *h, Vec p) {
+    if (h->part == GLASS) {
+        float scale = .22f / h->unit;
+        p.x *= scale;
+        p.y = h->roof + (p.y - 7) * scale;
+        p.z = 13 + (p.z - 12) * .15f / h->unit;
+    } else if (h->part == PRESSURE) {
+        p.x *= h->beam;
+        p.y *= h->roof / 8;
+    } else if (h->part == SPINE) {
+        p.y += h->roof - 8;
+    }
+    return p;
+}
 // Depth ordering within each assembly. Draw detached mirrored assemblies far to near.
 static void face(Hull *h, Vec a, Vec b, Vec c, Vec d, Color color, int seam) {
     if (h->n >= 180)
         return;
+    if (h->part != OUTER) {
+        a = fit_deck(h, a);
+        b = fit_deck(h, b);
+        c = fit_deck(h, c);
+        d = fit_deck(h, d);
+    }
     Vec n = cross(sub(b, a), sub(d, a));
     float m = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
     if (m < .0001f)
@@ -218,14 +242,12 @@ static void turbine(Hull *h, float x, float z, float power, float t) {
     }
 }
 static void engine(Hull *h, float side, float power, float t) {
-    float x = side * (h->model == 2 ? 24 : 19);
+    float x = side * h->engine_x;
     float n = h->model == 1 ? 41 : h->model == 2 ? 22 : 16;
     if (h->model == 5) {
-        x = side * 15;
         n = 30;
     }
     if (h->model == 6) {
-        x = side * 24;
         n = 38;
     }
     Rib ribs[] = {{-43, 5, 4, 0, dark},     {-40, 6, 5, 0, iron},    {-37, 6, 5, 0, black},
@@ -243,15 +265,28 @@ static void engine(Hull *h, float side, float power, float t) {
     }
     turbine(h, x, -43, power, t);
 }
+static void cabin_detail(Hull *h, const Rib *ribs);
 static void center_body(Hull *h, float thrust, float t) {
     float n = h->model == 1 ? 68 : h->model == 2 ? 45 : 61;
     Rib ribs[] = {{-36, 6, 4, 0, iron},      {-32, 7, 5, 0, dark},  {-28, 9, 7, 0, white},
                   {-13, 11, 8, 0, h->paint}, {-9, 11, 8, 0, white}, {9, 10, 7, 0, white},
                   {24, 8, 6, 0, dark},       {25, 8, 6, 0, white},  {n - 14, 5, 4, 0, h->paint},
                   {n - 10, 4, 3, 0, white},  {n, 1, 1, 0, black}};
+    if (h->unit) {
+        // Full-pressure cross section through the walkable aft compartment.
+        for (int i = 2; i <= 7; ++i) {
+            ribs[i].w = 11;
+            ribs[i].r = 8;
+        }
+        ribs[2].z = -31;
+        ribs[7].z = 26;
+        h->part = PRESSURE;
+    }
     SHELL(h, 0, ribs);
     flush(h);
-    if (h->sp >= 0) {
+    if (h->sp >= 0 || (detailed && h->unit)) {
+        if (h->unit)
+            h->part = GLASS;
         Rib glass[] = {{-5, 6, 2, 6, dark}, {0, 6, 4, 7, 0x255978ff},  {9, 6, 5, 7, 0x4cbcd6ff},
                        {10, 6, 5, 7, dark}, {11, 6, 5, 7, 0x246383ff}, {23, 4, 3, 6, 0x17334fff},
                        {29, 2, 1, 5, dark}};
@@ -263,6 +298,8 @@ static void center_body(Hull *h, float thrust, float t) {
             face(h, v(-3, 12, 11), v(-2.5, 12, 11), v(.2, 10.25, 18), v(-.2, 10.25, 18), ice, 0);
             flush(h);
         }
+        if (h->unit)
+            h->part = SPINE;
         Rib spine[] = {{-30, 3, 1, 7, dark}, {-25, 4, 2, 8, iron}, {-8, 4, 2, 8, dark}, {-5, 3, 1, 7, black}};
         SHELL(h, 0, spine);
         flush(h);
@@ -270,6 +307,11 @@ static void center_body(Hull *h, float thrust, float t) {
         panel(h, 0, 10.2, -23, .48, 11, ice);
         flush(h);
     }
+    if (detailed && h->detail && h->unit) {
+        h->part = PRESSURE;
+        cabin_detail(h, ribs);
+    }
+    h->part = OUTER;
     turbine(h, 0, -36, thrust, t);
 }
 #include "hull_detail.inc"
@@ -295,6 +337,15 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
     h.sr = sinf(roll);
     h.n = 0;
     h.model = model;
+    h.part = OUTER;
+    h.unit = model == 3 || model == 4 ? 0 : hull_scale(model >= 5 ? model - 2 : model);
+    h.engine_x = model == 2 || model == 6 ? 24 : model == 5 ? 15 : 19;
+    if (h.unit) {
+        // Allow a 6.6 x 3.31 m clear rectangle inside the bevelled section.
+        h.beam = fmaxf(1, 4.05f / (11 * h.unit));
+        h.roof = fmaxf(8, 2.8f / h.unit);
+        h.engine_x = fmaxf(h.engine_x, 11 * h.beam + 7.4f);
+    }
     h.detail = span > 350;
     h.paint = model == 3 ? 0xff534aff : model == 4 ? 0x36cedfff : model == 2 ? 0xf76f38ff : 0xffa020ff;
     if (model == 5)

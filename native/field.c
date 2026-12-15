@@ -134,7 +134,7 @@ void playfield(App *a) {
         Contact p = {.id = i};
         if (!project(g, u->pos, &p.x, &p.y, &p.z))
             continue;
-        float span = (float[]){15, 24, 17, 10, 95}[u->kind];
+        float span = u->kind == 2 ? 112 * hull_scale(g->frame[i]) : (float[]){15, 24, 0, 10, 95}[u->kind];
         p.w = fminf(span * g->focal / p.z, u->kind == 4 ? 630 : 215);
         if (p.x < -p.w || p.x > 1600 + p.w || p.y < -p.w || p.y > 900 + p.w)
             continue;
@@ -199,19 +199,22 @@ void playfield(App *a) {
     incoming(g);
     if (a->cinematic)
         return;
-    float scale = a->p.view == 2 ? 350 : 270;
+    // Track larger frames from farther back, retaining visible differences in silhouette.
+    float beam = hull_beam(g->model);
+    float scale = (a->p.view == 2 ? 1.30f : 1.f) * (213 + beam * 5.2f) * 112 * hull_scale(g->model) / beam;
+    float center_y = a->p.view == 2 ? 593 : 613;
     if (g->shot > 0) {
         for (int j = -1; j <= 1; j += 2) {
             float x = 800 + j * (cockpit ? 492 : scale * .32f),
-                  y = cockpit ? 771 : 635 - j * sinf(g->roll) * scale * .32f;
+                  y = cockpit ? 771 : center_y - j * sinf(g->roll) * scale * .32f;
             glow(x, y, 66, fade(0x4aeaff00, g->shot));
             bolt(x, y, tx, ty, g->shot, 0x29eaff00);
         }
     }
     if (!cockpit) {
-        ship(800, 635, scale, .06f * g->roll, .32f, g->roll, g->model >= 3 ? g->model + 2 : g->model,
+        ship(800, center_y, scale, .06f * g->roll, .32f, g->roll, g->model >= 3 ? g->model + 2 : g->model,
              fminf(speed / 225, 1), g->time);
         if (g->hurt > 0)
-            glow(800, 635, 230, fade(g->shield > 0 ? 0x4bceff00 : 0xff632400, g->hurt * .84f));
+            glow(800, center_y, 230, fade(g->shield > 0 ? 0x4bceff00 : 0xff632400, g->hurt * .84f));
     }
 }

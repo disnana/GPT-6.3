@@ -61,6 +61,8 @@ typedef struct {
     bool suppress_click;
     Game g;
     int row, mission, reward;
+    bool compare_hulls;
+    int reel_frame;
     bool aft_view, front_view;
     bool end, preview, save_error, cinematic, flight_settings;
     float budget_scale, frame_avg, budget_time;
@@ -82,7 +84,12 @@ typedef struct {
     interdictState interdict;
     bountyState bounty;
 } App;
+float deck_extension(int model);
+float hull_length(int model);
+float hull_scale(int model);
+float hull_beam(int model);
 void menu(App *a);
+void reel_titles(const App *a);
 void choose(App *a, int delta);
 void move_row(App *a, int delta);
 void back(App *a);

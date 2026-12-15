@@ -22,6 +22,55 @@ static void foil_plate(Hull *h, const FoilPatch *f, float u, float end_u, float 
          foil_point(f, u, end_t, rise), coat, 0);
 }
 
+// Keep the windows on the bevel of the pressure hull. Each patch spans a
+// single rib interval so that even the tapered aft strake follows the skin.
+static FoilPatch shoulder(const Rib *r, int side) {
+    int high = side > 0 ? 1 : 0, low = side > 0 ? 2 : 7;
+    return (FoilPatch){point(0, r[0], high), point(0, r[0], low), point(0, r[1], high), point(0, r[1], low)};
+}
+
+static void cabin_detail(Hull *h, const Rib *ribs) {
+    // Dark bridge panels and amber cabin lights. Alpha 254 selects emission
+    // in the mesh shader, keeping the lit panes visible on the night side.
+    static const int panes[] = {4, 2, 7, 0, 0, 3, 5};
+    int count = panes[h->model];
+    for (int side = -1; side <= 1; side += 2) {
+        FoilPatch deck = shoulder(ribs + 2, side);
+        foil_plate(h, &deck, .045f, .61f, .034f, .97f, .15f, iron);
+        foil_plate(h, &deck, .08f, .55f, .061f, .94f, .24f, 0x081323ff);
+        for (int j = 0; j < count; j++) {
+            float t = .075f + .85f * j / count, end = t + .68f / count;
+            Color light = (j + h->model) % 4 == 1 ? 0x255479ff : j % 3 ? 0xf0b468fe : 0x72c4fffe;
+            foil_plate(h, &deck, .16f, .43f, t, end, .33f, light);
+        }
+        foil_plate(h, &deck, .68f, .73f, .065f, .89f, .12f, black);
+        foil_plate(h, &deck, .79f, .9f, .065f, .32f, .12f, h->paint);
+
+        // Split access cover with an inset latch and paired grab rails.
+        FoilPatch bay = shoulder(ribs + 4, side);
+        float length = h->model == 2 || h->model == 6 ? .29f : .45f;
+        float end = .08f + length;
+        foil_plate(h, &bay, .06f, .90f, .08f, end, .12f, black);
+        foil_plate(h, &bay, .11f, .84f, .108f, end - .028f, .20f, iron);
+        foil_plate(h, &bay, .45f, .5f, .108f, end - .028f, .28f, dark);
+        foil_plate(h, &bay, .33f, .62f, .12f, .17f, .33f, h->paint);
+        for (int i = 0; i < 2; i++) {
+            float u = .18f + .50f * i;
+            foil_plate(h, &bay, u, u + .08f, end + .04f, end + .18f, .29f, dark);
+            foil_plate(h, &bay, u, u + .08f, end + .18f, end + .22f, .30f, ice);
+        }
+        // A second row of work lights distinguishes the two larger hulls.
+        if (count >= 5) {
+            FoilPatch forward = shoulder(ribs + 5, side);
+            foil_plate(h, &forward, .19f, .66f, .055f, .83f, .12f, black);
+            for (int j = 0; j < 4; j++) {
+                float t = .091f + .18f * j;
+                foil_plate(h, &forward, .29f, .56f, t, t + .125f, .22f, j == 2 ? iron : ice);
+            }
+        }
+    }
+}
+
 static void hull_foil(Hull *h, float side) {
     // tip station, local height, trailing and leading z
     static const float tips[][4] = {{50, 1, -36, -26}, {40, 1, -48, -38}, {54, 1, -36, -11}, {50, 7, 2, 12},
@@ -74,7 +123,7 @@ static void hull_foil(Hull *h, float side) {
 }
 
 static void hull_nacelle(Hull *h, float side) {
-    float x = side * (h->model == 2 || h->model == 6 ? 24 : h->model == 5 ? 15 : 19);
+    float x = side * h->engine_x;
     // The ceramic skirt surrounds an open bore, leaving the original hot core visible.
     Rib collars[] = {
         {-37.2f, 6.09f, 5.09f, 0, black}, {-37.8f, 6.49f, 5.49f, 0, iron}, {-38.4f, 6.49f, 5.49f, 0, dark},
@@ -134,6 +183,24 @@ static void hull_nacelle(Hull *h, float side) {
     flush(h);
 }
 
+// Recessed circular transfer hatch with a 1.30 m clear opening and a
+// striped raised coaming. The human-scale landmark stays fixed in metres.
+static void dorsal_hatch(Hull *h) {
+    float r = .65f / h->unit;
+    float z = -19, y = h->roof + 2.28f;
+    for (int i = 0; i < 12; i++) {
+        float a = i * .52359878f, b = (i + 1) * .52359878f;
+        float u = r * cosf(a), v1 = r * sinf(a), w = r * cosf(b), t = r * sinf(b);
+        Vec p = v(u, y, z + v1), q = v(w, y, z + t);
+        Vec l = v(u * 1.27f, y + .53f, z + v1 * 1.27f), j = v(w * 1.27f, y + .53f, z + t * 1.27f);
+        face(h, p, q, j, l, i % 3 == 0 ? 0xffaf42fe : iron, 0);
+        face(h, l, j, v(j.x, y - 2.4f, j.z), v(l.x, y - 2.4f, l.z), dark, 0);
+        face(h, p, q, v(0, y, z), v(0, y, z), black, 0);
+    }
+    panel(h, 0, y + .05f, z - .68f * r, .66f * r, 1.36f * r, iron);
+    panel(h, 0, y + .1f, z - .68f * r, .06f * r, 1.36f * r, black);
+    panel(h, 0, y + .15f, z - .08f * r, .45f * r, .16f * r, ice);
+}
 static void hull_detail(Hull *h) {
     for (int i = -1; i <= 1; i += 2) {
         hull_foil(h, (float)i);
@@ -141,6 +208,8 @@ static void hull_detail(Hull *h) {
     }
     // Canopy compression bands follow the glass ribs, including the sloping
     // forward section. Slight offsets keep them above the cockpit reflections.
+    if (h->unit)
+        h->part = GLASS;
     Rib seal[] = {{-.2f, 6.12f, 4.13f, 7, black},  {.34f, 6.13f, 4.19f, 7, iron},
                   {9.02f, 6.13f, 5.12f, 7, black}, {9.3f, 6.21f, 5.2f, 7, iron},
                   {9.87f, 6.21f, 5.2f, 7, dark},   {10.2f, 6.09f, 5.09f, 7, black},
@@ -160,6 +229,10 @@ static void hull_detail(Hull *h) {
             face(h, v(x, lower, 11), v(tip, lower - .68f, 23), v(tip, upper - .68f, 23), v(x, upper, 11),
                  i ? iron : black, 0);
         }
+    }
+    if (h->unit)
+        h->part = SPINE;
+    for (int side = -1; side <= 1; side += 2) {
         float x = side * 1.69f;
         panel(h, x, 10.1f, -24.6f, .53f, 15.6f, dark);
         for (int i = 0; i < 8; i++)
@@ -168,13 +241,19 @@ static void hull_detail(Hull *h) {
         panel(h, side * 3.6f, 8.21f, -12.34f, .64f, 2.72f, iron);
         panel(h, side * 3.6f, 8.28f, -11.93f, .34f, 1.9f, ice);
     }
+    if (h->unit) {
+        h->part = OUTER;
+        dorsal_hatch(h);
+        h->part = PRESSURE;
+    }
     // Armoured nose ridge tapers with the shorter Atlas bow.
+    float root = h->unit ? 8 : 6, z = h->unit ? 26 : 25;
     float n = h->model == 1 ? 68 : h->model == 2 ? 45 : 61;
-    face(h, v(-1.85f, 6.09f, 25), v(1.85f, 6.09f, 25), v(.9f, 4.08f, n - 14), v(-.9f, 4.08f, n - 14), dark,
-         0);
-    face(h, v(-1.36f, 6.17f, 25), v(1.36f, 6.17f, 25), v(.59f, 4.19f, n - 14), v(-.59f, 4.19f, n - 14), iron,
-         0);
-    face(h, v(-.3f, 6.22f, 25), v(.3f, 6.22f, 25), v(.23f, 4.25f, n - 14), v(-.23f, 4.25f, n - 14), h->paint,
-         0);
+    face(h, v(-1.85f, root + .09f, z), v(1.85f, root + .09f, z), v(.9f, 4.08f, n - 14),
+         v(-.9f, 4.08f, n - 14), dark, 0);
+    face(h, v(-1.36f, root + .17f, z), v(1.36f, root + .17f, z), v(.59f, 4.19f, n - 14),
+         v(-.59f, 4.19f, n - 14), iron, 0);
+    face(h, v(-.3f, root + .22f, z), v(.3f, root + .22f, z), v(.23f, 4.25f, n - 14), v(-.23f, 4.25f, n - 14),
+         h->paint, 0);
     flush(h);
 }

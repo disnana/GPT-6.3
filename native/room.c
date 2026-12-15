@@ -42,7 +42,7 @@ static struct {
     Room *room;
     Chunk staging;
     int next;
-    float margin, cutoff, expiry;
+    float margin, cutoff, expiry, sill;
 } camera;
 
 void room_stream_tick(float dt) {
@@ -74,6 +74,7 @@ void room_begin(const App *a, bool adjacent) {
     camera.eye = (Vec){a->walk.x, 1.62f, a->walk.z};
     camera.adjacent = adjacent;
     camera.room = &rooms[!!a->walk.station];
+    camera.sill = a->walk.station ? -10.9f : -5.f - deck_extension(a->p.model);
     camera.room->count = 0;
     camera.next = camera.staging.n = 0;
     int level = SDL_clamp(a->p.preload, 0, 3);
@@ -84,7 +85,7 @@ void room_begin(const App *a, bool adjacent) {
     float yaw = a->walk.yaw;
     if (adjacent) {
         camera.eye.x = -camera.eye.x;
-        camera.eye.z = -15.9f - camera.eye.z;
+        camera.eye.z = -15.9f - deck_extension(a->p.model) - camera.eye.z;
         yaw += 3.14159265f;
     }
     float c = cosf(yaw), s = sinf(yaw), p = cosf(a->walk.pitch), q = sinf(a->walk.pitch);
@@ -299,7 +300,7 @@ void room_sign(float x, float y, float z, const char *label, Color color) {
     Room *r = camera.room;
     // Screen-space placards are not depth tested. Fade them in after
     // crossing the sill so they never show through the other room's walls.
-    float distance = camera.eye.z + (r == &rooms[1] ? 10.9f : 5.f);
+    float distance = camera.eye.z - camera.sill;
     if (camera.adjacent || distance <= 0 || r->count >= (int)SDL_arraysize(r->signs))
         return;
     Sign *s = &r->signs[r->count++];

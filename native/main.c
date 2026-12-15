@@ -21,6 +21,13 @@ static void command(App *a, SDL_Keycode key) {
         save_profile(a);
         return;
     }
+    if (a->page == HANGAR && !a->op && (key == SDLK_TAB || a->compare_hulls)) {
+        if (key == SDLK_TAB || key == SDLK_ESCAPE || key == SDLK_RETURN || key == SDLK_SPACE) {
+            a->compare_hulls = !a->compare_hulls;
+            audio_event(a->compare_hulls ? SOUND_DEPLOY : SOUND_RETRACT);
+        }
+        return;
+    }
     if (a->crew.open) {
         crew_key(a, key);
         return;
@@ -188,6 +195,11 @@ static void command(App *a, SDL_Keycode key) {
             step_game(&a->g, (Input){.action = i}, 0);
 }
 static void tap(App *a, float x, float y, bool press) {
+    if (a->page == HANGAR && !a->op && (a->compare_hulls || (x >= 1024 && x < 1501 && y >= 627 && y < 679))) {
+        if (press)
+            command(a, SDLK_TAB);
+        return;
+    }
     if (press && !a->op && (a->page == HOME || a->page == PAUSE) && x >= 1024 && x <= 1501 && y >= 514 &&
         y <= 563) {
         command(a, SDLK_BACKSPACE);
@@ -329,10 +341,11 @@ static bool orbit_frame(const App *live, const char *path) {
     App camera = *live;
     Game *g = &camera.g;
     float t = g->time - camera.camera_start;
-    float distance = 36 + 10 * sinf(t * .71f);
+    float extent = fmaxf(hull_beam(g->model), hull_length(g->model));
+    float distance = (extent * .77f + 16 + 7 * sinf(t * .71f)) * g->focal / 730;
     float arc = 1.31f * cosf(t * .48f);
     if (live->front_view) {
-        distance = 28;
+        distance = (hull_beam(g->model) * .68f + 15) * g->focal / 730;
         arc = 3.14159265f;
     }
     g->bank = 0;
@@ -347,14 +360,17 @@ static bool orbit_frame(const App *live, const char *path) {
     float x, y, z;
     if (!project(g, live->g.pos, &x, &y, &z))
         return false;
-    ship(x, y, 14500 / z, arc, (live->front_view ? -live->g.pitch : live->g.pitch) - g->pitch,
-         g->roll + live->g.bank, g->model >= 3 ? g->model + 2 : g->model, .8f, g->time);
+    ship(x, y, 112 * hull_scale(g->model) * g->focal / z, arc,
+         (live->front_view ? -live->g.pitch : live->g.pitch) - g->pitch, g->roll + live->g.bank,
+         g->model >= 3 ? g->model + 2 : g->model, .8f, g->time);
     if (live->front_view) {
         text(60, 58, 20, 0x7fffffff, english ? "END    /    FRONT CAMERA" : "END    /    機体正面カメラ");
     } else {
         box(0, 0, 1600, 82, 0x000000ff);
         box(0, 818, 1600, 82, 0x000000ff);
     }
+    if (live->reel_frame)
+        reel_titles(live);
     if (live->crew.orders)
         orders_draw(live);
     return used < MAX_VERTS - 6 &&
@@ -629,6 +645,29 @@ static bool gallery(App *a) {
         return false;
     command(a, SDLK_F3);
     App demo = *a;
+    demo.page = HANGAR;
+    demo.row = 2;
+    demo.time += 2;
+    command(&demo, SDLK_TAB);
+    if (!demo.compare_hulls || !frame(&demo, "comparison.ppm"))
+        return false;
+    command(&demo, SDLK_ESCAPE);
+    if (demo.compare_hulls || demo.page != HANGAR)
+        return false;
+    demo.page = HOME;
+    demo.p.model = 2;
+    command(&demo, SDLK_F10);
+    demo.walk.z = -4.2f;
+    demo.walk.yaw = 3.14159265f;
+    demo.walk.pitch = -.06f;
+    if (!frame(&demo, "atlas.ppm"))
+        return false;
+    start_sortie(&demo, 2);
+    demo.time += 1;
+    command(&demo, SDLK_F7);
+    if (!frame(&demo, "heavy.ppm"))
+        return false;
+    demo = *a;
     demo.time += 2;
     command(&demo, SDLK_F10);
     demo.walk.x = -1.42f;
@@ -641,7 +680,7 @@ static bool gallery(App *a) {
     demo.walk.yaw = 3.14159265f;
     if (!demo.walk.active || !frame(&demo, "cabin.ppm"))
         return false;
-    walk_tick(&demo, 0, 0, 1, 0, 1.94f);
+    walk_tick(&demo, 0, 0, 1, 0, 1.94f + deck_extension(demo.p.model) / 3.7f);
     if (!frame(&demo, "airlock.ppm"))
         return false;
     walk_tick(&demo, 0, 0, 1, 0, 1.45f);
@@ -1115,30 +1154,84 @@ static int benchmark(App *a, SDL_Window *window, bool armada, int count) {
     return 0;
 }
 
-static int trailer(App *a) {
-    a->p.count = 12;
-    for (int i = 0; i < a->p.count; i++)
-        a->p.wing[i] =
-            (Wing){.active = 1, .model = i % 5, .chip = i % 5, .part = i % 4, .chips = 31, .parts = 15};
-    for (int scene = 0; scene < 3; scene++) {
-        a->p.model = (int[]){0, 3, 4}[scene];
-        start_sortie(a, scene);
-        command(a, SDLK_F9);
-        Uint64 start = SDL_GetPerformanceCounter(), freq = SDL_GetPerformanceFrequency();
-        for (int i = 0; i < 360 && a->page == FLIGHT; i++) {
-            SDL_Event e;
-            while (SDL_PollEvent(&e))
-                if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE))
-                    return 0;
-            pilot(a);
-            a->time += 1.f / 60;
-            audio_update(&a->g, .55f);
-            if (!frame(a, NULL))
-                return 1;
-            double remaining = 1000. * ((i + 1) / 60. - (double)(SDL_GetPerformanceCounter() - start) / freq);
-            if (remaining >= 1)
-                SDL_Delay((Uint32)remaining);
+// Fixed ticks also let the recording harness drive the exact same sequence off-screen.
+enum { REEL_FRAMES = 30 * 60 };
+static float ease_camera(float u) {
+    u = SDL_clamp(u, 0, 1);
+    return u * u * (3 - 2 * u);
+}
+static void reel_tick(App *a, int n) {
+    if (n == 0) {
+        a->p.count = 8;
+        for (int i = 0; i < a->p.count; i++)
+            a->p.wing[i] =
+                (Wing){.active = 1, .model = i % 5, .chip = i % 5, .part = i % 4, .chips = 31, .parts = 15};
+        a->p.wrist_mission = 1;
+        a->p.detailed = a->p.structures = 1;
+        a->p.seat[1] = a->p.seat[2] = 1;
+    }
+    if (n == 0 || n == 450 || n == 720 || n == 1020 || n == 1260 || n == 1500) {
+        a->p.model = n < 720 ? 2 : n < 1020 ? 0 : n < 1260 ? 3 : n < 1500 ? 1 : 4;
+        start_sortie(a, n == 0 || n == 1260 ? 2 : n == 720 ? 0 : 1);
+        if (n == 450 || n == 1260) {
+            command(a, SDLK_F6);
+            if (n == 450)
+                command(a, SDLK_F4);
+            else
+                command(a, SDLK_k);
+        } else if (n == 720)
+            command(a, SDLK_F5);
+        else
+            command(a, SDLK_F9);
+    }
+    a->time += 1.f / 60;
+    a->reel_frame = n + 1;
+    if (n == 240) {
+        a->cinematic = false;
+        walk_enter(a, true);
+        a->walk.z = -4.1f;
+        a->walk.yaw = 3.14159265f;
+    }
+    if (n >= 240 && n < 450) {
+        float u = (n - 240) / 210.f;
+        a->walk.pitch = -.09f;
+        a->walk.yaw = 3.14159265f + .31f * sinf(u * 6.2831853f);
+        walk_tick(a, 0, 0, .77f, 0, 1.f / 60);
+    } else {
+        if (n >= 450 && n < 720) {
+            float u = ease_camera((n - 469) / 68.f) - ease_camera((n - 640) / 69.f);
+            a->look_yaw = -.475f * u;
+            a->look_pitch = -.1f * u;
+            a->helm.zoom = .78f * u;
+            if (n == 588)
+                command(a, SDLK_7);
         }
+        if (n == 835)
+            command(a, SDLK_F7);
+        if (n == 1390)
+            command(a, SDLK_k);
+        if (n == 1420)
+            command(a, SDLK_F1);
+        if (n >= 720 && n < 1020 && evade_window(&a->g) > .005f && evade_window(&a->g) < .15f)
+            command(a, SDLK_COMMA);
+        console_tick(a, 1.f / 60);
+        pilot(a);
+    }
+    audio_update(a->walk.active ? NULL : &a->g, .65f);
+}
+static int trailer(App *a) {
+    Uint64 start = SDL_GetPerformanceCounter(), freq = SDL_GetPerformanceFrequency();
+    for (int n = 0; n < REEL_FRAMES; n++) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e))
+            if (e.type == SDL_QUIT || (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE))
+                return 0;
+        reel_tick(a, n);
+        if (!frame(a, NULL))
+            return 1;
+        double remaining = 1000. * ((n + 1) / 60. - (double)(SDL_GetPerformanceCounter() - start) / freq);
+        if (remaining >= 1)
+            SDL_Delay((Uint32)remaining);
     }
     return 0;
 }

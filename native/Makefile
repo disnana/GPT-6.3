@@ -11,7 +11,7 @@ else
 LDLIBS += -ldl -pthread
 endif
 GLSL ?= $(shell command -v glslangValidator || command -v glslang)
-OBJ = orders.o crew.o crew_ai.o crew_menu.o crewpads.o rack.o grips.o canopy.o wrist.o helm.o console.o scope.o systems.o vector.o auxiliary.o panels.o bridge.o architecture.o habitat.o interior.o room.o walk.o journal.o ftl.o navigation.o transit.o passage.o interdict.o homestead.o bounty.o import_godot.o options.o locale.o radio.o profile.o ops.o arsenal.o career.o market.o battle.o fleet.o main.o menu.o draw.o field.o ship.o hud.o audio.o gpu.o
+OBJ = dimensions.o orders.o crew.o crew_ai.o crew_menu.o crewpads.o rack.o grips.o canopy.o wrist.o helm.o console.o scope.o systems.o vector.o auxiliary.o panels.o bridge.o architecture.o habitat.o interior.o room.o walk.o journal.o ftl.o navigation.o transit.o passage.o interdict.o homestead.o bounty.o import_godot.o options.o locale.o radio.o profile.o ops.o arsenal.o career.o market.o battle.o fleet.o main.o menu.o draw.o field.o ship.o hud.o audio.o gpu.o
 SHADERS = sky.vert.spv sky.frag.spv ui.vert.spv ui.frag.spv
 .PHONY: all check clean
 all: starfall$(EXT)
