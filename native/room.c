@@ -188,7 +188,8 @@ static void draw_box(const Block *box) {
     if (!visible(mid, box->half, 0, camera.cutoff))
         return;
     int begin = used;
-    bool merge = mesh_count > 0 && meshes[mesh_count - 1].first + meshes[mesh_count - 1].count == begin;
+    bool merge = mesh_count > 0 && !meshes[mesh_count - 1].monitor &&
+                 meshes[mesh_count - 1].first + meshes[mesh_count - 1].count == begin;
     if (!merge && mesh_count >= MAX_MESHES)
         return;
     // Bit i selects the upper extremum along world axis i.
@@ -213,7 +214,7 @@ static void draw_box(const Block *box) {
     if (merge)
         meshes[mesh_count - 1].count += used - begin;
     else
-        meshes[mesh_count++] = (MeshRun){begin, used - begin};
+        meshes[mesh_count++] = (MeshRun){begin, used - begin, false};
 }
 
 static void bounds(Chunk *c) {
@@ -343,7 +344,7 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
         }
     }
     if (used > first)
-        meshes[mesh_count++] = (MeshRun){first, used - first};
+        meshes[mesh_count++] = (MeshRun){first, used - first, true};
 }
 void room_monitors(const App *a) {
     bool hall = a->walk.station;

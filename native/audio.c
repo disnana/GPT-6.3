@@ -209,6 +209,31 @@ void audio_event(int event) {
         return;
     SDL_LockAudioDevice(device);
     switch (event) {
+    case SOUND_DEPLOY:
+        // A central release, two sliding rails and staggered left/right detents.
+        tone(154, 312, .114f, .095f, 1.8f, 0, 0, false);
+        tone(392, -214, .065f, .35f, .91f, -.37f, .014f, false);
+        tone(494, -262, .059f, .34f, .85f, .37f, .035f, false);
+        tone(784, -90, .069f, .18f, .48f, -.64f, .152f, false);
+        tone(988, -96, .062f, .23f, .42f, .64f, .187f, false);
+        break;
+    case SOUND_RETRACT:
+        // Reverse the stereo motion and settle into a single latch.
+        tone(392, 392, .057f, .24f, .87f, .6f, 0, false);
+        tone(247, 247, .062f, .24f, .92f, -.6f, .018f, false);
+        tone(101, 117, .133f, .164f, 1.05f, 0, .145f, false);
+        break;
+    case SOUND_ROCKER:
+        tone(832, 360, .077f, .034f, 2.4f, -.11f, 0, false);
+        tone(177, 92, .112f, .084f, 1.32f, .11f, .019f, false);
+        break;
+    case SOUND_COUNTER:
+        // A passing rush followed by a bright fifth above the score's E.
+        tone(98, 482, .151f, .31f, 2.41f, -.48f, 0, false);
+        tone(131, 356, .118f, .28f, 2.08f, .48f, .035f, false);
+        tone(hz(76), -195, .122f, .48f, .11f, -.23f, .047f, false);
+        tone(hz(83), -126, .107f, .55f, .06f, .23f, .105f, false);
+        break;
     case SOUND_DECK_L:
     case SOUND_DECK_R:
     case SOUND_PORT_L:

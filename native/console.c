@@ -1,0 +1,296 @@
+#include "interior.h"
+#include <math.h>
+#include <stdio.h>
+#define L(j, e) (english ? (e) : (j))
+#define A 0x67f7efff
+#define G 0xffc268ff
+#define W 0xe8f6ffff
+#define D 0x9fbad2ff
+#define B 0x86c3ffff
+static const SDL_Keycode keys[] = {SDLK_TAB, SDLK_m, SDLK_l, SDLK_t, SDLK_j, SDLK_p};
+static const SDL_Keycode toggle[] = {SDLK_LEFTBRACKET, SDLK_RIGHTBRACKET};
+
+static void center(float x, float y, int size, Color c, const char *s) {
+    text(x - measure(size, s) * .5f, y, size, c, s);
+}
+
+void telemetry_sample(App *a) {
+    Telemetry *t = &a->tele;
+    const Game *g = &a->g;
+    if (t->count && g->time < t->time)
+        return;
+    int i = t->next;
+    t->energy[i] = g->energy;
+    t->heat[i] = g->heat;
+    t->shield[i] = g->shield;
+    t->next = (i + 1) % 100;
+    t->count = SDL_min(100, t->count + 1);
+    t->time = fmaxf(t->time + .1f, g->time + .001f);
+}
+void console_tick(App *a, float dt) {
+    ConsoleState *c = &a->console;
+    c->spring = fmaxf(0, c->spring - dt);
+    for (int i = 0; i < 2; i++) {
+        float v = c->travel[i];
+        c->travel[i] = SDL_clamp(v + dt * ((c->mask & (1 << i)) ? 5.f : -6.5f), 0, 1);
+    }
+}
+bool console_key(App *a, SDL_Keycode k) {
+    ConsoleState *c = &a->console;
+    int next = c->mask;
+    if (k == SDLK_k)
+        next = next ? 0 : 3;
+    else if (k == toggle[0])
+        next ^= 1;
+    else if (k == toggle[1])
+        next ^= 2;
+    else if (k == SDLK_ESCAPE && next && !a->free_look)
+        next = 0;
+    else {
+        for (int i = 0; i < 6; i++)
+            if (k == keys[i] && (c->mask & (1 << (i / 3)))) {
+                c->pressed = i + 1;
+                c->spring = .14f;
+                audio_event(SOUND_ROCKER);
+            }
+        return false;
+    }
+    audio_event(next > c->mask ? SOUND_DEPLOY : SOUND_RETRACT);
+    c->mask = next;
+    c->hover = 0;
+    a->cinematic = false;
+    return true;
+}
+SDL_Keycode console_hit(App *a, float x, float y) {
+    ConsoleState *c = &a->console;
+    c->hover = 0;
+    for (int i = 0; i < 2; i++) {
+        if (c->travel[i] < .99f || !(c->mask & (1 << i)))
+            continue;
+        float u, v;
+        if (!glass_uv(a, i, x, y, &u, &v))
+            continue;
+        if (u >= 390 && u <= 448 && v >= 8 && v <= 58) {
+            c->hover = 7 + i;
+            return toggle[i];
+        }
+        for (int j = 0; j < 3; j++)
+            if (u >= 20 + 142 * j && u < 154 + 142 * j && v >= 475 && v <= 535) {
+                c->hover = i * 3 + j + 1;
+                return keys[c->hover - 1];
+            }
+    }
+    return 0;
+}
+static void switch_draw(const App *a, float x, float y, int i) {
+    const ConsoleState *c = &a->console;
+    const Game *g = &a->g;
+    const char *labels[] = {L("目標", "TARGET"), L("距離", "RANGE"), L("自動", "AUTO"),
+                            L("配電", "POWER"),  L("給電", "FEED"),  L("帰港", "HAVEN")};
+    const char *cap[] = {"TAB", "M", "L", "T", "J", "P"};
+    bool needs[] = {g->hp < 100, g->boost < 100, g->heat > 0, g->shield < 100};
+    bool state[] = {
+        g->target >= 0, a->p.range != 3, g->assist, g->priority != 0, g->energy >= 40 && needs[g->priority],
+        a->nav == 1};
+    bool on = state[i], over = c->hover == i + 1, press = c->pressed == i + 1 && c->spring > 0;
+    Color lamp = over ? W : i < 3 ? A : G;
+    box(x, y, 134, 60, over ? lamp : 0x415468ff);
+    box(x + 1, y + 1, 132, 58, 0x030914ff);
+    y += press ? 7 : 2;
+    box(x + 4, y, 126, 48, 0x111d2cff);
+    box(x + 4, y, 126, 42, press ? 0x172436ff : over ? 0x425c73ff : 0x314355ff);
+    box(x + 5, y, 124, 2, press ? 0x26384bff : 0x8296a6ff);
+    box(x + 5, y + 23, 124, 18, 0x000c1a36);
+    box(x + 12, y + 7, 31, 3, on || press ? lamp : 0x132030ff);
+    if (on || press)
+        glow(x + 27, y + 8, 28, (lamp & 0xffffff00) | 61);
+    text(x + 12, y + 15, 16, lamp, cap[i]);
+    center(x + 85, y + 12, 17, W, labels[i]);
+    for (int n = 0; n < 3; n++)
+        box(x + 46, y + 44 + n * 2, 42, 1, 0x4c6071ff);
+}
+static void panel(const App *a, int id, float x, float y, bool remote) {
+    Color ink = id == 0 ? A : id == 1 ? G : B;
+    if (remote) {
+        box(x, y, 460, 552, 0x536a80ff);
+        box(x + 2, y + 2, 456, 548, 0x07121eff);
+    } else {
+        box(x, y, 460, 552, 0x021526aa);
+        for (int i = 0; i < 2; i++) {
+            float edge = x + i * 460;
+            box(edge - 1, y, 2, 552, (ink & 0xffffff00) | 158);
+            box(x, y + i * 551, 460, 1, ink);
+            for (int j = 0; j < 2; j++) {
+                float m = y + j * 552;
+                line(edge, m, edge + (1 - 2 * i) * 46, m, 4, ink);
+                line(edge, m, edge, m + (1 - 2 * j) * 44, 4, ink);
+                glow(edge, m, 46, (ink & 0xffffff00) | 89);
+            }
+        }
+        for (int k = 0; k < 36; k++)
+            box(x + 5, y + 73 + k * 11, k % 4 ? 3 : 7, 1, ink);
+    }
+    box(x + 9, y + 10, 442, 46, 0x182e42ff);
+    box(x + 10, y + 10, 4, 46, ink);
+    if (remote)
+        box(x + 18, y + 63, 424, 404, 0x04101cff);
+    else
+        box(x + 20, y + 65, 420, 400, 0x05213a40);
+    for (int j = 0; j < 20; j++)
+        box(x + 21, y + 66 + 20 * j, 418, 1, 0x5083a21c);
+    if (remote)
+        for (int n = 0; n < 2; n++) {
+            float sy = y + 7 + n * 538;
+            disk(x + 7, sy, 4, 0x50667bff);
+            disk(x + 453, sy, 4, 0x50667bff);
+            for (int k = 0; k < 2; k++)
+                line(x + 5 + 446 * k, sy + 2, x + 9 + 446 * k, sy - 2, 1.4f, 0x030a12ff);
+        }
+    text(x + 28, y + 19, 20, W,
+         id == 0   ? L("索敵管制", "CONTACTS")
+         : id == 1 ? L("動力管理", "REACTOR")
+                   : L("機体診断", "AIRFRAME"));
+    text(x + 178, y + 23, 14, ink,
+         id == 0   ? "01    /    VECTOR"
+         : id == 1 ? "03    /    FLUX"
+                   : "02    /    FRAME");
+    if (!remote) {
+        bool lit = a->console.hover == 7 + id;
+        box(x + 394, y + 15, 48, 36, lit ? G : 0x354d60ff);
+        for (int j = -1; j <= 1; j += 2)
+            line(x + 410, y + 33 - 8 * j, x + 426, y + 33 + 8 * j, 2, lit ? 0x061321ff : W);
+    } else
+        box(x + 410, y + 30, 23, 4, ink);
+    if (id == 0)
+        scope_draw(a, x + 20, y + 65);
+    if (id == 1)
+        systems_draw(a, x + 20, y + 65);
+    if (id == 2)
+        vector_draw(a, x + 20, y + 65);
+    if (!remote)
+        for (int j = 0; j < 3; j++)
+            switch_draw(a, x + 20 + j * 142, y + 475, id * 3 + j);
+    else {
+        char s[128];
+        if (id == 0)
+            snprintf(s, sizeof s,
+                     L("撃墜   %02d      /      救助   %02d", "KILLS   %02d      /      RESCUES   %02d"),
+                     a->g.kills, a->g.rescued);
+        if (id == 1)
+            snprintf(
+                s, sizeof s,
+                L("熱量   %.0f%%      /      電力   %.0f EN", "HEAT   %.0f%%      /      POWER   %.0f EN"),
+                a->g.heat, a->g.energy);
+        if (id == 2)
+            snprintf(
+                s, sizeof s,
+                L("装甲   %.0f      /      ブースト   %.0f%%", "ARMOR   %.0f      /      BOOST   %.0f%%"),
+                a->g.armor, a->g.boost);
+        center(x + 230, y + 490, 20, ink, s);
+    }
+}
+void console_draw(const App *a) {
+    const Game *g = &a->g;
+    const ConsoleState *c = &a->console;
+    bool deployed = c->travel[0] > 0 || c->travel[1] > 0;
+    for (int i = 0; i < 2; i++) {
+        float t = c->travel[i];
+        if (t <= 0)
+            continue;
+        int start = used;
+        panel(a, i, 0, 0, false);
+        if (t < 1)
+            box(18, 64 + 400 * t, 425, 2, A);
+        glass_project(a, i, start);
+    }
+    if (a->free_look)
+        return;
+    if (deployed) {
+        box(510, 112, 580, 66, 0x031122ed);
+        char s[128];
+        snprintf(s, sizeof s,
+                 L("船体 %.0f    防壁 %.0f    熱 %.0f    推力 %.0f",
+                   "HULL %.0f    SHIELD %.0f    HEAT %.0f    BOOST %.0f"),
+                 g->hp, g->shield, g->heat, g->boost);
+        center(800, 117, 18, g->heat > 80 ? G : W, s);
+        center(800, 147, 16, A,
+               L("K   収納      [  ]   左右      ALT + クリック   操作      F12   副画面",
+                 "K   Close     [  ]   Sides     ALT + Click   Operate     F12   Display"));
+    } else if (g->time < 8) {
+        center(800, 114, 16, A, L("K   計器展開      F12   副画面", "K   Instruments      F12   Display"));
+    }
+    if (g->counter > 0) {
+        box(650, 337, 300, 43, 0x031522ec);
+        center(800, 343, 20, G, L("ジャスト回避   /   反撃", "PHASE    /    COUNTER"));
+        box(650, 378, 200 * g->counter, 3, A);
+        for (int i = -1; i <= 1; i += 2)
+            for (int n = 0; n < 3; n++) {
+                float x = 800 + i * (95 + 18 * n + 70 * powf(g->counter / 1.5f, 6));
+                line(x, 450, x + i * 9, 439, 2, A);
+                line(x, 450, x + i * 9, 461, 2, A);
+            }
+    } else {
+        float t = evade_window(g);
+        if (t <= 0)
+            return;
+        for (int sign = -1; sign <= 1; sign += 2) {
+            float x = 800 + sign * (73 + 220 * t);
+            line(x, 450, x + sign * 14, 433, 3, t > .2f ? W : G);
+            line(x, 450, x + sign * 14, 467, 3, t > .2f ? W : G);
+        }
+        if (t > .2f)
+            return;
+        box(666, 341, 268, 42, 0x381a0afb);
+        center(800, 347, 20, G, L("<    /    回避    /    >", "<    /    EVADE    /    >"));
+    }
+}
+void repeater_draw(const App *a) {
+    box(0, 0, 1600, 900, 0x020812ff);
+    for (int i = 0; i < 40; i++)
+        box(i * 42, 0, 1, 900, 0x65b2ed0e);
+    for (int i = 0; i < 22; i++)
+        box(0, i * 42, 1600, 1, 0x65b2ed0e);
+    text(68, 51, 32, W, "STARFALL    /    FLIGHT LINK");
+    bool live = a->page == FLIGHT && !a->walk.active && !a->op;
+    bool sortie = a->page == FLIGHT || a->page == PAUSE || a->flight_settings;
+    const char *status = live ? "LIVE" : sortie ? "HOLD" : "STANDBY";
+    disk(1330, 77, 6, live ? A : G);
+    text(1350, 61, 22, W, status);
+    box(68, 120, 1464, 2, 0x355568ff);
+    if (sortie) {
+        panel(a, 0, 68, 166, true);
+        panel(a, 2, 570, 166, true);
+        panel(a, 1, 1072, 166, true);
+        char b[160];
+        snprintf(b, sizeof b, "T + %02d:%02d      /      0%d      /      %06d CR", (int)a->g.time / 60,
+                 (int)a->g.time % 60, a->mission + 1, a->p.credits);
+        text(68, 790, 23, A, b);
+    } else {
+        center(800, 372, 36, A, L("機体接続待機中", "AWAITING FLIGHT LINK"));
+        center(800, 444, 24, D, L("出撃すると機体の情報を表示します", "Launch a sortie to stream telemetry"));
+    }
+    text(1270, 792, 19, D, L("F12    副画面を閉じる", "F12    Close display"));
+}
+int console_test(void) {
+    App a = {0};
+    a.g.focal = 730;
+    for (int i = 0; i < 130; i++) {
+        a.g.time = i * .11f;
+        a.g.heat = i % 100;
+        telemetry_sample(&a);
+    }
+    if (a.tele.count != 100 || a.tele.next != 30 || a.tele.heat[29] != 29)
+        return 1;
+    console_key(&a, SDLK_k);
+    console_tick(&a, .1f);
+    if (console_hit(&a, 143, 659))
+        return 1;
+    console_tick(&a, .11f);
+    if (console_hit(&a, 143, 659) != SDLK_TAB || console_hit(&a, 1116, 640) != SDLK_t)
+        return 1;
+    if (!console_key(&a, console_hit(&a, 1532, 188)) || a.console.mask != 1)
+        return 1;
+    console_key(&a, SDLK_ESCAPE);
+    console_tick(&a, .3f);
+    return a.console.mask || a.console.travel[0] || a.console.travel[1];
+}

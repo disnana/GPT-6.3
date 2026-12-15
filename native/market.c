@@ -498,6 +498,15 @@ void market_hud(App *a) {
     beacon(a, haven[s], "HAVEN", tint[s], a->nav == 1);
     if (a->p.carrier)
         beacon(a, m->carrier, "AEGIS", ICE, a->nav == 2);
+    if (a->console.travel[0] || a->console.travel[1])
+        return;
+    if (a->p.view == 1 && a->p.detailed) {
+        char line[96];
+        snprintf(line, sizeof line, "P   HAVEN   %.0f m    /    %d CR", dist(g->pos, haven[s]), m->banked);
+        box(1210, 555, 338, 37, PANEL);
+        text(1222, 562, 17, tint[s], line);
+        return;
+    }
     char b[160], status[64];
     box(1010, 772, 554, 104, PANEL);
     box(1010, 772, 3, 104, tint[s]);

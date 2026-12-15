@@ -9,6 +9,7 @@ typedef struct {
 #define MAX_MESHES 1024
 typedef struct {
     int first, count;
+    bool monitor;
 } MeshRun;
 extern int mesh_count;
 extern MeshRun meshes[MAX_MESHES];
@@ -70,7 +71,7 @@ typedef struct {
     float guard_cd[256];
     float bank, armor;
     int drive, realistic;
-    float focal;
+    float focal, counter;
 } Game; // hp,shield,energy,boost,heat 0..100, shot/hurt fraction 0..1. status 0 live 1 win 2 lost. forward +Z
         // right +X up +Y
 typedef struct {
@@ -80,6 +81,7 @@ typedef struct {
     int brake;
 } Input; // axes -1..1; action 1 target 2 assist 3 power 4 hyper 5 formation 6 warp 7 transfer 8 drift 9 skill
          // 10 order 11 pivot 12 dash left 13 right
+float evade_window(const Game *g);
 void start_game(Game *g, int model, int mission);
 void step_game(Game *g, Input input, float dt);
 int ftl_cost(int drive);
@@ -89,7 +91,18 @@ bool project(const Game *g, Vec p, float *x, float *y, float *depth); // false i
 void hud(const Game *g, int view, int range);                         // view 1 cockpit, range meters
 void audio_init(void);
 void audio_update(const Game *game, float volume); // NULL menu
-enum { SOUND_SEAL = 6, SOUND_PANEL, SOUND_DECK_L, SOUND_DECK_R, SOUND_PORT_L, SOUND_PORT_R };
+enum {
+    SOUND_SEAL = 6,
+    SOUND_PANEL,
+    SOUND_DECK_L,
+    SOUND_DECK_R,
+    SOUND_PORT_L,
+    SOUND_PORT_R,
+    SOUND_DEPLOY,
+    SOUND_RETRACT,
+    SOUND_ROCKER,
+    SOUND_COUNTER
+};
 void audio_event(int event); // 0 hover 1 accept 2 launch 3 victory 4 defeat
 void audio_close(void);
 extern Vertex batch[MAX_VERTS];

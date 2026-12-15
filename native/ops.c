@@ -17,6 +17,8 @@ void open_ops(App *a, int op) {
     a->notice_until = 0;
 }
 void start_sortie(App *a, int mission) {
+    a->tele = (Telemetry){0};
+    a->console = (ConsoleState){0};
     a->op = 0;
     a->cinematic = a->walk.active = a->free_look = false;
     a->nav = 0;
@@ -157,6 +159,7 @@ void simulate(App *a, Input in, float dt) {
         ftl_tick(a, dt, g->armor < previous_armor || g->hp < previous_hp || g->shield < previous_shield);
     career_tick(a, in, dt);
     radio_tick(a, dt);
+    telemetry_sample(a);
     if (!a->op)
         finish(a);
 }

@@ -27,8 +27,25 @@ typedef struct {
     int realistic, detailed, fov, adaptive, preload, structures;
 } Profile;
 typedef struct {
+    float energy[100], heat[100], shield[100];
+    int next, count;
+    float time;
+} Telemetry;
+typedef struct {
+    int mask, hover, pressed;
+    float travel[2], spring;
+    bool pointer;
+} ConsoleState;
+typedef struct {
     enum Page page;
     Profile p;
+    Telemetry tele;
+    ConsoleState console;
+    struct {
+        float dx, dy, zoom, goal, pressed_at;
+        int pressed;
+        bool hand;
+    } helm;
     Walk walk;
     unsigned char lod[256];
     bool free_look;
@@ -78,3 +95,17 @@ void radio_hud(App *);
 bool read_godot(Profile *, const char *);
 int import_profile(const char *);
 int import_test(void);
+void telemetry_sample(App *);
+void console_tick(App *, float);
+bool console_key(App *, SDL_Keycode);
+SDL_Keycode console_hit(App *, float, float);
+void console_draw(const App *);
+void repeater_draw(const App *);
+void scope_draw(const App *, float, float);
+void systems_draw(const App *, float, float);
+void vector_draw(const App *, float, float);
+bool aux_toggle(SDL_Window *, const uint8_t *);
+Uint32 aux_id(void);
+void aux_close(void);
+bool aux_frame(const Vertex *, int);
+int console_test(void);

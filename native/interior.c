@@ -89,7 +89,36 @@ static void console(Wall w, Color c, float t) {
     panel(w, 0, 2.16f, .27f, 2.18f, .13f, .56f, PLATE);
     panel(w, 0, 2.12f, .56f, 1.79f, .04f, .034f, c);
 }
-static void cabin(float t, bool docked) {
+// Each moving cap seats inside a fixed, metal-rimmed rubber boot. Keep the
+// cap centre and uncovered footprint in sync with the seated picking ray.
+static void rocker(const App *a, int index, float x, bool hover) {
+    const Color channels[] = {BLUE, LIME, ICE, GOLD, LILAC};
+    bool live = !a->walk.docked;
+    bool on = live && helm_lit(a, index);
+    float travel = live ? SDL_clamp(helm_press(a, index), 0.f, 1.f) : 0;
+    float top = .655f - .018f * travel;
+    Color stripe = travel > .5f ? WHITE : hover ? GOLD : on ? channels[index / 4] : STEEL;
+    Color cap = hover ? PLATE : on ? STEEL : SEAL;
+    const float z = 4.49f;
+    room_box(x, .599f, z, .186f, .008f, .210f, hover ? GOLD : LIGHT);
+    room_box(x, .607f, z, .174f, .008f, .198f, VOID);
+    // Telescoping stem remains seated as the switch bottoms out.
+    float stem = top - .016f - .611f;
+    room_box(x, .611f + stem * .5f, z, .134f, stem, .152f, STEEL);
+    room_box(x, top - .008f, z, .146f, .016f, .164f, cap);
+    room_box(x, top + .0015f, z + .048f, .106f, .003f, .022f, stripe);
+    room_box(x, top + .0015f, z - .028f, .106f, .003f, .009f, hover ? WHITE : LIGHT);
+    if (a->p.structures) {
+        room_box(x, top + .0015f, z - .050f, .106f, .003f, .009f, PLATE);
+        // A second witness light on the front lip stays visible at shallow angles.
+        room_box(x, top - .008f, z - .083f, .059f, .008f, .002f, on ? channels[index / 4] : VOID);
+    }
+}
+
+static void cabin(const App *a) {
+    float t = a->time;
+    bool docked = a->walk.docked;
+    int focus = docked ? -1 : helm_focus(a);
     room_box(0, -.105f, 0, 6.62f, .19f, 10.2f, VOID);
     room_box(0, 3.41f, 0, 6.62f, .20f, 10.2f, SEAL);
     hatch(-5, t, 6.62f, 3.30f, docked);
@@ -147,8 +176,10 @@ static void cabin(float t, bool docked) {
         float x = i * 1.07f;
         panel(bridge, x, .78f, .085f, 1.05f, .43f, .16f, SEAL);
         screen(bridge, x, .79f, .189f, .96f, .36f, i == 0 ? ICE : i % 2 ? GOLD : BLUE, t + i);
-        for (int k = 0; k < 4; k++)
-            panel(bridge, x + (k - 1.5f) * .22f, .62f, .51f, .135f, .053f, .16f, k % 3 ? SEAL : WHITE);
+        for (int k = 0; k < 4; k++) {
+            int index = (i + 2) * 4 + k;
+            rocker(a, index, x + (k - 1.5f) * .22f, index == focus);
+        }
     }
     room_sign(-2.60f, 2.40f, 0, english ? "REACTOR" : "動力炉", GOLD);
     room_sign(2.60f, 2.40f, 0, english ? "NAVIGATION" : "航路図", ICE);
@@ -256,7 +287,7 @@ void interior_draw(App *a) {
     if (a->walk.station)
         concourse(a->time, a->walk.docked);
     else
-        cabin(a->time, a->walk.docked);
+        cabin(a);
     if (a->p.structures)
         architectural_detail(a);
 }

@@ -49,10 +49,11 @@ static void face(Hull *h, Vec a, Vec b, Vec c, Vec d, Color color, int seam) {
     if (detailed) {
         if (used > MAX_VERTS - 6)
             return;
-        if (!mesh_count || meshes[mesh_count - 1].first + meshes[mesh_count - 1].count != used) {
+        if (!mesh_count || meshes[mesh_count - 1].monitor ||
+            meshes[mesh_count - 1].first + meshes[mesh_count - 1].count != used) {
             if (mesh_count >= MAX_MESHES)
                 return;
-            meshes[mesh_count++] = (MeshRun){used, 0};
+            meshes[mesh_count++] = (MeshRun){used, 0, false};
         }
         Vec points[] = {p, q, r, s};
         float rx = n.x * h->cr - n.y * h->sr, ry = n.x * h->sr + n.y * h->cr;

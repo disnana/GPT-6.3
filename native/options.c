@@ -306,13 +306,23 @@ void guide_draw(App *a) {
                 n = &m[1];
             if (i == 7)
                 n = &m[2];
+            static const Note dodge[] = {{"A A / D D    , / .", "緊急回避",
+                                          "白い印が金色になった瞬間に回避。成功すると1.5秒間連射が加速。"},
+                                         {"A A / D D    , / .", "Evade",
+                                          "Dodge as white chevrons turn gold for 1.5 s of faster fire."}};
+            if (i == 2)
+                n = &dodge[english];
         }
         box(96, y, 1408, 62, INK);
         text(122, y + 16, 21, GOLD, n->key);
         text(410, y + 16, 21, CYAN, n->action);
         text(690, y + 17, 20, PAPER, n->hint);
     }
-    text(98, 812, 19, CYAN, "左右 / PAGE UP・PAGE DOWN   ページ切替         ENTER   戻る");
+    text(98, 801, 18, PAPER,
+         english ? "K   Instruments     [ ]   Sides     ALT + Click   Switches     F12   Second display"
+                 : "K   計器展開・収納      [  ]   左右を個別に開閉      ALT + クリック   スイッチ操作      "
+                   "F12   副画面");
+    text(98, 837, 19, CYAN, "左右 / PAGE UP・PAGE DOWN   ページ切替         ENTER   戻る");
 }
 void guide_key(App *a, SDL_Keycode k) {
     switch (k) {

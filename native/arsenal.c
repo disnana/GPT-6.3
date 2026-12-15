@@ -299,7 +299,7 @@ void arsenal_tick(App *a, Input in, float dt) {
     s->core_cd = reduce(s->core_cd, dt);
     g->overdrive = reduce(g->overdrive, dt);
     for (int i = 0; i < 4; i++) {
-        s->cooldown[i] = reduce(s->cooldown[i], dt * (g->overdrive > 0 ? 2 : 1));
+        s->cooldown[i] = reduce(s->cooldown[i], dt * (g->overdrive > 0 ? 2 : g->counter > 0 ? 1.5f : 1));
         s->flash[i] = reduce(s->flash[i], dt);
     }
     if (s->jam && g->heat < 16) {
@@ -320,7 +320,7 @@ void arsenal_tick(App *a, Input in, float dt) {
             }
             g->heat = fminf(100, g->heat + heat);
             s->jam = g->heat >= 100;
-            g->fire_cd = s->jam ? 1.45f : (g->overdrive > 0 ? .055f : .105f);
+            g->fire_cd = s->jam ? 1.45f : (g->overdrive > 0 ? .055f : g->counter > 0 ? .070f : .105f);
         }
     }
     s->fire = false;
@@ -427,6 +427,18 @@ void arsenal_hud(App *a) {
     const arsenalState *s = &a->arsenal;
     const Game *g = &a->g;
     effects(g, s);
+    if (a->console.travel[0] || a->console.travel[1])
+        return;
+    if (a->p.view == 1 && a->p.detailed) {
+        char line[92];
+        snprintf(line, sizeof line,
+                 english ? "BANK  %d    /    HEAT  %.0f%%    /    ARC  %.0f%%"
+                         : "装備  %d    /    熱量  %.0f%%    /    放電  %.0f%%",
+                 s->selected + 1, g->heat, s->charge);
+        box(55, 555, 374, 37, 0x031123de);
+        text(68, 562, 17, g->heat > 80 ? amber : cyan, line);
+        return;
+    }
     char buf[128];
     box(18, 767, 440, 115, 0x031123de);
     float heat;

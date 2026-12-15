@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-_Static_assert(sizeof(Game) == 25396 && sizeof(Input) == 44, "C/Rust ABI mismatch");
+_Static_assert(sizeof(Game) == 25400 && sizeof(Input) == 44, "C/Rust ABI mismatch");
 static const SDL_Keycode commands[] = {0,      SDLK_TAB,    SDLK_l, SDLK_t,      SDLK_h,
                                        SDLK_y, SDLK_g,      SDLK_j, SDLK_c,      SDLK_v,
                                        SDLK_m, SDLK_ESCAPE, SDLK_f, SDLK_LSHIFT, SDLK_SPACE};
@@ -29,6 +29,8 @@ static void command(App *a, SDL_Keycode key) {
         walk_key(a, key);
         return;
     }
+    if (a->page == FLIGHT && console_key(a, key))
+        return;
     if (key == SDLK_F10 && (a->page == HOME || a->page == FLIGHT || a->page == PAUSE)) {
         if (a->page == PAUSE)
             back(a);
@@ -53,6 +55,9 @@ static void command(App *a, SDL_Keycode key) {
             a->p.view = 1;
         a->free_look = !a->free_look;
         a->look_yaw = a->look_pitch = 0;
+        a->helm.dx = a->helm.dy = a->helm.zoom = a->helm.goal = 0;
+        a->helm.hand = false;
+        a->console.hover = 0;
         return;
     }
     if (key == SDLK_ESCAPE) {
@@ -126,6 +131,8 @@ static void command(App *a, SDL_Keycode key) {
     if (key == SDLK_l || key == SDLK_c)
         a->nav = 0;
     int act = key == SDLK_u ? 9 : key == SDLK_z ? 10 : key == SDLK_x ? 11 : 0;
+    if (key == SDLK_COMMA || key == SDLK_PERIOD)
+        act = key == SDLK_COMMA ? 12 : 13;
     if (key == SDLK_a || key == SDLK_d) {
         static SDL_Keycode last;
         static float at;
@@ -137,8 +144,12 @@ static void command(App *a, SDL_Keycode key) {
             at = a->time;
         }
     }
-    if (act)
+    if (act) {
+        float previous = a->g.counter;
         step_game(&a->g, (Input){.action = act}, 0);
+        if (a->g.counter > previous)
+            audio_event(SOUND_COUNTER);
+    }
 
     if (key == SDLK_m)
         a->p.range = (a->p.range + 1) % 4;
@@ -236,8 +247,18 @@ static void tap(App *a, float x, float y, bool press) {
 static float axis(float x) { return SDL_clamp(x, -1.f, 1.f); }
 static Input sample(App *a, float mx, float my, float dt) {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
+    if (a->console.pointer)
+        mx = my = 0;
     if (a->free_look) {
-        float speed = .00055f * a->p.sensitivity;
+        a->helm.hand = a->p.view == 1 && (SDL_GetModState() & KMOD_ALT);
+        if (a->helm.hand) {
+            a->helm.dx = SDL_clamp(a->helm.dx + mx * 1.2f, -786, 786);
+            a->helm.dy = SDL_clamp(a->helm.dy + my * 1.2f, -436, 436);
+            mx = my = 0;
+        } else
+            a->helm.dx = a->helm.dy = 0;
+        a->helm.zoom += (a->helm.goal - a->helm.zoom) * (1 - expf(-dt * 15));
+        float speed = .00055f * a->p.sensitivity / (1 + a->helm.zoom);
         a->look_yaw = remainderf(a->look_yaw + mx * speed, 6.2831853f);
         a->look_pitch = SDL_clamp(a->look_pitch - my * speed, -1.38f, 1.38f);
         mx = my = 0;
@@ -250,7 +271,8 @@ static Input sample(App *a, float mx, float my, float dt) {
                 axis(-my * factor + k[SDL_SCANCODE_UP] - k[SDL_SCANCODE_DOWN]),
                 k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
                 k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A],
-                k[SDL_SCANCODE_F] || (pressed && !a->suppress_click),
+                k[SDL_SCANCODE_F] || (pressed && !a->suppress_click && !a->console.pointer &&
+                                      !(a->free_look && a->p.view == 1)),
                 k[SDL_SCANCODE_LSHIFT],
                 k[SDL_SCANCODE_SPACE],
                 0,
@@ -348,13 +370,31 @@ static void flight_view(App *a) {
         draw_room(a);
     }
     if (a->free_look) {
-        box(452, 811, 696, 48, 0x031526e0);
-        text(486, 822, 19, 0x92eeffff,
-             english ? "F4   Lock view       F10   Leave seat       Flight live"
-                     : "F4   視点固定       F10   席を離れる       飛行継続中");
+        if (a->p.view == 1) {
+            console_hit(a, 800 + a->helm.dx, 450 + a->helm.dy);
+            console_draw(a);
+            helm_draw(a);
+        }
+        box(270, 820, 1060, 46, 0x031526e0);
+        text(295, 831, 18, 0x92eeffff,
+             a->p.view == 1 ? (english ? "F4   Lock     ALT   Pointer     LMB   Use     Wheel   Zoom     K   "
+                                         "Panels     F10   Leave seat     LIVE"
+                                       : "F4   視点固定      ALT   ポインター      左クリック   操作      "
+                                         "ホイール   拡大      K   計器      F10   離席      飛行継続中")
+             : english ? "F4   Lock view       F10   Leave seat       Flight live"
+                       : "F4   視点固定       F10   席を離れる       飛行継続中");
     } else {
-        hud(&a->g, cabin ? 3 : a->p.view, (int[]){300, 600, 1200, 0}[a->p.range]);
-        instruments(a);
+        bool overlay = a->console.travel[0] > 0 || a->console.travel[1] > 0;
+        hud(&a->g, overlay ? 4 : cabin ? 5 : a->p.view, (int[]){300, 600, 1200, 0}[a->p.range]);
+        if (!overlay)
+            instruments(a);
+        else {
+            arsenal_hud(a);
+            market_hud(a);
+        }
+        console_draw(a);
+        if (overlay)
+            interdict_hud(a);
     }
 }
 static bool frame(App *a, const char *path) {
@@ -368,6 +408,8 @@ static bool frame(App *a, const char *path) {
     bool walking = a->walk.active && !a->op;
     if (walking)
         a->g.focal *= 1 + a->walk.zoom;
+    else if (a->free_look && a->p.view == 1)
+        a->g.focal *= 1 + a->helm.zoom;
     bool live = a->page == FLIGHT && !a->op && !walking;
     if (live && a->cinematic)
         return orbit_frame(a, path);
@@ -561,6 +603,49 @@ static bool gallery(App *a) {
     demo.look_pitch = -.46f;
     if (!frame(&demo, "bridge.ppm"))
         return false;
+    App linked = demo;
+    command(&linked, SDLK_F4);
+    command(&linked, SDLK_k);
+    console_tick(&linked, .25f);
+    for (int i = 0; i < 480 && linked.page == FLIGHT; i++) {
+        simulate(&linked,
+                 (Input){.throttle = .5f, .fire = (i % 200) < 110, .boost = i % 140 < 60, .track = 1},
+                 1.f / 120);
+    }
+    if (linked.page != FLIGHT || !frame(&linked, "panels.ppm"))
+        return false;
+    used = mesh_count = 0;
+    repeater_draw(&linked);
+    if (!gpu_frame(batch, used, (Sky){.focal = 730}, "telemetry.ppm"))
+        return false;
+    linked.g.bolt_count = 1;
+    linked.g.vel = (Vec){0};
+    linked.g.boost = 100;
+    linked.g.bolts[0] =
+        (EnemyBolt){.pos = linked.g.pos, .vel = {0, 0, -300}, .life = 2, .damage = 10, .guard = -1};
+    linked.g.bolts[0].pos.z += 35;
+    if (evade_window(&linked.g) <= 0)
+        return false;
+    command(&linked, SDLK_COMMA);
+    if (linked.g.counter != 1.5f || linked.g.boost != 80 || !frame(&linked, "counter.ppm"))
+        return false;
+    demo.look_yaw = atan2f(.74f, 1.49f);
+    demo.look_pitch = atan2f(-.965f, hypotf(.74f, 1.49f));
+    demo.helm.zoom = demo.helm.goal = .75f;
+    if (helm_focus(&demo) != 12)
+        return false;
+    command(&demo, helm_select(&demo));
+    if (demo.g.priority != 1 || !frame(&demo, "switch.ppm"))
+        return false;
+    demo.helm.zoom = demo.helm.goal = 0;
+    command(&demo, SDLK_k);
+    console_tick(&demo, .25f);
+    demo.look_pitch = -.04f;
+    demo.look_yaw = .54f;
+    if (!frame(&demo, "glass.ppm"))
+        return false;
+    command(&demo, SDLK_k);
+    console_tick(&demo, .25f);
     demo.look_pitch = 0;
     demo.look_yaw = 1.25f;
     if (!frame(&demo, "freelook.ppm"))
@@ -711,6 +796,8 @@ static int test(App *a) {
         fprintf(stderr, #name " failed\n");                                                                  \
         return 1;                                                                                            \
     }
+    CHECK(helm)
+    CHECK(console)
     CHECK(controls)
     CHECK(options)
     CHECK(walk)
@@ -964,6 +1051,7 @@ int main(int argc, char **argv) {
     }
     result = 0;
     Uint64 now = SDL_GetPerformanceCounter(), freq = SDL_GetPerformanceFrequency();
+    float next_aux = 0;
     while (!a.end) {
         Uint64 begin = SDL_GetPerformanceCounter();
         float dt = fminf(.1f, (float)(begin - now) / freq);
@@ -979,12 +1067,33 @@ int main(int argc, char **argv) {
             enum Page before = a.page;
             bool was_walking = a.walk.active;
             int before_op = a.op;
+            if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym == SDLK_F12) {
+                if (!aux_toggle(w, pixels))
+                    notify(&a, english ? "Display unavailable" : "副画面を開けません");
+                else
+                    audio_event(aux_id() ? SOUND_DEPLOY : SOUND_RETRACT);
+                next_aux = 0;
+                continue;
+            }
+            if (e.type == SDL_WINDOWEVENT && e.window.windowID != SDL_GetWindowID(w)) {
+                if (e.window.windowID == aux_id() && e.window.event == SDL_WINDOWEVENT_CLOSE)
+                    aux_close();
+                continue;
+            }
+            if ((e.type == SDL_KEYDOWN && e.key.windowID && e.key.windowID != SDL_GetWindowID(w)) ||
+                (e.type == SDL_MOUSEMOTION && e.motion.windowID != SDL_GetWindowID(w)) ||
+                (e.type == SDL_MOUSEBUTTONDOWN && e.button.windowID != SDL_GetWindowID(w)) ||
+                (e.type == SDL_MOUSEWHEEL && e.wheel.windowID != SDL_GetWindowID(w)))
+                continue;
             switch (e.type) {
             case SDL_QUIT:
                 a.end = true;
                 break;
             case SDL_WINDOWEVENT:
-                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && a.page == FLIGHT && !a.op) {
+                if (e.window.event == SDL_WINDOWEVENT_CLOSE)
+                    a.end = true;
+                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && a.page == FLIGHT && !a.op &&
+                    SDL_GetKeyboardFocus() != w) {
                     a.walk.active = false;
                     back(&a);
                 }
@@ -1000,20 +1109,40 @@ int main(int argc, char **argv) {
                     command(&a, e.key.keysym.sym);
                 break;
             case SDL_MOUSEWHEEL:
-                if (a.page != FLIGHT || a.op)
+                if (a.page == FLIGHT && !a.op && !a.walk.active && a.free_look && a.p.view == 1)
+                    a.helm.goal = SDL_clamp(a.helm.goal + e.wheel.y * .25f, 0, 1.5f);
+                else if (a.page != FLIGHT || a.op)
                     command(&a, e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
                 break;
             case SDL_MOUSEMOTION:
-                if ((a.walk.active || a.page == FLIGHT) && !a.op) {
+                if (a.console.pointer && a.page == FLIGHT && !a.op && !a.walk.active)
+                    console_hit(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale);
+                else if ((a.walk.active || a.page == FLIGHT) && !a.op) {
                     mx += e.motion.xrel;
                     my += e.motion.yrel;
                 } else
                     tap(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale, false);
                 break;
             case SDL_MOUSEBUTTONDOWN:
-                if (e.button.button == SDL_BUTTON_RIGHT)
+                if (a.page == FLIGHT && !a.op && !a.walk.active &&
+                    (e.button.button == SDL_BUTTON_X1 || e.button.button == SDL_BUTTON_X2))
+                    command(&a, e.button.button == SDL_BUTTON_X1 ? SDLK_COMMA : SDLK_PERIOD);
+                else if (e.button.button == SDL_BUTTON_RIGHT)
                     command(&a, SDLK_ESCAPE);
-                else if (a.walk.active && !a.op && e.button.button == SDL_BUTTON_LEFT) {
+                else if (a.page == FLIGHT && !a.op && !a.walk.active && a.free_look && a.p.view == 1 &&
+                         e.button.button == SDL_BUTTON_LEFT) {
+                    a.suppress_click = true;
+                    SDL_Keycode key = helm_select(&a);
+                    if (key)
+                        command(&a, key);
+                } else if (a.console.pointer && a.page == FLIGHT && !a.walk.active && !a.op &&
+                           e.button.button == SDL_BUTTON_LEFT) {
+                    a.suppress_click = true;
+                    SDL_Keycode action =
+                        console_hit(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale);
+                    if (action)
+                        command(&a, action);
+                } else if (a.walk.active && !a.op && e.button.button == SDL_BUTTON_LEFT) {
                     a.suppress_click = true;
                     command(&a, SDLK_e);
                 } else if (((!a.walk.active && a.page != FLIGHT) || a.op) &&
@@ -1031,6 +1160,13 @@ int main(int argc, char **argv) {
             SDL_Delay(80);
             continue;
         }
+        bool pointer = a.page == FLIGHT && !a.walk.active && !a.op && !a.free_look && !a.cinematic &&
+                       a.console.mask && (SDL_GetModState() & KMOD_ALT);
+        if (pointer != a.console.pointer) {
+            mx = my = 0;
+            a.console.hover = 0;
+            a.console.pointer = pointer;
+        }
         if (a.op == 8)
             passage_tick(&a, dt);
         else if (a.walk.active && !a.op) {
@@ -1039,9 +1175,11 @@ int main(int argc, char **argv) {
             a.walk.zoom += (zoom - a.walk.zoom) * (1 - expf(-dt * 16));
             walk_tick(&a, mx, my, k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
                       k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A], dt);
-        } else if (a.page == FLIGHT && !a.op)
+        } else if (a.page == FLIGHT && !a.op) {
+            console_tick(&a, dt);
             simulate(&a, sample(&a, mx, my, dt), dt);
-        bool lock = (a.page == FLIGHT || a.walk.active) && !a.op;
+        }
+        bool lock = (a.page == FLIGHT || a.walk.active) && !a.op && !a.console.pointer;
         if (lock != (bool)SDL_GetRelativeMouseMode())
             SDL_SetRelativeMouseMode(lock ? SDL_TRUE : SDL_FALSE);
         audio_mix(a.p.music * .1f, a.p.effects * .1f);
@@ -1049,6 +1187,15 @@ int main(int argc, char **argv) {
         if (!frame(&a, NULL)) {
             result = 1;
             break;
+        }
+        if (aux_id() && a.time >= next_aux) {
+            next_aux = a.time + 1.f / 30.f;
+            used = mesh_count = 0;
+            repeater_draw(&a);
+            if (!aux_frame(batch, used)) {
+                aux_close();
+                notify(&a, english ? "Display disconnected" : "副画面が切断されました");
+            }
         }
         int hz = (int[]){60, 120, 240, 0, 30, 90, 100, 144, 165}[a.p.limit];
         room_stream_tick(dt);
@@ -1060,6 +1207,7 @@ int main(int argc, char **argv) {
     }
     save_profile(&a);
 done:
+    aux_close();
     room_stream_close();
     audio_close();
     gpu_close();

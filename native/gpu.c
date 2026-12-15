@@ -58,7 +58,7 @@ static struct {
     VkImageView depth_view;
     VkDeviceMemory depth_mem;
     VkFormat depth_format;
-    VkPipeline sky, ui, mesh;
+    VkPipeline sky, ui, mesh, monitor;
     VkSwapchainKHR swap;
     VkSurfaceFormatKHR format;
     VkExtent2D size;
@@ -286,7 +286,7 @@ static VkShaderModule shader(const char *path) {
     SDL_free(src);
     return result == VK_SUCCESS ? m : VK_NULL_HANDLE;
 }
-static bool pipeline(bool ui, bool depth, VkPipeline *out) {
+static bool pipeline(bool ui, bool depth, bool write, VkPipeline *out) {
     VkShaderModule vert = shader(ui ? "ui.vert.spv" : "sky.vert.spv");
     if (!vert)
         return false;
@@ -318,7 +318,7 @@ static bool pipeline(bool ui, bool depth, VkPipeline *out) {
     VkPipelineMultisampleStateCreateInfo ms = {INFO(PIPELINE_MULTISAMPLE_STATE_CREATE_INFO),
                                                .rasterizationSamples = r.samples};
     VkPipelineDepthStencilStateCreateInfo ds = {INFO(PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO),
-                                                .depthTestEnable = depth, .depthWriteEnable = depth,
+                                                .depthTestEnable = depth, .depthWriteEnable = write,
                                                 .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL};
     VkPipelineColorBlendAttachmentState att = {.blendEnable = ui,
                                                .colorWriteMask = 15,
@@ -430,6 +430,8 @@ static bool make_depth(VkSampleCountFlagBits samples) {
     return false;
 }
 static void drop_pass(void) {
+    vkDestroyPipeline(r.dev, r.monitor, NULL);
+    r.monitor = VK_NULL_HANDLE;
     vkDestroyPipeline(r.dev, r.mesh, NULL);
     r.mesh = VK_NULL_HANDLE;
     vkDestroyPipeline(r.dev, r.ui, NULL);
@@ -485,7 +487,10 @@ static bool make_pass(void) {
                                  .dependencyCount = 1,
                                  .pDependencies = &dep};
     VK_OK(vkCreateRenderPass(r.dev, &ci, NULL, &r.pass));
-    return pipeline(false, false, &r.sky) && pipeline(true, false, &r.ui) && pipeline(true, true, &r.mesh);
+    // Test screens against the room, but never let their coplanar background
+    // triangles mask the next layer of glyphs at oblique viewing angles.
+    return pipeline(false, false, false, &r.sky) && pipeline(true, false, false, &r.ui) &&
+           pipeline(true, true, true, &r.mesh) && pipeline(true, true, false, &r.monitor);
 }
 static void drop_targets(void) {
     for (uint32_t i = 0; i < r.n; i++) {
@@ -734,7 +739,7 @@ bool gpu_frame(const Vertex *v, int count, Sky sky, const char *ppm) {
                 vkCmdBindPipeline(r.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.ui);
                 vkCmdDraw(r.cmd, run.first - first, 1, first, 0);
             }
-            vkCmdBindPipeline(r.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.mesh);
+            vkCmdBindPipeline(r.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, run.monitor ? r.monitor : r.mesh);
             vkCmdDraw(r.cmd, run.count, 1, run.first, 0);
             first = run.first + run.count;
         }

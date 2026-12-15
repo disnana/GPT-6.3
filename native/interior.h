@@ -18,3 +18,12 @@ void walk_tick(App *, float dx, float dy, float forward, float strafe, float dt)
 void walk_key(App *, SDL_Keycode key);
 void walk_hud(App *);
 int walk_test(void);
+int helm_focus(const App *);
+float helm_press(const App *, int);
+bool helm_lit(const App *, int);
+void helm_draw(const App *);
+SDL_Keycode helm_select(App *);
+Vec helm_ray(const App *, float x, float y);
+void glass_project(const App *, int, int);
+bool glass_uv(const App *, int, float, float, float *, float *);
+int helm_test(void);

@@ -374,14 +374,18 @@ void hud(const Game *g, int view, int range) {
         else
             contact(g, u, false);
     }
-    if (g->realistic == 1)
+    if (g->realistic == 1 && view != 4)
         flight_path(g);
     if (target)
         contact(g, target, true);
     sight(g);
     heading(g);
-    systems(g);
-    plot(g, range);
+    if (view == 4)
+        return;
+    if (view != 5) {
+        systems(g);
+        plot(g, range);
+    }
     char buf[96];
     const char *jobs[] = {"救難艇を回収し敵を一掃", "敵部隊の殲滅", "母船を護衛し敵を一掃"};
     panel(55, 43, 378, 149, GOLD);

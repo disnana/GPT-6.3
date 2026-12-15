@@ -100,6 +100,7 @@ pub struct Game {
     drive: i32,
     realistic: i32,
     focal: f32,
+    counter: f32,
 }
 
 #[repr(C)]
@@ -178,6 +179,16 @@ fn contact_time(offset: Vec, velocity: Vec, radius: f32) -> f32 {
         f32::INFINITY
     } else {
         c / (disc.sqrt() - b)
+    }
+}
+
+impl EnemyBolt {
+    fn radius(&self) -> f32 {
+        if self.heavy != 0 {
+            10.
+        } else {
+            8.
+        }
     }
 }
 
@@ -264,6 +275,42 @@ impl Game {
         }
         self.pos = destination;
     }
+    // Test the original course before applying the lateral impulse. Only the
+    // first imminent contact phases out. The rest of a volley still matters.
+    fn imminent(&self, mut deadline: f32) -> Option<(usize, f32)> {
+        if self.hyper > 0. || self.skill_active > 0. && matches!(self.model, 1 | 2) {
+            return None;
+        }
+        let convoy = self.mission == 2 && self.units[0].kind == 4 && self.units[0].hp > 0.;
+
+        let mut threat = None;
+        for (i, b) in self.bolts[..self.bolt_count as usize].iter().enumerate() {
+            if b.guard >= 0 {
+                continue;
+            }
+            let t = contact_time(b.pos - self.pos, b.vel - self.vel, b.radius());
+            if t <= 0. || t > deadline || t >= b.life {
+                continue;
+            }
+            if convoy && contact_time(b.pos - self.units[0].pos, b.vel - self.units[0].vel, 24.) < t
+            {
+                continue;
+            }
+            threat = Some((i, t));
+            deadline = t;
+        }
+        threat
+    }
+    fn evade_contact(&mut self) {
+        if let Some((i, _)) = self.imminent(0.2) {
+            let count = self.bolt_count as usize;
+            self.bolts.copy_within(i + 1..count, i);
+            self.bolt_count -= 1;
+            self.counter = 1.5;
+            self.boost += 15.;
+        }
+    }
+
     fn action(&mut self, key: i32) {
         match key {
             1 => self.select(true),
@@ -328,9 +375,10 @@ impl Game {
             }
             12 | 13 if self.dash_cd <= 0. && self.pivot == 0. && self.boost >= 35. => {
                 let sign = if key == 12 { -1. } else { 1. };
+                self.boost -= 35.;
+                self.evade_contact();
                 self.vel = self.vel + self.basis().0 * (sign * 255.);
                 self.roll = -0.68 * sign;
-                self.boost -= 35.;
                 self.dash_cd = 1.7;
             }
             _ => (),
@@ -501,7 +549,13 @@ impl Game {
         if self.overdrive <= 0. {
             self.heat = (self.heat + 7.7).min(100.);
         }
-        self.fire_cd = if self.heat >= 100. { 1.24 } else { 0.105 };
+        self.fire_cd = if self.heat >= 100. {
+            1.24
+        } else if self.counter > 0. {
+            0.070
+        } else {
+            0.105
+        };
         let mut best = 0.986;
         let mut victim = None;
         let aim = self.basis().2;
@@ -603,8 +657,7 @@ impl Game {
                 let relative = b.vel - (self.pos - previous) * (1. / dt);
                 let ship = b.pos - self.units[0].pos;
                 let vs_ship = b.vel - self.units[0].vel;
-                let radius = if b.heavy != 0 { 10. } else { 8. };
-                let pilot_time = contact_time(player, relative, radius);
+                let pilot_time = contact_time(player, relative, b.radius());
                 let carrier_time = if convoy {
                     contact_time(ship, vs_ship, 24.)
                 } else {
@@ -874,6 +927,7 @@ impl Game {
         for cooldown in [
             &mut self.recharge_delay,
             &mut self.dash_cd,
+            &mut self.counter,
             &mut self.pivot_cd,
             &mut self.order_active,
             &mut self.order_cd,
@@ -997,6 +1051,14 @@ pub extern "C" fn damage_unit(g: &mut Game, index: i32, amount: f32) {
     if index >= 0 && index < g.unit_count && index < 256 {
         g.hit(index as usize, amount);
     }
+}
+
+#[no_mangle]
+pub extern "C" fn evade_window(g: &Game) -> f32 {
+    if g.status != 0 || g.dash_cd > 0. || g.pivot != 0. || g.boost < 35. {
+        return 0.;
+    }
+    g.imminent(0.62).map_or(0., |(_, t)| t)
 }
 
 #[no_mangle]
@@ -1190,9 +1252,89 @@ mod tests {
         );
     }
 
+    fn threat(z: f32) -> EnemyBolt {
+        EnemyBolt {
+            pos: v(0., 0., z),
+            vel: v(0., 0., -300.),
+            guard: -1,
+            life: 2.,
+            damage: 10.,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn timed_evade_has_one_reward_and_keeps_heat_locks() {
+        for action in [12, 13] {
+            let mut g = new_game(0, 1);
+            g.vel = Vec::default();
+            g.bolt_count = 3;
+            g.bolts[..3].copy_from_slice(&[threat(68.), threat(14.), threat(35.)]);
+            g.fire_cd = 1.24;
+            assert!(evade_window(&g) > 0. && evade_window(&g) <= 0.2);
+            act(&mut g, action);
+            assert_eq!(evade_window(&g), 0.);
+            assert_eq!((g.boost, g.counter, g.bolt_count), (80., 1.5, 2));
+            assert_eq!((g.bolts[0].pos.z, g.bolts[1].pos.z), (68., 35.));
+            act(&mut g, action);
+            g.fire();
+            assert_eq!(g.fire_cd, 1.24);
+            assert_eq!(g.bolt_count, 2);
+            g.bolt_count = 0;
+            g.fire_cd = 0.;
+            g.fire();
+            assert_eq!(g.fire_cd, 0.070);
+            g.fire_cd = 0.;
+            g.heat = 99.;
+            g.fire();
+            assert_eq!(g.fire_cd, 1.24);
+            for _ in 0..7 {
+                step_game(&mut g, Input::default(), 0.25);
+            }
+            assert_eq!(g.counter, 0.);
+            g.fire();
+            assert_eq!(g.fire_cd, 0.105);
+        }
+    }
+
+    #[test]
+    fn evade_needs_a_real_threat() {
+        for b in [
+            threat(69.),
+            threat(7.),
+            threat(-30.),
+            EnemyBolt {
+                guard: 1,
+                ..threat(14.)
+            },
+            EnemyBolt {
+                life: 0.01,
+                ..threat(50.)
+            },
+            EnemyBolt {
+                pos: v(14., 0., 24.),
+                ..threat(24.)
+            },
+        ] {
+            let mut g = new_game(0, 1);
+            g.vel = Vec::default();
+            g.bolt_count = 1;
+            g.bolts[0] = b;
+            act(&mut g, 12);
+            assert_eq!((g.boost, g.counter, g.bolt_count), (65., 0., 1));
+        }
+        let mut g = new_game(0, 2);
+        g.vel = Vec::default();
+        g.bolt_count = 1;
+        g.bolts[0] = threat(65.);
+        g.units[0].pos = v(0., 0., 33.);
+        act(&mut g, 13);
+        assert_eq!((g.boost, g.counter, g.bolt_count), (65., 0., 1));
+    }
+
     #[test]
     fn layout_projection_and_warp() {
-        assert_eq!(std::mem::size_of::<Game>(), 25396);
+        assert_eq!(std::mem::size_of::<Game>(), 25400);
         assert_eq!(std::mem::size_of::<Input>(), 44);
         let mut g = new_game(0, 1);
         g.yaw = 1.2;
