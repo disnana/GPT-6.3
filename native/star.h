@@ -13,12 +13,14 @@ typedef struct {
 } MeshRun;
 extern int mesh_count;
 extern MeshRun meshes[MAX_MESHES];
-extern bool detailed;
+extern int detailed;
 #define MAX_VERTS 524288
 #define ATLAS 2048
+typedef struct { float row[12]; } DockFrame;
 typedef struct {
     float time, yaw, pitch, scene, quality, glow, bank, focal, realistic, eyeX, eyeZ, headYaw, headPitch;
     float driveYaw, drivePitch, drive, motion; // charge 0..1, active 2, motion 0..1
+    DockFrame dock;
 } Sky; // scene 0 menu, 1 flight
 bool gpu_init(SDL_Window *w, const uint8_t *atlas);
 bool gpu_frame(const Vertex *v, int count, Sky sky, const char *ppm); // optional screenshot

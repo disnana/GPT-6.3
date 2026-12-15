@@ -38,7 +38,7 @@ static Room rooms[3];
 static struct {
     Vec eye, axis[3];
     float focal;
-    bool adjacent;
+    bool adjacent, dock;
     Room *room;
     Chunk staging;
     int next;
@@ -73,6 +73,7 @@ void room_stream_close(void) {
 void room_begin(const App *a, bool adjacent) {
     camera.eye = (Vec){a->walk.x, 1.62f + a->walk.bob, a->walk.z};
     camera.adjacent = adjacent;
+    camera.dock = false;
     camera.room = &rooms[a->walk.yard ? 2 : !!a->walk.station];
     camera.sill = a->walk.station ? -10.9f : -5.f - deck_extension(a->p.model);
     camera.room->count = 0;
@@ -114,6 +115,20 @@ void room_begin_space(const App *a) {
         camera.axis[i] = (Vec){c * t.x + s * t.y, -s * t.x + c * t.y, t.z};
     }
 }
+DockFrame dock_frame;
+void room_dock(Mount m) {
+    camera.dock = true;
+    Vec axes[] = {m.right, m.up, m.forward}, eye = offset(camera.eye, m.center, -1);
+    for (int i = 0; i < 3; ++i) {
+        Vec u = axes[i];
+        Vec q = offset(offset(offset((Vec){0}, camera.axis[0], u.x), camera.axis[1], u.y), camera.axis[2], u.z);
+        float *row = &dock_frame.row[i * 4];
+        row[0] = q.x;
+        row[1] = q.y;
+        row[2] = q.z;
+        row[3] = eye.x*u.x + eye.y*u.y + eye.z*u.z;
+    }
+}
 static Vec local(float x, float y, float z) {
     Vec p = {0};
     p = offset(p, camera.axis[0], x - camera.eye.x);
@@ -141,6 +156,9 @@ static void face(const Vec *corners, int first, int u, int v, Vec normal, Color 
     }
     if (n < 3 || used > MAX_VERTS - 3 * (n - 2))
         return;
+    // Reserve alpha 253 for dock solids. 254 is the existing emissive flag.
+    if (camera.dock && (tint & 255) == 255)
+        tint -= 2;
     unsigned nx = (unsigned)lroundf((normal.x * .5f + .5f) * 1023.f);
     unsigned ny = (unsigned)lroundf((normal.y * .5f + .5f) * 1023.f);
     Vertex vertices[6];

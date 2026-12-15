@@ -30,6 +30,6 @@ void main(){
         int corner=(bits>>20)&7;
         eye=vec3((pos-vec2(800,450))*vec2(1,-1),1)*depth;
         uv=corner>=4?vec2(.5):vec2((corner==1||corner==2)?1.:0.,corner>=2?1.:0.);
-        material=tint.a<.998?2:bits>=8388608?3:1;
+        material=abs(tint.a-253./255.)<.001?4:tint.a<.998?2:bits>=8388608?3:1;
     }
 }

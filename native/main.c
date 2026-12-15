@@ -220,7 +220,7 @@ static void command(App *a, SDL_Keycode key) {
     }
     if ((a->page == FLIGHT || a->page == PAUSE) && (key == SDLK_v || (key >= SDLK_F5 && key <= SDLK_F8))) {
         a->p.view = key == SDLK_v ? (a->p.view + 1) % 4 : key - SDLK_F5;
-        a->free_look = a->cinematic = false;
+        a->front_view = a->aft_view = a->free_look = a->cinematic = false;
         return;
     }
     if (a->page == FLIGHT && key == SDLK_F4) {
@@ -235,10 +235,6 @@ static void command(App *a, SDL_Keycode key) {
         return;
     }
     if (key == SDLK_ESCAPE) {
-        if (a->free_look) {
-            a->free_look = false;
-            return;
-        }
         back(a);
         return;
     }
@@ -658,7 +654,7 @@ static bool orbit_frame(const App *live, const char *path) {
            gpu_frame(batch, used,
                      (Sky){camera.time, g->yaw, g->pitch, 1 + camera.mission, camera.p.quality,
                            camera.p.glow * .25f, 0, g->focal, detailed, 0, 0, 0, 0,
-                           live->g.yaw, live->g.pitch, drive_visual(live), live->p.motion * .1f},
+                           live->g.yaw, live->g.pitch, drive_visual(live), live->p.motion * .1f, dock_frame},
                      path);
 }
 static float focal_length(const Profile *p) {
@@ -771,11 +767,11 @@ static void flight_view(App *a) {
         text(295, 831, 18, 0x92eeffff,
              a->p.view == 1
                  ? (english ? "F4   Lock     ALT / -   Pointer     LMB   Use     Wheel   Zoom     K   "
-                              "Panels    F1   Palm    F10   Stand    LIVE"
-                            : "F4   視点固定      ALT / -   ポインター      左クリック   操作      "
-                              "ホイール   拡大      K   計器     F1   手元     F10   離席     飛行中")
-             : english ? "F4   Lock view       F10   Leave seat       Flight live"
-                       : "F4   視点固定       F10   席を離れる       飛行継続中");
+                              "Panels    F1   Palm    F10   Stand    ESC   Menu"
+                            : "F4  視点固定    ALT / -  ポインター    左クリック  操作    "
+                              "ホイール  拡大    K  計器    F1  手元    F10  離席    ESC  メニュー")
+             : english ? "F4   Lock view       F10   Leave seat       ESC   Menu"
+                       : "F4   視点固定       F10   席を離れる       ESC   メニュー");
     } else {
         bool overlay = a->console.travel[0] > 0 || a->console.travel[1] > 0;
         hud(a, overlay ? 4 : cabin ? 5 : a->p.view, (int[]){300, 600, 1200, 0}[a->p.range]);
@@ -923,7 +919,7 @@ static bool frame(App *a, const char *path) {
                            a->walk.station ? -a->walk.x : a->walk.x,
                            a->walk.station ? -15.9f - a->walk.z : a->walk.z,
                            a->walk.yaw + (a->walk.station ? 3.14159265f : 0), a->walk.pitch,
-                           a->g.yaw, a->g.pitch, drive_visual(a), a->p.motion * .1f},
+                           a->g.yaw, a->g.pitch, drive_visual(a), a->p.motion * .1f, dock_frame},
                      path);
 }
 // Exercise the same C inputs, settlement code and Rust AI used in live sorties.
@@ -1080,6 +1076,10 @@ static bool gallery(App *a) {
         show.time += 2;
         if (!frame(&show, "showroom.ppm"))
             return false;
+        show.p.detailed = 2;
+        if (!frame(&show, "cinema-ship.ppm"))
+            return false;
+        show.p.detailed = 1;
         command(&show, SDLK_h);
         if (!show.walk.yard || !frame(&show, "helios.ppm"))
             return false;
@@ -1618,10 +1618,25 @@ static bool dock_gallery(void) {
     }
     if (!a.market.clamp_time || !frame(&a, "docking.ppm"))
         return false;
+    a.p.detailed = 2;
+    if (!frame(&a, "cinema-dock.ppm"))
+        return false;
+    a.p.detailed = 1;
     for (int i = 0; i < 120 && !a.walk.active; i++) {
         a.time += 1.f / 60;
         simulate(&a, (Input){0}, 1.f / 60);
     }
+    App comparison = {.preview = true};
+    load_profile(&comparison);
+    comparison.p.port = 1;
+    free_flight(&comparison);
+    berth_request(&comparison);
+    for (int i = 0; i < 165; i++)
+        simulate(&comparison, (Input){0}, 1.f / 60);
+    comparison.time += 2.75f;
+    comparison.p.detailed = 2;
+    if (!frame(&comparison, "cinema-port.ppm"))
+        return false;
     if (!a.walk.docked || !frame(&a, "gangway.ppm"))
         return false;
     {
@@ -2254,6 +2269,38 @@ static int capture(App *a) {
     a->time += 1;
     return a->page != REPORT || !a->reward || !frame(a, "report.ppm") || !gallery(a);
 }
+static int pause_view_test(void) {
+    App a = {.preview = true};
+    load_profile(&a);
+    free_flight(&a);
+    command(&a, SDLK_k);
+    command(&a, SDLK_F1);
+    console_tick(&a, .3f);
+    int mask = a.console.mask;
+    if (!mask)
+        return 1;
+    const SDL_Keycode modes[] = {SDLK_F6, SDLK_F4, SDLK_END, SDLK_HOME, SDLK_F9};
+    for (int i = 0; i < (int)SDL_arraysize(modes); ++i) {
+        command(&a, modes[i]);
+        if (a.free_look)
+            sample(&a, 90, 50, .01f);
+        float yaw = a.look_yaw, pitch = a.look_pitch;
+        bool looking = a.free_look, front = a.front_view, rear = a.aft_view, orbit = a.cinematic;
+        command(&a, SDLK_ESCAPE);
+        if (a.page != PAUSE || a.console.mask != mask)
+            return 1;
+        command(&a, SDLK_F2);
+        command(&a, SDLK_ESCAPE);
+        if (a.page != PAUSE)
+            return 1;
+        command(&a, i % 2 ? SDLK_ESCAPE : SDLK_RETURN);
+        if (a.page != FLIGHT || a.console.mask != mask || a.free_look != looking || a.front_view != front ||
+            a.aft_view != rear || a.cinematic != orbit || a.look_yaw != yaw || a.look_pitch != pitch)
+            return 1;
+    }
+    return 0;
+}
+
 static int controls_test(void) {
     App run = {.preview = true};
     load_profile(&run);
@@ -2312,6 +2359,7 @@ static int test(App *a) {
     CHECK(orders)
     CHECK(helm)
     CHECK(console)
+    CHECK(pause_view)
     CHECK(controls)
     CHECK(mouse_stick)
     CHECK(grip)

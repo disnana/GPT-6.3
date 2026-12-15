@@ -43,6 +43,8 @@ typedef struct {
     Vec center, right, up, forward;
     float width, height;
 } Mount;
+extern DockFrame dock_frame;
+void room_dock(Mount m);
 void angled_box(Vec center, Vec size, float yaw, float pitch, float roll, Color color);
 Mount basis_at(Vec center, float yaw, float pitch, float roll);
 Mount instrument(int bay);

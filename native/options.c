@@ -14,7 +14,7 @@ typedef struct {
 static const Setting controls[] = {
     {"操縦モード", "リアルでは慣性で移動。C でダンパー切替、CTRL で制動、S で逆噴射。", 0, 1},
     {"視点", "V で順に切替。F5 追尾、F6 操縦席、F7 近接、F8 枠なし、F9 周回。", 0, 3},
-    {"描画スタイル", "クラシックと立体感を重視したリアル3Dを切り替えます。", 0, 1},
+    {"描画スタイル", "クラシック、リアル3D、シネマから選択。シネマでは質感と光の表現を強化します。", 0, 2},
     {"垂直視野角", "広げるほど周囲が見えますが、遠くの目標は小さく映ります。", 0, 6},
     {"マウス感度", "値を上げると小さなマウス操作で大きく旋回します。", 1, 10},
     {"レーダー", "飛行中は M で探知範囲を切り替えられます。", 0, 3},
@@ -50,7 +50,8 @@ static const char *display(int i, int n, char *s) {
         return english ? (const char *[]){"Chase", "Cockpit", "Close", "Frameless"}[n]
                        : (const char *[]){"追尾視点", "操縦席", "近接視点", "フレームなし"}[n];
     case 2:
-        return english ? (n ? "Realistic 3D" : "Classic") : (n ? "リアル3D" : "クラシック");
+        return english ? (const char *[]){"Classic", "Realistic 3D", "Cinematic"}[n]
+                       : (const char *[]){"クラシック", "リアル3D", "シネマ"}[n];
     case 3:
         return (const char *[]){"48°", "54°", "60°", "63.3°", "70°", "78°", "86°"}[n];
     case 4:
@@ -107,6 +108,8 @@ static void adjust(App *a, int delta) {
     if (target == n)
         return;
     *ptr = i == 10 ? order[target] : target;
+    if (i == 1 && a->flight_settings)
+        a->front_view = a->aft_view = a->cinematic = a->free_look = false;
     save_profile(a);
     if (!a->preview)
         audio_event(1);
@@ -218,7 +221,7 @@ static const char *hint(const App *a) {
     static const char *const tips[] = {
         "Real preserves momentum. C toggles dampers. Hold CTRL to brake or S for reverse thrust.",
         "V cycles views. F5 chase, F6 cockpit, F7 close, F8 frameless. F9 orbits your ship.",
-        "Choose between the classic look and detailed 3D rendering.",
+        "Choose Classic, Realistic 3D or Cinematic. Cinematic enhances materials and lighting.",
         "A wider vertical field of view shows more of the sky but makes distant targets smaller."};
     return english && i < 4 ? tips[i] : controls[i].help;
 }
@@ -426,7 +429,13 @@ int options_test(void) {
     if (a.p.view)
         return 1;
     options_tap(&a, 1114, 223, true);
-    if (!a.p.detailed)
+    if (a.p.detailed != 1)
+        return 1;
+    options_key(&a, SDLK_RETURN);
+    if (a.p.detailed != 2 || !a.p.realistic)
+        return 1;
+    options_key(&a, SDLK_RETURN);
+    if (a.p.detailed != 0)
         return 1;
     options_key(&a, SDLK_DOWN);
     if (a.row != STRUCTURES)

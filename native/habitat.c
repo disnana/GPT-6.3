@@ -19,6 +19,7 @@ typedef struct {
     Vec center, side, up, axis;
     Color light;
     int lod;
+    bool industrial;
 } Port;
 
 static Vec scaled(Vec v, float k) { return (Vec){v.x * k, v.y * k, v.z * k}; }
@@ -66,10 +67,108 @@ static void collar(const Port *p) {
     }
 }
 
+// Revolve a chamfered pressure vessel about the approach axis. Keep both
+// faces closed since a pilot can inspect the station from either side.
+static Vec meridian(const Port *p, float angle) {
+    return along(scaled(p->side, cosf(angle)), p->up, sinf(angle));
+}
+
+static void band(const Port *p, Vec u, Vec v, float r, float z, float r2, float z2, Color c) {
+    Vec a = along(p->center, p->axis, z), b = along(p->center, p->axis, z2);
+    room_hull_face(along(a, u, r), along(a, v, r), along(b, v, r2), along(b, u, r2), c);
+}
+
+static void pressure_vessel(const Port *p) {
+    const float step = .19634954f;
+    Vec u = meridian(p, -.5f * step);
+    for (int i = 0; i < 32; ++i) {
+        Vec v = meridian(p, (i + .5f) * step);
+        Vec normal = meridian(p, i * step);
+        Mount m = {.center = p->center, .right = cross(normal, p->axis),
+                   .up = normal, .forward = p->axis};
+        Color tile = i % 8 == 2 ? 0xa66537ff : i % 3 ? 0x89939bff : 0xb7b7adff;
+        band(p, u, v, 40, -10, 40, 10, CARBON);
+        band(p, u, v, 56, -8, 56, 8, RIB);
+        for (int side = -1; side <= 1; side += 2) {
+            band(p, u, v, 40, side * 10, 43, side * 14, IRON);
+            band(p, u, v, 43, side * 14, 52, side * 14, CARBON);
+            band(p, u, v, 52, side * 14, 56, side * 8, tile);
+            if (!p->lod)
+                continue;
+            // Reveal the observation gallery between projecting armour lips.
+            mount_box(m, 0, 50.3f, side * 14.4f, 9.42f, 3.1f, 1.6f, tile);
+            mount_box(m, 0, 44, side * 14.5f, 8.18f, 2.65f, 1.45f, IRON);
+            mount_box(m, 0, 42.8f, side * 15.3f, 6.8f, .34f, .46f, p->light);
+            if (p->lod > 1 && i % 4) {
+                for (int j = -2; j <= 2; ++j) {
+                    int on = (i * 7 + j * 3 + side + 9) % 11;
+                    Color c = on < 3 ? GLASS : on < 6 ? 0xffd797fe : 0xb6dceffe;
+                    mount_box(m, j * 1.68f, 47, side * 14.12f, 1.15f, .84f, .32f, c);
+                }
+                mount_box(m, -2.4f, 50.7f, side * 15.25f, 3.2f, .78f, .24f, RIB);
+                mount_box(m, 2, 50, side * 15.3f, 3.5f, 1.52f, .45f, SHELL);
+            }
+        }
+        if (!(i % 4)) {
+            mount_box(m, 0, 51, 0, 9, 17, 34, RIB);
+            mount_box(m, 0, 57, 0, 11.6f, 5, 24, tile);
+            mount_box(m, 0, 60, 0, 6.5f, 1.2f, 21, CARBON);
+            for (int side = -1; side <= 1; side += 2) {
+                mount_box(m, 0, 48, side * 20, 10.4f, 13, 8, IRON);
+                mount_box(m, 0, 48, side * 24, 8.6f, 10, 2, CARBON);
+                mount_box(m, 0, 44.2f, side * 25, 6.5f, .58f, .7f, p->light);
+                if (p->lod) {
+                    for (int k = -1; k <= 1; k += 2) {
+                        mount_box(m, k * 4.7f, 48, side * 22, 1.4f, 12, 9, SHELL);
+                        mount_box(m, k * 2.5f, 55, side * 18, 1.2f, 1.7f, 10, COPPER);
+                    }
+                    mount_box(m, 0, 56, side * 17, 3.5f, .7f, 1.6f, LAMP);
+                    for (int j = 0; j < 5; ++j)
+                        mount_box(m, 0, 46 + j * 1.38f, side * 25.3f, 6.8f, .62f, 1, IRON);
+                }
+            }
+        } else if (p->lod) {
+            mount_box(m, 0, 56, 0, 10.4f, .8f, 14, tile);
+            mount_box(m, 0, 40, 0, 6.8f, 1.4f, 17, RIB);
+            if (i % 2)
+                mount_box(m, 0, 39.25f, 0, .55f, .42f, 13, LAMP);
+        }
+        u = v;
+    }
+}
+
+// Trussed service bridges connect the ring's lateral hardpoints to each
+// end of the rectangular airlock, outside the 66 m wide corridor.
+static void dock_braces(const Port *p) {
+    Mount m = {.center = p->center, .right = p->side, .up = p->up, .forward = p->axis};
+    for (int side = -1; side <= 1; side += 2) {
+        for (int end = -1; end <= 1; end += 2) {
+            Mount boom = m;
+            boom.center = mounted(m, side * 41, 0, end * 40);
+            float s = side * end * .26963f, c = .96296f;
+            boom.forward = along(scaled(p->axis, c), p->side, -s);
+            boom.right = along(scaled(p->side, c), p->axis, s);
+            mount_box(boom, 0, 0, 0, 5, 7, 36, CARBON);
+            for (int k = -1; k <= 1; k += 2) {
+                mount_box(boom, 0, k * 4, 0, 6.1f, 1.6f, 36, IRON);
+                mount_box(m, side * 36.6f, k * 10.8f, end * 56, 4.4f, 16, 5, RIB);
+                mount_box(m, side * 36.6f, k * 16, end * 56, 6, 5.5f, 8, SHELL);
+                mount_box(m, side * 36.6f, k * 16, end * 60, 4.8f, 2.6f, 1, CARBON);
+                mount_box(m, side * 36.6f, k * 16, end * 60.6f, 3.5f, .55f, .36f, LAMP);
+            }
+            if (p->lod > 1)
+                for (int j = -2; j <= 2; ++j) {
+                    mount_box(boom, 0, 0, j * 6, 6.2f, 10.1f, .9f, j ? RIB : COPPER);
+                    mount_box(boom, -side * 2.5f, .5f, j * 6 + 2, .52f, .42f, 2, LIGHT);
+                }
+        }
+    }
+}
+
 static void radiator(const Port *p, Vec base, int sign) {
     // Three deployed double-sided radiator blades per outrigger. Under
     // minification collapse the panel grid into an uninterrupted blue strip.
-    const Color photovoltaic = 0x254680ffu;
+    const Color photovoltaic = p->industrial ? 0x152841ffu : 0x254680ffu;
     block(base, sign * 38, 3, 7, 61, 3.4f, 4, RIB);
     for (int i = 0; i < 3; i++) {
         float x = sign * (28 + i * 16);
@@ -80,7 +179,7 @@ static void radiator(const Port *p, Vec base, int sign) {
         } else {
             for (int j = 0; j < 10; j++)
                 block(base, x, 3 + (j - 4.5f) * 8.46f, 7, 12.9f, 7.9f, 2.4f,
-                      j % 3 ? photovoltaic : 0x365894ffu);
+                      j % 3 ? photovoltaic : p->industrial ? 0x283b55ffu : 0x365894ffu);
             block(base, x, 3, 7, .58f, 87, 2.8f, IRON);
         }
         block(base, x, 3, 7, 15, 2.6f, 4.4f, SHELL);
@@ -165,8 +264,16 @@ void habitat_draw(const App *a, Vec center, Color accent) {
     side = scaled(side, 1.f / length(side));
     float distance = length(along(center, a->g.pos, -1));
     float radius = 46 * a->g.focal / fmaxf(1, distance);
-    Port p = {center, side, cross(axis, side), axis, (accent & 0xffffff00u) | 0xfeu, radius >= 37};
-    collar(&p);
+    Port p = {center, side, cross(axis, side), axis, (accent & 0xffffff00u) | 0xfeu, radius >= 37,
+              a->p.detailed == 2};
+    if (p.industrial) {
+        if (radius >= 72)
+            p.lod = 2;
+        pressure_vessel(&p);
+        dock_braces(&p);
+    } else {
+        collar(&p);
+    }
     berths(&p, -1);
     berths(&p, 1);
 }

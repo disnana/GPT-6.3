@@ -2,9 +2,17 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.8](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.8) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.9](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.9) ・ [日本語の操作ガイド](native/README.md)
 
-[展望デッキ、整備ドック、船窓からの超光速航行（20秒、音声付き）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.8/docs/native-tour.mp4)
+**F2 → 描画スタイル → シネマ** で、第3の描画モードに切り替えられます。「建物・船内」を精密にすると、港の二重外壁と整備通路も表示します。操縦中は **Esc** で一時停止し、再開すると見回し角度や手元HUDが元に戻ります。
+
+[自動着艦のプレイ映像（15.5秒、音声付き）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.9/docs/native-cinema-docking.mp4) ・ [シネマの機体](docs/native-cinema-ship.jpg) ・ [港外観](docs/native-cinema-port.jpg)
+
+| リアル3D | シネマ |
+| --- | --- |
+| ![従来のドック](docs/native-docking.jpg) | ![シネマのドック](docs/native-cinema-dock.jpg) |
+
+[展望デッキ、整備ドック、船窓からの超光速航行（20秒、音声付き）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.9/docs/native-tour.mp4)
 
 ![連絡橋から展望デッキへ](docs/native-skywalk.jpg)
 
@@ -13,7 +21,7 @@
 - **母港 → N** で別の星系と経路を選び、**D「目的港に着艦」** で[ドッキング口へ直行](docs/native-dock-route.jpg)。到着後はドック正面から進入し、自動で係留します。
 - **自由航行 → F10 → F1** で航路を選び、手元の「超光速」を押すと[船内からハイパードライブを起動](docs/native-hyperspace.jpg)できます。
 
-[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.8/docs/native-wrist-nav.mp4)
+[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.9/docs/native-wrist-nav.mp4)
 
 自由航行のリングとアンブラを結ぶ航路には[宙賊](docs/native-pirate-contact.jpg)が出現します。警報中に回避するか、AIに迎撃を任せて船内から見守れます。
 
@@ -52,7 +60,7 @@
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.8 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
+v0.3.9 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 

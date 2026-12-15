@@ -53,6 +53,72 @@ static void cradle(Mount m, int s, float z, float stroke, Color lamp) {
     mount_box(m, s * (jaw - .8f), 0, z, 1, 5.9f, 2.4f, VOID_PLATE);
 }
 
+// The maintenance deck sits above the clamp housings. Dimensions in metres,
+// with the railing 1.1 m above the grating. Keep the central flight path clear.
+static void gallery(Mount m, int s, float z, int bay, bool near_detail) {
+    Color warm = 0xffd49bfe, cold = 0x88d5eafe;
+    bool watch = (bay + (s > 0)) % 3 == 1;
+    mount_box(m, s * 30.2f, 5.35f, z, 4.8f, .4f, 12, 0x182534ff);
+    mount_box(m, s * 27.82f, 5.53f, z, .14f, .3f, 12, OCHRE);
+    mount_box(m, s * 27.92f, 6.65f, z, .1f, .1f, 12, CERAMIC);
+    mount_box(m, s * 30.4f, 7.45f, z, 2.6f, 3.8f, 10, 0x354658ff);
+    if (watch) {
+        // Recessed control booth, with lit return windows visible on approach.
+        mount_box(m, s * 29.4f, 7.6f, z, 1.8f, 1.55f, 10.2f, VOID_PLATE);
+        mount_box(m, s * 29.4f, 7.65f, z, 1.88f, .97f, 10.26f, warm);
+        for (int i = -4; i <= 4; i += 2)
+            mount_box(m, s * 28.36f, 7.6f, z + i, .3f, 1.65f, .21f, GRAPHITE);
+        mount_box(m, s * 29.3f, 8.58f, z, 2.73f, .42f, 10.65f, STEEL);
+    } else {
+        mount_box(m, s * 29.05f, 7, z, .26f, 2.9f, 2.6f, VOID_PLATE);
+        mount_box(m, s * 28.88f, 6.73f, z, .18f, 2.36f, 2.05f, STEEL);
+        mount_box(m, s * 28.75f, 8.1f, z, .38f, .16f, 2.1f, cold);
+    }
+    // A dark underside, projecting safety lights and a continuous pipe rack.
+    mount_box(m, s * 28.34f, 5.09f, z, .64f, .16f, 5, watch ? warm : cold);
+    mount_box(m, s * 29.85f, -6.6f, z, 1.15f, 2.9f, 12, VOID_PLATE);
+    for (int i = 0; i < 2; ++i)
+        mount_box(m, s * 29.15f, -6.05f - i, z, .46f, .52f, 12, i ? STEEL : 0xa46742ff);
+    mount_box(m, s * 29.35f, -6.6f, z, 1.4f, 2.64f, .66f, GRAPHITE);
+    if (!near_detail)
+        return;
+    mount_box(m, s * 27.92f, 6.11f, z, .08f, .07f, 12, STEEL);
+    for (int i = -5; i <= 5; i += 2)
+        mount_box(m, s * 27.92f, 6.1f, z + i, .1f, 1.1f, .1f, CERAMIC);
+    for (int end = -1; end <= 1; end += 2) {
+        mount_box(m, s * 28.65f, 4.96f, z + end * 5, 1.6f, .55f, .5f, GRAPHITE);
+        mount_box(m, s * 27.81f, 5.1f, z + end * 5, .24f, .23f, .57f, AMBER);
+        if (!watch)
+            for (int i = 0; i < 4; i++)
+                mount_box(m, s * 29, 6.6f + .31f * i, z + end * 3.2f, .35f, .18f, 2.5f, VOID_PLATE);
+    }
+}
+
+// Alternating overhead crane rails and inset inspection lights. Near details
+// scale with axial separation, not global distance to the centre of the port.
+static void roof(Mount m, float z, int bay, bool near_detail) {
+    for (int s = -1; s <= 1; s += 2) {
+        mount_box(m, s * 9, 15.52f, z, 1.3f, 2.1f, 12, GRAPHITE);
+        mount_box(m, s * 9, 14.42f, z, 1.82f, .28f, 12, STEEL);
+        mount_box(m, s * 9, 14.21f, z, .52f, .16f, 12, VOID_PLATE);
+        mount_box(m, s * 22, 15.73f, z, 4.7f, 1.66f, 11.5f, 0x304154ff);
+        if (bay % 2) {
+            mount_box(m, s * 21.8f, 14.44f, z, 4, 1.18f, 3.9f, VOID_PLATE);
+            mount_box(m, s * 21.8f, 13.85f, z, 3.55f, .49f, 3, 0x94b5caff);
+            mount_box(m, s * 21.8f, 13.63f, z, 3, .28f, 2.65f, LAMP);
+        } else {
+            mount_box(m, s * 9, 14.08f, z, 2.9f, 1.76f, 3.46f, 0x975224ff);
+            mount_box(m, s * 9, 13.6f, z, 3.23f, .86f, 3.83f, GRAPHITE);
+            mount_box(m, s * 9, 13.65f, z, 1.33f, .19f, 3.9f, AMBER);
+        }
+        if (near_detail)
+            for (int i = -4; i <= 4; i += 2) {
+                mount_box(m, s * 4.6f, 16.35f, z + i, 7.8f, .45f, .45f, GRAPHITE);
+                mount_box(m, s * 14, 16.22f, z + i, 5.33f, .76f, .36f, STEEL);
+            }
+    }
+}
+
 static void segment(Mount m, float z, int direction, Color light, bool detail) {
     mount_box(m, 0, -17, z, 66, 1, 12, GRAPHITE);
     mount_box(m, 0, 17, z, 66, 1, 12, VOID_PLATE);
@@ -103,7 +169,7 @@ void corridor_draw(const App *a) {
     float distance = sqrtf(x * x + y * y + z * z);
     if (!departing && state->clamp_time <= 0) {
         float along = x * m.forward.x + y * m.forward.y + z * m.forward.z;
-        if (!state->approach || distance > 300 || along < .92f * distance)
+        if (!state->approach || distance > (a->p.detailed == 2 ? 740 : 300) || along < .92f * distance)
             return;
     }
     static const Color lamps[] = {0x44dffafe, 0xffb963fe, 0xbf87fffe};
@@ -112,10 +178,18 @@ void corridor_draw(const App *a) {
     float lock = departing ? 1 - ease(state->outbound * 2.8f) : ease((state->clamp_time - 1) / .65f);
     float open = departing ? ease(state->outbound) : ease((172 - distance) / 76) * (1 - lock);
     room_begin_space(a);
+    if (a->p.detailed == 2)
+        room_dock(m);
     for (int i = 0; i < 10; i++) {
         float local = i * 12 - 54;
         bool pulse = cosf(local * .16f - direction * a->time * 5) > .72f;
         segment(m, local, direction, pulse ? LAMP : accent, a->p.structures && distance < 180);
+        if (a->p.detailed == 2 && a->p.structures && distance < 300) {
+            bool near_detail = fabsf(local + x * m.forward.x + y * m.forward.y + z * m.forward.z) < 95;
+            roof(m, local, i, near_detail);
+            for (int s = -1; s <= 1; s += 2)
+                gallery(m, s, local, i, near_detail);
+        }
     }
     gate(m, -1, open, accent);
     gate(m, 1, 0, accent);

@@ -2,7 +2,7 @@
 #include <math.h>
 #include <stdlib.h>
 
-bool detailed;
+int detailed;
 int mesh_count;
 MeshRun meshes[MAX_MESHES];
 // Model axes: starboard, dorsal, bow. Orthographic dock and chase cameras.
@@ -16,7 +16,7 @@ typedef struct {
     float x, y, k, cy, sy, cp, sp, cr, sr;
     int n, detail, model;
     Color paint;
-    bool yard;
+    bool yard, cinematic;
     float unit, beam, roof, engine_x;
     enum { OUTER, PRESSURE, GLASS, SPINE } part;
     Plate faces[320];
@@ -240,7 +240,7 @@ static void wing(Hull *h, float side) {
     glow(lamp.x, lamp.y, 1.8f * h->k, 0x56ffffff);
 }
 static void turbine(Hull *h, float x, float z, float power, float t) {
-    if (h->yard || h->cy < 0)
+    if (h->yard || h->cy < 0 || h->cinematic)
         return;
     Vec p = project_ship(h, v(x, 0, z)), q = project_ship(h, v(x, 0, z - 6 - 23 * power));
     Color c = h->model == 3 ? 0xff573abb : 0x28dcffb9;
@@ -519,6 +519,7 @@ static void build_ship(bool yard, float x, float y, float span, float yaw, float
         h.engine_x = fmaxf(h.engine_x, 11 * h.beam + 7.4f);
     }
     h.detail = span > 350;
+    h.cinematic = detailed == 2 && h.unit && span >= 220 && !ally;
     h.paint = model == 3 ? 0xff534aff : model == 4 ? 0x36cedfff : model == 2 ? 0xc75c33ff : 0xdf892fff;
     if (model == 5)
         h.paint = 0x9a80c2ff;
@@ -538,6 +539,8 @@ static void build_ship(bool yard, float x, float y, float span, float yaw, float
     engine(&h, -far, thrust, time);
     if ((detailed || yard) && span >= 220)
         hull_detail(&h);
+    if (h.cinematic)
+        airframe(&h, SDL_clamp(thrust, 0.f, 1.f));
 }
 
 void ship(float x, float y, float span, float yaw, float pitch, float roll, int model, float thrust,

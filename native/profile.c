@@ -41,7 +41,7 @@ static bool valid(const Profile *p) {
             return false;
     if ((unsigned)p->structures > 1 || (unsigned)p->wrist_mission > 1)
         return false;
-    if ((unsigned)p->realistic > 1 || (unsigned)p->detailed > 1 || (unsigned)p->fov > 6 ||
+    if ((unsigned)p->realistic > 1 || (unsigned)p->detailed > 2 || (unsigned)p->fov > 6 ||
         (unsigned)p->adaptive > 1 || (unsigned)p->preload > 3)
         return false;
     if ((unsigned)p->chapter > 5)
@@ -273,6 +273,10 @@ bool legacy_profile_test(App *a, const char *path) {
     a->p.seat[0] = 1;
     a->p.seat[1] = 2;
     a->p.seat[2] = 3;
+    a->p.detailed = 3;
+    if (valid(&a->p))
+        return false;
+    a->p.detailed = 2;
     Profile saved = a->p;
     saved.hud_x[0] = -1450;
     saved.hud_x[1] = 1450;
@@ -288,6 +292,7 @@ bool legacy_profile_test(App *a, const char *path) {
     load_profile(a);
     if (a->save_error || memcmp(&saved, &a->p, sizeof saved))
         return false;
+    a->p.detailed = saved.detailed = 1;
     if (!load_fixture(a, path, "SF10", offsetof(Profile, hud_yaw)))
         return false;
     for (int i = 0; i < 3; ++i)

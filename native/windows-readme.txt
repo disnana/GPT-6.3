@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.8
+STARFALL / ARMADA    Windows x64    0.3.9
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -41,6 +41,9 @@ Enter → Y で解雇すると追加装備も失います。返金はありま�
 戦術席・機関席で E は担当変更、飛行中の R は目標・配電の切替。寝台の E は読書灯。
 離席するとF1は手元に追従します。ステーションでも開閉できます。Kの左右計器は操縦席に残ります。マイナスキーでポインターを切り替えます。
 Insert で戦闘AIを全自動 → 射撃のみ → 解除。9 の指示画面からも切替と着艦が可能です。
+F2 → 描画スタイル → シネマ。建物・船内を精密にすると、港の整備通路も表示します。
+操縦中の Esc で一時停止メニュー。再開後も見回し角度と HUD を維持します。
+旧版に戻す前にリアル3Dかクラシックに切り替えて保存してください。
 F2 設定 / F3 言語 / F11 全画面 / F10 船内を歩く
 徒歩では WASD で移動、Shift でダッシュ、Ctrl で拡大、E で端末を操作。
 飛行時はマウスで旋回、W/S で加減速、左クリックで射撃、Tab で目標切り替え。
@@ -93,6 +96,8 @@ F6 then F4, look down and left-drag the stick or throttle. Hold either pedal to 
 Use F6 then F4, open K or F1 and press Minus. Select Left, Right or Wrist and drag the yaw, pitch, roll or orbit slider.
 Alt + drag the HUD headers to reposition the left, right and F1 panels. Alt + double-click a header to reset it, or Delete to reset all.
 Select a hostile, hold / for two seconds and release for Starfall. Costs 60 EN. Generation stops during charge and for four seconds afterward.
+Select Cinematic in F2 settings. Switch back to Realistic 3D or Classic before downgrading.
+Esc pauses flight without resetting the view or HUD.
 Use F2 for settings, F6 for cockpit view and F10 for deck exploration.
 E then Tab at home opens loadout. I toggles linked fire. Alt + 1-4 edits the group in flight.
 In flight, 0 toggles direct fire on 1-4. Hold multiple keys alongside the left mouse button.

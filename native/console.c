@@ -195,8 +195,6 @@ bool console_key(App *a, SDL_Keycode k) {
         next ^= 1;
     else if (k == toggle[1])
         next ^= 2;
-    else if (k == SDLK_ESCAPE && next && !a->free_look)
-        next = 0;
     else {
         for (int i = 0; i < 6; i++)
             if (k == keys[i] && (c->mask & (1 << (i / 3)))) {
@@ -554,7 +552,9 @@ int console_test(void) {
         return 1;
     if (!console_key(&a, console_hit(&a, 1532, 188)) || a.console.mask != 1)
         return 1;
-    console_key(&a, SDLK_ESCAPE);
+    if (console_key(&a, SDLK_ESCAPE) || a.console.mask != 1)
+        return 1;
+    console_key(&a, SDLK_k);
     console_tick(&a, .3f);
     if (a.console.mask || a.console.travel[0] || a.console.travel[1])
         return 1;

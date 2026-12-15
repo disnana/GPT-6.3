@@ -14,12 +14,41 @@ typedef struct {
 static Glyph glyph[65536];
 enum { EM = 44, BLUR = 128 };
 
+// Two periodic 256² R8 maps share the existing atlas upload: brushed alloy
+// roughness and stamped panel relief. One-texel gutters keep filtering local.
+static void alloy_maps(void) {
+    uint32_t seed = 31;
+    for (int y = 0; y < 256; y++) {
+        seed = seed * 1664525u + 1013904223u;
+        int grain = (int)(seed >> 27) - 16;
+        for (int x = 0; x < 256; x++) {
+            seed = seed * 1664525u + 1013904223u;
+            int u = (x + ((y / 64) & 1) * 48) % 128, v = y % 64;
+            int dx = SDL_min(u, 127 - u), dy = SDL_min(v, 63 - v);
+            int edge = SDL_min(dx, dy);
+            int bolt = (dx - 6)*(dx - 6) + (dy - 6)*(dy - 6);
+            int level = edge == 0 ? 38 : edge == 1 ? 192 : bolt < 4 ? 46 : bolt < 9 ? 182 : 128;
+            if (v >= 22 && v < 42 && u > 92 && u < 116 && v % 4 < 2)
+                level = 88;
+            int patina = ((y / 64 * 5 + (x + 48 * (y / 64 % 2)) / 128 % 2 * 3) % 8) * 6;
+            atlas[(y+1)*ATLAS + 133+x] = 105 + patina + grain + (int)(seed >> 26) - 32;
+            atlas[(y+1)*ATLAS + 391+x] = level;
+        }
+    }
+    for (int start = 133; start <= 391; start += 258)
+        for (int y = -1; y <= 256; y++)
+            for (int x = -1; x <= 256; x++)
+                if (x < 0 || x == 256 || y < 0 || y == 256)
+                    atlas[(y+1)*ATLAS+start+x] = atlas[((y+256)%256+1)*ATLAS+start+(x+256)%256];
+}
+
 const uint8_t *font_init(void) {
     FT_Library lib;
     FT_Face font;
     if (FT_Init_FreeType(&lib) || FT_New_Face(lib, "Pilot.otf", 0, &font) || FT_Set_Pixel_Sizes(font, 0, EM))
         return NULL;
-    int x = BLUR + 2, y = 1;
+    alloy_maps();
+    int x = 650, y = 1;
     FT_UInt index;
     for (FT_ULong c = FT_Get_First_Char(font, &index); index; c = FT_Get_Next_Char(font, c, &index)) {
         if (c >= 65536 || FT_Load_Glyph(font, index, FT_LOAD_RENDER | FT_LOAD_NO_HINTING))
@@ -28,7 +57,7 @@ const uint8_t *font_init(void) {
         int w = g->bitmap.width, h = g->bitmap.rows;
         if (x + w >= ATLAS) {
             y += EM + 12;
-            x = y < BLUR + 2 ? BLUR + 2 : 1;
+            x = y < 260 ? 650 : 1;
         }
         if (y + h >= ATLAS || h > EM + 10) {
             fprintf(stderr, "Atlas overflow %d %d\n", y, h);

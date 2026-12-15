@@ -257,3 +257,91 @@ static void hull_detail(Hull *h) {
          h->paint, 0);
     flush(h);
 }
+
+// Cinematic close mesh. Each blast tube has an actual bore, dark in the
+// inspection bay, and an emissive annular throat and narrow plume in flight.
+// Keep the lip inside the existing wing engine skirt (-44.1 model units).
+static void exhaust_mesh(Hull *h, float x, float power) {
+    float z = x == 0 ? -36.f : -43.f;
+    float flare = x == 0 ? 3.38f : 2.68f;
+    float choke = 1.78f + .44f * power;
+    bool live = !h->yard && power > .01f;
+    Color hot = live ? 0x52d6fffe : 0x342f2eff;
+    Color arc = live ? 0xd8fbfffe : black;
+    float lip = x == 0 ? 3.9f : 1.08f;
+    float r[] = {flare + .51f, flare + .22f, flare, choke, choke * .81f, choke * .56f, 0};
+    float d[] = {.04f, lip, lip, .46f, .44f, .37f, .34f};
+    int segments = h->detail ? 24 : 12;
+    Vec last[7] = {0};
+    for (int i = 0; i <= segments; ++i) {
+        float angle = i * 6.2831853f / segments;
+        float u = cosf(angle), v1 = sinf(angle);
+        Vec ring[7];
+        for (int j = 0; j < 7; ++j)
+            ring[j] = v(x + u * r[j], v1 * r[j], z - d[j]);
+        if (i) {
+            Color coat[] = {i % 3 ? dark : iron, i % 4 ? 0xb6a388ff : iron,
+                            i % 3 ? 0x3e3633ff : black, hot, black, arc};
+            for (int j = 0; j < 6; ++j)
+                face(h, last[j], ring[j], ring[j + 1], last[j + 1], coat[j], 0);
+            if (live) {
+                Vec tip = v(x, 0, z - lip - 12 * power);
+                face(h, last[5], ring[5], tip, tip, i % 3 ? 0x459bd4fe : 0x61defafe, 0);
+            }
+        }
+        for (int j = 0; j < 7; ++j)
+            last[j] = ring[j];
+    }
+}
+
+static void airframe(Hull *h, float power) {
+    exhaust_mesh(h, 0, power);
+    for (int s = -1; s <= 1; s += 2) {
+        float x = s * h->engine_x;
+        exhaust_mesh(h, x, power);
+        // The canted shoulders follow the individual ship's pressure hull.
+        // Split the fairing into a lower shoe, a saddle and swept dorsal fin.
+        float y = h->roof;
+        float base = 5.1f * h->beam * s;
+        float incline = h->model == 5 ? 5 : -8;
+        float fin = h->model == 1 ? 7 : h->model == 6 ? 3 : 5;
+        strut(h, v(base, y, -29), v(base, y, -7), .86f, .94f, 1.1f, .58f, dark);
+        strut(h, v(base, y + 1, -27), v(base, y + .65f, -11), .65f, .42f, .52f, .32f, iron);
+        Vec aft = v(base, y + 1, -26), fore = v(base, y + .81f, -12);
+        Vec tip = v(base + s * 2.3f, y + fin, -24 + incline);
+        Vec nose = v(tip.x, tip.y, tip.z + 5);
+        Vec w = v(s * .55f, 0, 0);
+        face(h, aft, fore, nose, tip, iron, 1);
+        face(h, sub(aft, w), sub(fore, w), sub(nose, w), sub(tip, w), dark, 1);
+        face(h, aft, sub(aft, w), sub(tip, w), tip, h->paint, 1);
+        face(h, fore, sub(fore, w), sub(nose, w), nose, white, 1);
+        face(h, tip, nose, sub(nose, w), sub(tip, w), ice, 0);
+        // Forward split chine, with exposed structural rib under the cowl.
+        float bow = h->model == 1 ? 68 : h->model == 2 ? 45 : 61;
+        float shoulder = 9.6f * h->beam * s, end = 4.1f * h->beam * s;
+        strut(h, v(shoulder, y * .54f, 21), v(end, y * .27f, bow - 10), 1.75f, 1.3f, .5f, .42f, dark);
+        strut(h, v(shoulder, y * .54f + 1.26f, 23), v(end, y * .27f + .4f, bow - 10.5f),
+              1.56f, .39f, .46f, .18f, iron);
+        strut(h, v(shoulder, y * .54f, 20), v(shoulder, y * .54f, 23), 1.6f, 1.22f, 1.92f, 1.62f, h->paint);
+        if (!h->detail)
+            continue;
+        // Cantilevered wing ribs bridge the engine cowling and radiator.
+        const float *q = foil_tips[h->model];
+        FoilPatch foil = {v(5 * s, 0, -32), v(q[0] * s, q[1], q[2]), v(5 * s, 0, 23), v(q[0] * s, q[1], q[3])};
+        for (int k = 0; k < 3; ++k) {
+            float u = .565f + k * .109f;
+            Vec root = foil_point(&foil, u, .03f, .17f), peak = foil_point(&foil, u, .19f, 1.08f);
+            Vec edge = foil_point(&foil, u, .41f, .14f);
+            strut(h, root, peak, .37f, .23f, .61f, .38f, k == 1 ? h->paint : iron);
+            strut(h, peak, edge, .61f, .38f, .33f, .2f, dark);
+        }
+        // Two rails carry a vented service cover on each engine.
+        for (int k = -1; k <= 1; k += 2) {
+            float rail = x + k * 3.48f;
+            strut(h, v(rail, 5.85f, -33), v(rail, 6.1f, -19), .37f, .54f, .35f, .42f, dark);
+            strut(h, v(rail, 6.1f, -19), v(x + k * 2.87f, 5, -5), .35f, .42f, .22f, .24f, 0xb7a38aff);
+            for (int j = 0; j < 3; ++j)
+                block(h, rail, 6.31f, -31 + 5 * j, .52f, .33f, .54f, iron);
+        }
+    }
+}

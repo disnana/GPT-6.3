@@ -109,7 +109,6 @@ void back(App *a) {
         if (a->g.realistic != a->p.realistic)
             a->g.inertia = 0;
         a->g.realistic = a->p.realistic;
-        a->front_view = a->aft_view = a->cinematic = a->free_look = false;
         page(a, PAUSE);
     } else if (a->page == FLIGHT) {
         a->resume_walk = a->walk.active;
@@ -594,7 +593,8 @@ void menu(App *a) {
     box(96, 817, 1408, 1, 0xc0def257);
     text(96, 838, 18, DIM,
          a->save_error ? "保存できません"
-
+         : p == PAUSE  ? (english ? "↑ ↓   Select        ENTER   Confirm        ESC   Resume        F3   JP / EN"
+                                  : "↑ ↓   選択        ENTER   決定        ESC   再開        F3   EN / 日本語")
                        : "↑ ↓   選択        ENTER   決定        ESC   戻る        F3   EN / 日本語");
     snprintf(buf, sizeof buf, "任務達成    %03d      /      ORBIT   07", a->p.missions);
     right(1501, 839, 17, DIM, buf);
