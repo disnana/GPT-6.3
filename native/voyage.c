@@ -107,9 +107,9 @@ bool voyage_key(App *a, SDL_Keycode key) {
         if (toggle)
             return true;
     }
-    // A charged or active drive belongs to the current route. Releasing
+    // A running drive stays under manual control. Releasing
     // guidance must not leave a delayed ignition on the previous heading.
-    if (a->nav == 3 && (a->spool > 0 || a->g.hyper > 0))
+    if (a->nav == 3 && a->spool > 0)
         ftl_key(a);
     if (select || key == SDLK_b) {
         int first = (a->mission + 1) % 3 + 1;
@@ -183,7 +183,7 @@ void voyage_tick(App *a, float dt) {
     Voyage *v = &a->voyage;
     if (v->holding && (a->nav || length(a->g.vel) > .05f))
         v->holding = false;
-    const bool arrived = length(sub(a->g.pos, berth_center(a))) < 104;
+    const bool arrived = (!a->market.approach || a->market.final_leg) && !a->g.hyper && length(sub(a->g.pos, berth_center(a))) < 104;
     if (arrived && a->p.port != a->mission && !a->p.freight && !a->market.cargo) {
         a->p.port = a->mission;
         save_profile(a);

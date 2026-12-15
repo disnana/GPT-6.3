@@ -136,6 +136,7 @@ typedef struct {
     radioState radio;
     float passage, travel;
     int arrival;
+    bool dock_on_arrival;
     interdictState interdict;
     bountyState bounty;
 } App;

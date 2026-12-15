@@ -66,8 +66,44 @@ void berth_request(App *a) {
     a->cinematic = a->front_view = a->aft_view = false;
     if (a->nav != 1)
         navigate(a, 1);
+    m->final_leg = false;
     m->approach = true;
     audio_event(SOUND_DEPLOY);
+}
+
+// The tug controls translation while the normal flight computer points the
+// nose at the port. Approach the mouth from the sector-entry side only.
+void berth_guide(App *a, Vec start, Vec drift, float dt) {
+    Game *g = &a->g;
+    Vec center = haven[a->mission], rel = sub(start, center);
+    if (len(rel) > 800)
+        return;
+    Vec axis = mul(center, 1 / len(center));
+    float gap = -dot(rel, axis);
+    Vec side = add(rel, mul(axis, gap));
+    float offset = len(side);
+    Vec nose = {sinf(g->yaw)*cosf(g->pitch), sinf(g->pitch), cosf(g->yaw)*cosf(g->pitch)};
+    if (gap > 110 && offset < 5 && dot(axis, nose) > .995f)
+        a->market.final_leg = true;
+    Vec desired;
+    if (a->market.final_leg) {
+        desired = sub(mul(axis, fminf(126, gap + 20)), mul(side, 2));
+    } else {
+        // Clear the rear of the station before crossing the ring plane.
+        float staging = 265;
+        Vec radial = {0};
+        if (gap < 150 && (gap <= 0 || offset > 25)) {
+            Vec out = offset > 1 ? mul(side, 1 / offset) : (Vec){axis.z, 0, -axis.x};
+            radial = mul(out, 245);
+            if (gap <= 0 && offset < 185)
+                staging = fminf(-170, gap);
+        }
+        Vec delta = sub(sub(radial, mul(axis, staging)), rel);
+        desired = mul(delta, fminf(1.6f, 138 / fmaxf(1, len(delta))));
+    }
+    drift = mul(drift, fminf(1, 138 / fmaxf(1, len(drift))));
+    g->vel = add(desired, mul(sub(drift, desired), expf(-dt * 10)));
+    g->pos = add(start, mul(g->vel, dt));
 }
 
 // The craft faces the exit while the pilot is ashore. Stay clamped until
@@ -178,8 +214,10 @@ void berth_hud(const App *a) {
         dock ? (english ? "Clamps engaged   /   Pressurizing" : "係留完了   /   連絡口を加圧中")
         : m->trim && !m->approach
             ? (english ? "Drift assist   /   Release W to disengage" : "入港補助   /   横滑り補正中    W を離すと解除")
+        : m->approach && !m->final_leg
+            ? (english ? "Aligning with dock    ENTER   Cancel" : "ドック正面へ誘導中     ENTER   解除")
         : m->approach
-            ? (english ? "Inbound    ENTER   Cancel" : "入港許可   /   自動誘導中     ENTER   解除")
+            ? (english ? "Inbound    ENTER   Cancel" : "ドック進入中     ENTER   解除")
             : (english ? "W   Enter ring     ENTER   Auto dock" : "W   正面から進入     ENTER   自動着艦");
     text(800 - measure(17, action) / 2, 278, 17, WHITE, action);
     float f = dock ? m->clamp_time / BERTH_TIME : SDL_clamp(1 - (d - 104) / 600, 0, 1);
@@ -455,7 +493,8 @@ static void impact(App *a) {
         g->pos = add(rocks[i].p, mul(n, r));
         if (v < 0)
             g->vel = sub(g->vel, mul(n, 1.42f * v));
-        g->hyper = 0;
+        if (g->hyper > 0)
+            step_game(g, (Input){.action = 4}, 0);
         if (m->bump > 0)
             continue;
         float harm = fminf(32, 5 + fabsf(v) * .1f);
@@ -497,7 +536,8 @@ void market_tick(App *a, Input in, float dt) {
     m->passage -= dt;
     bool completed = g->status == 1 || (a->mode == 2 && a->battle.waiting);
     if (!completed) {
-        impact(a);
+        if (!a->cruising || !g->hyper)
+            impact(a);
         if (g->hp <= 0)
             return;
         carrier(a, dt);
@@ -505,7 +545,7 @@ void market_tick(App *a, Input in, float dt) {
     m->salvage += g->kills > m->kills ? g->kills - m->kills : 0;
     m->kills = g->kills;
     Vec rel = sub(g->pos, haven[s]);
-    bool docked = len(rel) < 104;
+    bool docked = !g->hyper && len(rel) < 104 && (!m->approach || m->final_leg);
     if (m->approach && (a->nav != 1 || g->hyper > 0 || a->spool > 0 || completed || a->interdict.left > 0))
         m->approach = false;
     // Capture the inbound corridor, not transverse fly-bys or a departure.
@@ -795,8 +835,30 @@ static int manual_entry_test(void) {
     return 0;
 }
 
+static int guided_entry_test(void) {
+    for (int i = 0; i < 9; i++) {
+        App a = {.preview = true};
+        load_profile(&a);
+        int s = a.p.port = i % 3;
+        free_flight(&a);
+        Vec axis = mul(haven[s], 1 / len(haven[s]));
+        Vec side = {axis.z, 0, -axis.x};
+        a.g.pos = add(haven[s], i < 3 ? mul(axis, 450) : i < 6 ? mul(side, 450) : mul(axis, -450));
+        berth_request(&a);
+        for (int j = 0; j < 600 && !a.market.clamp_time; j++)
+            simulate(&a, (Input){0}, .05f);
+        Vec rel = sub(a.market.capture_pos, haven[s]);
+        float gap = -dot(rel, axis);
+        if (!a.market.clamp_time || gap < 95 || len(add(rel, mul(axis, gap))) > 5) {
+            fprintf(stderr, "Dock approach %d gap %.2f distance %.2f\n", i, gap, dist(a.g.pos, haven[s]));
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int market_test(void) {
-    if (manual_entry_test())
+    if (manual_entry_test() || guided_entry_test())
         return 1;
     App a = {.preview = true};
     load_profile(&a);

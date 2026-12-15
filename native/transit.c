@@ -117,6 +117,8 @@ void transit_draw(App *a) {
     }
     glow(end, 791, 52, key);
     disk(end, 791, 6, 0xffffffff);
+    if (a->dock_on_arrival)
+        center(800, 721, 21, key, english ? "ARRIVAL   /   AUTO DOCK" : "到着後   /   ステーションへ自動着艦");
     center(800, 837, 19, 0xb8ccddff,
            english ? "ENTER    Skip         /         ESC    Abort transit"
                    : "ENTER　スキップ　　 / 　　ESC　航行中止");

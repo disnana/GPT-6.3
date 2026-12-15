@@ -333,12 +333,12 @@ static void systems(const Game *g) {
     right(725, 705, 19, BLUE, buf);
     text(870, 705, 19, PAPER, english ? "H   FTL" : "H   超光速");
     if (g->hyper > 0)
-        snprintf(buf, sizeof buf, "発動   %.1f s", g->hyper);
+        snprintf(buf, sizeof buf, "%s", english ? "Active   /   Exit" : "航行中  /  解除");
     else if (g->drive_cd > 0)
         snprintf(buf, sizeof buf, "%.1f s", g->drive_cd);
     else
         snprintf(buf, sizeof buf, "%d EN", ftl_cost(g->drive));
-    right(1154, 705, 19, g->energy < ftl_cost(g->drive) ? MUTED : GOLD, buf);
+    right(1154, 705, 19, g->hyper > 0 || g->energy >= ftl_cost(g->drive) ? GOLD : MUTED, buf);
     const char *transfer[] = {"船体 +22", "推進 +65", "熱量 0", "シールド +54"};
     snprintf(buf, sizeof buf, "J   電力転送   /   40 EN    %s", transfer[g->priority]);
     text(56, 471, 17, g->energy >= 40 ? CYAN : MUTED, buf);

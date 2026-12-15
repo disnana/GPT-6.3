@@ -338,6 +338,13 @@ impl Game {
         }
     }
 
+    fn exit_hyper(&mut self) {
+        if self.hyper > 0. {
+            self.hyper = 0.;
+            self.drive_cd = drive_spec(self.drive).cooldown;
+        }
+    }
+
     fn action(&mut self, key: i32) {
         match key {
             1 => self.select(true),
@@ -348,14 +355,14 @@ impl Game {
                 }
             }
             3 => self.priority = (self.priority + 1) % 4,
-            4 if self.hyper > 0. => self.hyper = 0.,
+            4 if self.hyper > 0. => self.exit_hyper(),
             4 if self.energy >= ftl_cost(self.drive) as f32
                 && self.drive_cd == 0.
                 && self.warp_cd <= 7. =>
             {
                 let spec = drive_spec(self.drive);
-                self.hyper = spec.burn;
-                self.drive_cd = spec.cooldown + spec.burn;
+                // ABI-compatible active flag, not a countdown. Charge once on entry.
+                self.hyper = 1.;
                 self.energy -= spec.cost as f32;
                 self.recharge_delay = self.recharge_delay.max(2.);
             }
@@ -550,7 +557,7 @@ impl Game {
             self.vel = n * (-80.);
             self.yaw = (-n.x).atan2(-n.z);
             self.pitch = (-n.y).asin();
-            self.hyper = 0.;
+            self.exit_hyper();
         }
     }
 
@@ -990,7 +997,6 @@ impl Game {
             &mut self.skill_cd,
             &mut self.drive_cd,
             &mut self.warp_cd,
-            &mut self.hyper,
             &mut self.quiet,
             &mut self.fire_cd,
         ] {
@@ -1162,7 +1168,6 @@ pub extern "C" fn project(g: &Game, p: Vec, x: &mut f32, y: &mut f32, depth: &mu
 struct Drive {
     cost: i32,
     speed: f32,
-    burn: f32,
     cooldown: f32,
 }
 fn drive_spec(drive: i32) -> Drive {
@@ -1170,19 +1175,16 @@ fn drive_spec(drive: i32) -> Drive {
         1 => Drive {
             cost: 22,
             speed: 440.,
-            burn: 1.5,
             cooldown: 4.,
         },
         2 => Drive {
             cost: 50,
             speed: 710.,
-            burn: 1.55,
             cooldown: 9.,
         },
         _ => Drive {
             cost: 35,
             speed: 560.,
-            burn: 1.65,
             cooldown: 6.,
         },
     }
@@ -1207,17 +1209,17 @@ mod tests {
     use super::*;
     #[test]
     fn ftl_profiles() {
-        for (id, cost, burn, cooldown) in
-            [(0, 35., 1.65, 6.), (1, 22., 1.5, 4.), (2, 50., 1.55, 9.)]
-        {
-            let mut g = new_game(0, 0);
+        for (id, cost, cooldown) in [(0, 35., 6.), (1, 22., 4.), (2, 50., 9.)] {
+            let mut g = new_game(0, 3);
             g.drive = id;
             act(&mut g, 4);
-            assert_eq!(
-                (g.energy, g.hyper, g.drive_cd),
-                (100. - cost, burn, burn + cooldown)
-            );
+            for _ in 0..240 {
+                step_game(&mut g, Input::default(), 0.25);
+            }
+            assert_eq!((g.energy, g.hyper, g.drive_cd), (100. - cost, 1., 0.));
+            assert!(g.pos.len() > drive_spec(id).speed * 59.);
             act(&mut g, 4);
+            assert_eq!((g.hyper, g.drive_cd), (0., cooldown));
             act(&mut g, 4);
             assert_eq!(g.hyper, 0.);
         }

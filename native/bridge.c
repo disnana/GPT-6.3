@@ -109,7 +109,7 @@ static void power(const App *a) {
     text(29, 150, 43, AQUA, "FTL");
     char label[32];
     if (!dock && g->hyper > 0)
-        snprintf(label, sizeof label, "%.1f s", g->hyper);
+        snprintf(label, sizeof label, "%s", english ? "ON   H  Exit" : "航行中   H  解除");
     else if (!dock && g->drive_cd > 0)
         snprintf(label, sizeof label, "CD  %.1f s", g->drive_cd);
     else

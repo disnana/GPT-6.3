@@ -2,17 +2,18 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.7](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.7) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.8](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.8) ・ [日本語の操作ガイド](native/README.md)
 
-[展望デッキ、整備ドック、船窓からの超光速航行（20秒、音声付き）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.7/docs/native-tour.mp4)
+[展望デッキ、整備ドック、船窓からの超光速航行（20秒、音声付き）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.8/docs/native-tour.mp4)
 
 ![連絡橋から展望デッキへ](docs/native-skywalk.jpg)
 
 - **母港 → P → W** で[展望デッキ](docs/native-panorama.jpg)へ。正面の端末に近づいて **E** で[信号観測](docs/native-observatory.jpg)。左に航海日誌、右に星図があります。
 - **格納庫 → H** で[展示機の周りを歩けます](docs/native-helios.jpg)。左右キーで機体を変更し、Space で発進・係留テスト。未購入機も見学できます。
+- **母港 → N** で別の星系と経路を選び、**D「目的港に着艦」** で[ドッキング口へ直行](docs/native-dock-route.jpg)。到着後はドック正面から進入し、自動で係留します。
 - **自由航行 → F10 → F1** で航路を選び、手元の「超光速」を押すと[船内からハイパードライブを起動](docs/native-hyperspace.jpg)できます。
 
-[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.7/docs/native-wrist-nav.mp4)
+[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.8/docs/native-wrist-nav.mp4)
 
 自由航行のリングとアンブラを結ぶ航路には[宙賊](docs/native-pirate-contact.jpg)が出現します。警報中に回避するか、AIに迎撃を任せて船内から見守れます。
 
@@ -22,7 +23,7 @@
 
 母港で **F8** を押すと、任務を受けずに[自由航行](docs/native-cruise.jpg)に出られます。飛行中の **F10** で操縦と戦闘をAIに任せて離席できます。船内を歩いている間も時間は進み、開いていた[F1の手元HUD](docs/native-wrist-away.jpg)は歩行中も視界に残ります。Kの左右計器は操縦席に固定されます。F10 で着席してもう一度離席すると、同じ航行中なら直前の場所と視線に戻ります。
 
-- **自由航行** では **F1** で[操縦席](docs/native-helm-route.jpg)や[船内](docs/native-wrist-route.jpg)から3港の距離を確認できます。目的地を選び、自動着艦か[港の約500 m手前で待機](docs/native-wrist-hold.jpg)を選んで「航行開始」。到着までの目安が手元に出ます。
+- **自由航行** では **F1** で[操縦席](docs/native-helm-route.jpg)や[船内](docs/native-wrist-route.jpg)から3港の距離を確認できます。目的港を選び、「自動着艦」で「着艦開始」を押します。[港の約500 m手前で待機](docs/native-wrist-hold.jpg)することもできます。到着までの目安が手元に出ます。
 - **F10** で離席した後も **9** で[乗員に指示](docs/native-deck-orders.jpg)を出せます。自由航行中は右舷の航法端末で **E** を押すと航法パネルが開きます。**B** で目的地を切り替え、セミコロンキーで自動航行を開始・解除し、**H** で超光速航行を使えます。
 - **入港** はリング正面から **W** で進入。係留後は船尾のエアロックを **E** で開き、気圧調整が終わったら **W** で下船します。[食堂](docs/native-diner.jpg)で補給し、[整備ドック](docs/native-drydock.jpg)で自機を見学できます。
 - **出港** は乗船後に振り返り、扉から一歩離れて **E** で閉鎖。密閉後に操縦席で **E** を押し、**W** で係留を解除して発進します。
@@ -51,7 +52,7 @@
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.7 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
+v0.3.8 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 
@@ -111,7 +112,7 @@ C11・Rust・Vulkan で飛ぶ宇宙傭兵の世界。5機種から愛機を選�
 | L | 飛行補助の切替。オフでは機首を振っても速度ベクトルは維持され、W/Sで前後に推力を加える。目標・補給誘導で補助が復帰 |
 | A / D 2度押し | 左右への横噴射。ブースト35%消費、再使用1.7秒。無敵時間なし |
 | T / J | 電力配分を変更／40 ENを使って優先系統へ緊急給電 |
-| H | ハイパードライブ。0.7秒の準備完了時に35 EN消費。最大560 m/s、1.65秒間加速。再押下で制動。被弾で準備中断。障害物や宙域境界の手前でも制動する |
+| H | ハイパードライブ。0.7秒の準備完了時に35 EN消費。標準出力は560 m/s。自由航行では再入力か[敵の干渉](docs/native-jam-exit.jpg)まで持続。自動航行は目的地の手前で減速 |
 | Y | 自動→護衛→挟撃。護衛では迎撃を優先。挟撃では特定の僚機が敵の後方へ回り込み、後方からの威力が上がる |
 | Alt＋1～4 | 連動する装備を個別に切替。最低1枠。4種同時使用では熱の合計を15%軽減。熱量計に次の発熱を予告 |
 | O 長押し | 母船を有効にしていれば甲板へ接近。ブースト、ワープと一斉射を補給。再補給まで24秒 |

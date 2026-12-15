@@ -97,10 +97,8 @@ static bool final_approach(const App *a, float limit) {
         return true;
     if (a->nav)
         return range_to(&a->g, a->waypoint) < limit;
-    // With no route selected the bridge is free to depart a nearby port.
-    // Prevent an unattended burn directly into the station while on deck.
-    return a->walk.active && range_to(&a->g, berth_center(a)) < limit &&
-           heading_cosine(&a->g, berth_center(a)) > .95f;
+    // Leaving the seat must not change the pilot's manual drive setting.
+    return false;
 }
 
 static void disengage(Game *g, float cap) {
@@ -120,6 +118,8 @@ static bool ready(App *a, bool hit) {
         reason = english ? "Charge interrupted by damage" : "被弾で充填中断";
     else if (final_approach(a, 1100))
         reason = english ? "Final approach   /   Sublight only" : "港への進入中   /   通常航行のみ";
+    else if (gravity_well(a))
+        reason = english ? "Hostile interference" : "敵の干渉を検出";
     else if (g->warp_cd > 7)
         reason = english ? "Return anchor active" : "帰還アンカー作動中";
     else if (g->drive_cd > 0) {
@@ -165,11 +165,14 @@ void ftl_tick(App *a, float dt, bool hit) {
     Game *g = &a->g;
     if (g->hyper > 0) {
         bool inbound = final_approach(a, 960);
-        const char *reason = inbound ? (english ? "Final approach" : "目的地に接近")
-                             : gravity_well(a) ? (english ? "Pirate gravity well" : "海賊の人工重力井戸")
-                                               : hazard(g);
+        bool jammed = gravity_well(a);
+        const char *reason = jammed ? (english ? "Hostile interference" : "敵の干渉で超光速解除")
+                             : inbound ? (english ? "Final approach" : "目的地に接近")
+                             : a->cruising ? NULL : hazard(g);
         if (reason) {
-            disengage(g, inbound ? 137 : g->realistic ? 80 : INFINITY);
+            disengage(g, jammed ? 80 : inbound ? 137 : g->realistic ? 80 : INFINITY);
+            if (jammed)
+                audio_event(SOUND_COUNTER);
             char msg[128];
             snprintf(msg, sizeof msg, english ? "Auto-brake    /    %s" : "自動減速    /    %s", reason);
             notify(a, msg);
@@ -251,10 +254,7 @@ static int voyage_drive_test(int drive, bool hold) {
         return 1;
     for (int i = 0; i < 900 && voyage_range(&a, 2) > 1360; i++)
         simulate(&a, (Input){0}, .1f);
-    // An active drive automatically hands the final kilometre to navigation.
-    ftl_key(&a);
-    for (int i = 0; i < 12 && a.spool; i++)
-        simulate(&a, (Input){0}, .1f);
+    // The same activation carries us all the way to the final kilometre.
     if (!g->hyper)
         return 1;
     for (int i = 0; i < 15 && g->hyper; i++)
@@ -284,7 +284,6 @@ int ftl_test(void) {
         a.p.drive = g->drive = drive;
         a.p.estate = drive == 1 ? 3 : 0;
         int cost = (int[]){35, 22, 50}[drive];
-        float duration = (float[]){1.65f, 1.5f, 1.55f}[drive];
         float delay = (float[]){6, 4, 9}[drive];
         g->energy = cost - 1;
         ftl_key(&a);
@@ -298,11 +297,10 @@ int ftl_test(void) {
         if (!a.spool || g->energy != cost)
             return 1;
         ftl_tick(&a, .5f, false);
-        if (a.spool || g->energy || fabsf(g->hyper - duration) > .001f ||
-            fabsf(g->drive_cd - duration - delay) > .001f)
+        if (a.spool || g->energy || g->hyper != 1 || g->drive_cd)
             return 1;
         ftl_key(&a);
-        if (g->hyper || g->drive_cd <= 0)
+        if (g->hyper || g->drive_cd != delay)
             return 1;
     }
     start_game(g, 0, 0);

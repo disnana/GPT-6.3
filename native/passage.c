@@ -25,6 +25,7 @@ void depart(App *a, int dest) {
         notify(a, english ? "Select the cargo destination" : "積荷の納品先を選んでください");
         return;
     }
+    a->dock_on_arrival = false;
     a->arrival = dest;
     a->passage = a->travel = seconds;
     save_profile(a);
@@ -44,18 +45,55 @@ void passage_tick(App *a, float dt) {
     // Cargo remains invoiced at origin prices until docking at the destination.
     if (!a->p.freight)
         a->p.port = a->arrival;
-    if (a->cruising)
+    bool dock = a->dock_on_arrival;
+    a->dock_on_arrival = false;
+    if (dock || a->cruising)
         free_flight(a);
     else
         start_sortie(a, a->arrival);
     if (gate)
         a->market.raided = true;
     save_profile(a);
+    if (dock) {
+        berth_request(a);
+        notify(a, english ? "Docking at destination   /   ENTER to cancel" : "目的港へ着艦誘導中   /   ENTER で解除");
+        return;
+    }
     notify(a, a->market.cargo
                   ? (english ? "Arrival   /   P to deliver" : "到着   /   P で納品先へ誘導")
                   : (english ? "Arrival   /   Fleet synchronized" : "通常空間復帰   /   編隊同期完了"));
 }
+static int dock_route_test(int dest, int gate) {
+    App a = {.preview = true};
+    load_profile(&a);
+    a.p.port = (dest + 2) % 3;
+    a.p.route = gate;
+    a.p.rep = 260;
+    if (gate) {
+        a.p.destination = dest;
+        a.p.freight = 2;
+    }
+    open_ops(&a, 7);
+    navigation_tap(&a, 1360, 690);
+    if (a.op != 8 || !a.dock_on_arrival)
+        return 1;
+    operations_key(&a, SDLK_ESCAPE);
+    if (a.op != 7 || a.dock_on_arrival || a.p.port == dest)
+        return 1;
+    navigation_key(&a, SDLK_d);
+    passage_tick(&a, 9);
+    if (!a.cruising || !a.market.approach || a.op || a.mission != dest || a.interdict.warning)
+        return 1;
+    for (int i = 0; i < 400 && !a.walk.docked; i++)
+        simulate(&a, (Input){0}, .05f);
+    return !a.market.moored || !a.walk.docked || !a.walk.active || a.p.port != dest ||
+           a.p.freight || a.market.cargo || a.p.trips != gate;
+}
+
 int passage_test(void) {
+    for (int port = 0; port < 3; port++)
+        if (dock_route_test(port, 0) || dock_route_test(port, 1))
+            return 1;
     App a = {.preview = true};
     load_profile(&a);
     open_ops(&a, 7);

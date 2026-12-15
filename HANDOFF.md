@@ -2,6 +2,10 @@
 
 ## ネイティブ移植版
 
+v0.3.8 の確認は N → 別の星系 → D で自由航行へ移り、ドッキング口の正面から自動係留。Enter の通常出航とは passage.c の dock_on_arrival で区別する。F8 → F1 → 目的港 → 自動着艦 → 着艦開始でも同じ進入誘導に入る。F10 離席中は係留後も歩行位置を保つ。
+
+sim.rs の hyper は残り秒数ではなく航行状態。H で手動解除、または ftl.c で敵の人工重力井戸に入ると解除。リングとアンブラ間の超光速航行は interdict.c で干渉の2秒前に警告する。星図の専用航路と G は別処理。--capture で dock-route、jam-warning、jam-exit を確認。
+
 v0.3.7 では station の z=11..23 が連絡橋、その先が展望デッキ。walk.c の通路境界と interior.c の床を合わせる。端末は bazaar.c、信号観測は op=10 と observatory.c。報酬フラグは起動中の一時状態。格納庫 H の展示中は inspection_model を使い、Profile.model と中断した Walk を変更しない。超光速の光跡は Sky の末尾4要素を sky.frag と揃える。
 
 自由航行の宙賊は interdict.c で管理。リングとアンブラへの距離の合計で判定し、港に戻るまで再出現しない。ops.c の simulate で全自動AIの追尾中は nav=3 と waypoint を保持したまま航路補正を休止する。--capture は実際にリングからアンブラへ向かい、歩行中の警報・AI迎撃・停船を通す。

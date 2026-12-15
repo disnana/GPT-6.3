@@ -74,14 +74,15 @@ static void drive_button(const App *a, float x, float y, float w, bool hover) {
         title = L("針路調整", "Aligning");
         snprintf(detail, sizeof detail, "%s", L("解除", "Cancel"));
         ink = AMBER;
-    } else if (g->hyper > 0 || a->spool > 0) {
-        bool burn = g->hyper > 0;
-        title = burn ? L("航行中", "In FTL") : L("充填中", "Charging");
-        snprintf(detail, sizeof detail, "%s %.1fs", burn ? L("減速", "Brake") : L("解除", "Cancel"),
-                 burn ? g->hyper : a->spool);
+    } else if (g->hyper > 0) {
+        title = L("航行中", "In FTL");
+        snprintf(detail, sizeof detail, "%s", L("解除", "Exit FTL"));
         ink = AMBER;
-        if (!burn)
-            bar = 1 - a->spool / (a->p.estate == 3 ? .4f : .7f);
+    } else if (a->spool > 0) {
+        title = L("充填中", "Charging");
+        snprintf(detail, sizeof detail, "%s %.1fs", L("解除", "Cancel"), a->spool);
+        ink = AMBER;
+        bar = 1 - a->spool / (a->p.estate == 3 ? .4f : .7f);
     } else if (g->warp_cd > 7 || g->drive_cd > 0) {
         bool anchor = g->warp_cd > 7;
         title = anchor ? L("帰還待ち", "Anchor") : L("冷却中", "Cooling");
@@ -117,7 +118,7 @@ static void navigation_leaf(const App *a) {
     box(0, top, 5, 45, running ? AMBER : CYAN);
     for (int i = 0; i < 2; ++i)
         box(52 + i * 352, -10, 3, 10, 0x84ffffa4);
-    field(20, top + 8, 24, 168, WHITE, L("目的地", "Destination"));
+    field(20, top + 8, 24, 168, WHITE, L("目的港", "Dock target"));
     glass_handle(a, 2, 208, top + 23);
 
     char eta[40] = "ETA   --:--";
@@ -148,7 +149,8 @@ static void navigation_leaf(const App *a) {
                                  : running ? L("誘導を解除", "Stop nav")
                                  : v->holding ? L("着艦する", "Dock now")
                                  : selected < 0 ? L("目的地を選択", "Select port")
-                                                : L("航行開始", "Engage");
+                                                : v->hold_short ? L("航行開始", "Engage")
+                                                : L("着艦開始", "Start docking");
             if (i == 4 && selected < 0 && !running)
                 ink = muted;
             box(x, y + 53, w, 3, ink);

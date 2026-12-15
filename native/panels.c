@@ -78,6 +78,7 @@ static void navigation(const App *a) {
     bool dock = a->walk.docked;
     char b[48];
     const char *state = dock                  ? L("DOCKED", "停泊中")
+                        : g->hyper > 0         ? L("FTL   H  Exit", "超光速   H  解除")
                         : a->nav || g->assist ? L("AUTO", "自動")
                                               : L("MANUAL", "手動");
     frame(L("NAVIGATION", "航法"), state, COOL);
@@ -111,7 +112,12 @@ static void navigation(const App *a) {
         return;
     }
     const char *drive[][2] = {{"標準", "Standard"}, {"省電力", "Eco"}, {"高出力", "Surge"}};
-    snprintf(b, sizeof b, "%s  /  %d EN", drive[a->p.drive][english], ftl_cost(a->p.drive));
+    if (!dock && g->hyper > 0)
+        snprintf(b, sizeof b, "%s  /  %s", drive[g->drive][english], L("Active", "航行中"));
+    else if (!dock && g->drive_cd > 0)
+        snprintf(b, sizeof b, L("Cooling  %.1f s", "冷却中  %.1f 秒"), g->drive_cd);
+    else
+        snprintf(b, sizeof b, "%s  /  %d EN", drive[a->p.drive][english], ftl_cost(a->p.drive));
     row(260, L("Hyperdrive", "超光速航行"), b, AQUA);
 }
 static void trade(const App *a) {

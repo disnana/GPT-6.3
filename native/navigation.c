@@ -192,7 +192,7 @@ void navigation_draw(App *a) {
     text(998, 189, 17, AQUA, L("星間移動    /    左右で航路変更", "INTERSTELLAR    /    LEFT OR RIGHT"));
     snprintf(buf, sizeof buf, "%s    >    %s", name(p->port), name(dest));
     text(998, 222, 28, PALE, buf);
-    select_box(998, 278, 242, !p->route, L("ハイパードライブ", "Hyperdrive"));
+    select_box(998, 278, 242, !p->route, L("専用ワープ", "Hyperlane"));
     select_box(1252, 278, 242, p->route, L("認可ゲート", "Licensed gate"));
     if (p->rep < 260)
         snprintf(buf, sizeof buf, L("ゲート解禁まで信用 %d", "Gate unlocks in %d REP"), 260 - p->rep);
@@ -210,15 +210,16 @@ void navigation_draw(App *a) {
          L("ゲート経由なら到着時の海賊被害を防止", "Gate transit protects cargo from piracy on arrival."));
     box(998, 394, 496, 1, 0x396276ff);
     text(998, 416, 17, AQUA,
-         L("星系内超光速ドライブ    /    H で起動    TAB で変更",
-           "LOCAL FTL    /    H   Engage     TAB   Change"));
+         L("星系内超光速    /    H で起動・解除    TAB で変更",
+           "LOCAL FTL    /    H   Engage or exit     TAB   Change"));
     const char *drive[] = {L("標準", "Standard"), L("省電力", "Eco"), L("高出力", "Surge")};
     for (int i = 0; i < 3; i++)
         select_box(998 + 169 * i, 455, 158, p->drive == i, drive[i]);
-    const char *spec[] = {"35 EN     560 m/s     1.65 s     CD 6 s",
-                          "22 EN     440 m/s     1.50 s     CD 4 s",
-                          "50 EN     710 m/s     1.55 s     CD 9 s"};
-    text(998, 523, 20, PALE, spec[p->drive]);
+    const int speed[] = {560, 440, 710}, cooldown[] = {6, 4, 9};
+    snprintf(buf, sizeof buf,
+             L("%d EN     %d m/s     解除後の冷却 %d 秒", "%d EN     %d m/s     Cooldown after exit  %d s"),
+             ftl_cost(p->drive), speed[p->drive], cooldown[p->drive]);
+    text(998, 523, 20, PALE, buf);
     text(998, 560, 17, DIM,
          L("非同期の機影が 70 m 以内にあると起動不可", "Fails if an unsynced contact is within 70 m."));
     int rate = 5 + 2 * installed_reactor(p);
@@ -232,14 +233,20 @@ void navigation_draw(App *a) {
                  L("積荷 %d 箱   /   納品先に固定", "%d crates aboard   /   Destination fixed"), p->freight);
     else
         snprintf(buf, sizeof buf, "%s",
-                 a->cruising ? L("到着後も自由航行を継続", "Continue free flight on arrival.")
-                             : L("到着後、選択星系の通常作戦を開始", "Begin a standard mission on arrival."));
+                 a->cruising ? L("ENTER   到着後も自由航行を継続", "ENTER   Continue free flight")
+                             : L("ENTER   到着後に通常作戦を開始", "ENTER   Begin a standard mission"));
     text(998, 616, 18, p->freight ? AMBER : DIM, buf);
-    box(998, 666, 496, 62, enabled ? AQUA : 0x294159ff);
-    mid(1246, 683, 22, enabled ? INK : DIM,
-        local      ? L("別の星系を選択", "Select another system")
-        : !enabled ? L("ゲート未認可", "Gate locked")
-                   : L("ENTER   出航", "ENTER   Depart"));
+    if (enabled) {
+        box(998, 666, 236, 62, AQUA);
+        mid(1116, 684, 19, INK, L("ENTER   出航", "ENTER   Depart"));
+        box(1246, 666, 248, 62, 0x49331cff);
+        box(1246, 725, 248, 3, AMBER);
+        mid(1370, 683, 19, AMBER, L("D   目的港に着艦", "D   Fly and dock"));
+    } else {
+        box(998, 666, 496, 62, 0x294159ff);
+        mid(1246, 683, 22, DIM, local ? L("別の星系を選択", "Select another system")
+                                      : L("ゲート未認可", "Gate locked"));
+    }
     text(79, 810, 19, DIM,
          L("星系をクリックして選択     /     ESC   戻る",
            "Select a system on the chart     /     ESC   Back"));
@@ -273,13 +280,17 @@ void navigation_key(App *a, SDL_Keycode key) {
     case SDLK_TAB:
         a->p.drive = (a->p.drive + 1) % 3;
         break;
+    case SDLK_d:
     case SDLK_RETURN:
     case SDLK_KP_ENTER: {
         int dest = a->p.freight ? a->p.destination : a->cursor;
         if (travel_time(a, dest, a->p.route) < 0)
             notify(a, L("ゲートの利用には信用 260 が必要です", "Gate requires 260 REP"));
-        else
+        else {
             depart(a, dest);
+            if (a->op == 8)
+                a->dock_on_arrival = key == SDLK_d;
+        }
         return;
     }
     default:
@@ -311,8 +322,8 @@ void navigation_tap(App *a, float x, float y) {
             a->p.drive = i;
             audio_event(0);
         }
-    if (x >= 998 && x <= 1494 && y >= 666 && y <= 728)
-        navigation_key(a, SDLK_RETURN);
+    if (x >= 998 && x <= 1494 && y >= 666 && y <= 728 && (x <= 1234 || x >= 1246))
+        navigation_key(a, x >= 1246 ? SDLK_d : SDLK_RETURN);
 }
 
 int navigation_test(void) {

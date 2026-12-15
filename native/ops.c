@@ -111,6 +111,7 @@ void operations_key(App *a, SDL_Keycode key) {
     if (a->op == 8) {
         if (key == SDLK_ESCAPE) {
             a->passage = 0;
+            a->dock_on_arrival = false;
             open_ops(a, 7);
         } else if (key == SDLK_RETURN || key == SDLK_SPACE || key == SDLK_KP_ENTER)
             passage_tick(a, a->passage);
@@ -240,7 +241,10 @@ void simulate(App *a, Input in, float dt) {
     bool resume = steering && g->assist && in.action != 2;
     if (resume)
         g->assist = 0;
+    Vec start = g->pos, drift = g->vel;
     step_game(g, in, dt);
+    if (a->market.approach && a->nav == 1 && !g->hyper && !g->status && dt > 0)
+        berth_guide(a, start, drift, dt);
     if (resume)
         g->assist = 1;
     // The Rust pilot can steer by tracking internally. Drive the physical controls
@@ -274,7 +278,7 @@ void simulate(App *a, Input in, float dt) {
     market_tick(a, pilot, dt);
     if (a->cruising)
         interdict_tick(a, in, dt);
-    if (a->spool > 0)
+    if (a->spool > 0 || (a->cruising && g->hyper > 0))
         ftl_tick(a, dt, g->armor < previous_armor || g->hp < previous_hp || g->shield < previous_shield);
     if (!a->cruising) {
         career_tick(a, in, dt);

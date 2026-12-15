@@ -65,6 +65,7 @@ void quarters_draw(const App *);
 bool quarters_key(App *, SDL_Keycode);
 void quarters_hud(const App *);
 void berth_request(App *);
+void berth_guide(App *, Vec start, Vec drift, float dt);
 void launch_tick(App *, Input, float);
 void berth_tick(App *, float);
 void berth_hud(const App *);

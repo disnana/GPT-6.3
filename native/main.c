@@ -82,7 +82,7 @@ static void command(App *a, SDL_Keycode key) {
         }
         if (airborne && voyage_key(a, key))
             return;
-        if (airborne && a->cruising && key == SDLK_h && !a->market.approach && !a->market.clamp_time) {
+        if (airborne && (a->cruising || a->g.hyper || a->spool) && key == SDLK_h && !a->market.approach && !a->market.clamp_time) {
             ftl_key(a);
             return;
         }
@@ -1455,6 +1455,13 @@ static bool gallery(App *a) {
     command(&sample, SDLK_n);
     if (sample.op != 7 || !frame(&sample, "chart.ppm"))
         return false;
+    {
+        App trip = sample;
+        command(&trip, SDLK_d);
+        passage_tick(&trip, trip.travel * .6f);
+        if (!trip.dock_on_arrival || !frame(&trip, "dock-route.ppm"))
+            return false;
+    }
     command(&sample, SDLK_RETURN);
     passage_tick(&sample, sample.travel * .48f);
     if (sample.op != 8 || !frame(&sample, "lane.ppm"))
@@ -2006,6 +2013,30 @@ static bool living_gallery(void) {
         drive.walk.z = -1.7f;
         drive.walk.yaw = 1.57f;
         if (!frame(&drive, "drive-window.ppm"))
+            return false;
+    }
+    {
+        App lane = {.preview = true};
+        load_profile(&lane);
+        lane.p.port = 1;
+        command(&lane, SDLK_F8);
+        command(&lane, SDLK_F15);
+        command(&lane, SDLK_SEMICOLON);
+        command(&lane, SDLK_F10);
+        command(&lane, SDLK_F1);
+        command(&lane, SDLK_h);
+        for (int i = 0; i < 400 && !lane.interdict.warning; i++) {
+            lane.time += .05f;
+            deck_step(&lane, 0, 0, 0, 0, .05f);
+        }
+        if (!lane.g.hyper || !lane.interdict.returning || !frame(&lane, "jam-warning.ppm"))
+            return false;
+        for (int i = 0; i < 60 && lane.g.hyper; i++) {
+            lane.time += .05f;
+            deck_step(&lane, 0, 0, 0, 0, .05f);
+        }
+        if (lane.g.hyper || lane.g.drive_cd <= 0 || !lane.interdict.raiders || lane.nav != 3 ||
+            !frame(&lane, "jam-exit.ppm"))
             return false;
     }
     {
