@@ -101,6 +101,10 @@ static void drive_button(const App *a, float x, float y, float w, bool hover) {
         title = L("着艦中", "Docking");
         snprintf(detail, sizeof detail, "FTL OFF");
         ink = 0x98abbfff;
+    } else if (a->voyage.pending == FTL_RESUME) {
+        title = L("再開待機", "Resume");
+        snprintf(detail, sizeof detail, "%s", L("取消", "Cancel"));
+        ink = AMBER;
     } else if (a->voyage.pending || (a->nav && a->spool > 0 && a->spool < .02f)) {
         title = L("針路調整", "Aligning");
         snprintf(detail, sizeof detail, "%s", L("解除", "Cancel"));

@@ -6,5 +6,5 @@ typedef struct {
     int route;
     float closing, distance;
     bool hold_short, holding, fast, departing;
-    bool pending; // One departure burn requested, still waiting for a clear heading.
+    enum { FTL_NONE, FTL_DEPART, FTL_RESUME } pending;
 } Voyage;

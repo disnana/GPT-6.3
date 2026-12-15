@@ -237,6 +237,8 @@ static void patrol_hud(const App *a) {
         hint = s->warning ? (english ? "H   Brake before the jammer closes" : "H   妨害艦が接近する前に減速")
                           : (english ? "Jammer present   /   Break away or intercept"
                                      : "妨害艦を確認   /   距離を取るか迎撃");
+    if (a->voyage.pending == FTL_RESUME)
+        hint = english ? "FTL resumes after contact   /   H to cancel" : "離脱後に超光速再開   /   H で取消";
     float x = 548, y = a->walk.active || a->console.travel[2] > 0 ? 60 : 232;
     box(x, y, 504, 65, 0x190f1bef);
     box(x, y, 3, 65, 0xff835fff);
@@ -418,7 +420,7 @@ static int patrol_route_test(bool hyper) {
         voyage_key(&a, SDLK_SEMICOLON);
         if (hyper)
             ftl_key(&a);
-        bool warned = false, attacked = false;
+        bool warned = false, attacked = false, resumed = false;
         for (int i = 0; i < 1250 && !a.walk.docked; i++) {
             simulate(&a, (Input){0}, .1f);
             if (hyper && !warned && a.interdict.warning && a.interdict.warning != jammer_time)
@@ -426,10 +428,30 @@ static int patrol_route_test(bool hyper) {
             if (hyper && !attacked && a.interdict.raiders &&
                 (a.g.hyper || !a.g.drive_cd || gap(a.g.vel, (Vec){0}) > 80.01f || a.nav != 3))
                 return 1;
+            if (hyper && !attacked && a.interdict.raiders) {
+                if (a.voyage.pending != FTL_RESUME)
+                    return 1;
+                App manual = a;
+                ftl_key(&manual);
+                if (manual.voyage.pending || manual.spool || manual.nav != 3)
+                    return 1;
+                manual = a;
+                voyage_key(&manual, SDLK_SEMICOLON);
+                if (manual.voyage.pending || manual.nav)
+                    return 1;
+                manual = a;
+                voyage_key(&manual, SDLK_F13);
+                if (manual.voyage.pending || manual.nav)
+                    return 1;
+            }
+            if (a.interdict.raiders && (a.g.hyper || a.spool))
+                return 1;
+            if (attacked && a.g.hyper)
+                resumed = true;
             warned |= a.interdict.warning > 0;
             attacked |= a.interdict.raiders > 0;
         }
-        if (!warned || !attacked || !a.walk.docked || a.p.port != 3 - port || a.interdict.raiders ||
+        if (resumed != hyper || a.voyage.pending || !warned || !attacked || !a.walk.docked || a.p.port != 3 - port || a.interdict.raiders ||
             a.g.target != -1 || a.g.status || a.nav)
             return 1;
     }

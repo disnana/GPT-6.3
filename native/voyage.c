@@ -125,7 +125,7 @@ void clear_berth(App *a) {
     engage_route(a);
     notify(a, L("出港完了   /   目的港へ自動航行", "Clear of port   /   Course engaged"));
     // Never synthesize H here: it is a toggle and would stop a live drive.
-    v->pending = v->fast && !a->g.hyper && !a->spool;
+    v->pending = v->fast && !a->g.hyper && !a->spool ? FTL_DEPART : FTL_NONE;
     v->fast = false;
     if (v->pending)
         notify(a, L("出港完了   /   針路調整中   H で予約解除", "Clear of port   /   Aligning   H to cancel FTL"));
@@ -212,7 +212,9 @@ bool voyage_key(App *a, SDL_Keycode key) {
     }
     // A running drive stays under manual control. Releasing
     // guidance must not leave a delayed ignition on the previous heading.
-    v->pending = false;
+    if (v->pending == FTL_RESUME)
+        notify(a, L("航路解除   /   超光速再開を取消", "Route changed   /   FTL resume cancelled"));
+    v->pending = FTL_NONE;
     if (a->nav == 3 && a->spool > 0)
         ftl_key(a);
     if (select || key == SDLK_b) {

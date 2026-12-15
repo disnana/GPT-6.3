@@ -184,7 +184,7 @@ jobs:
           compression-level: 0
 
   release-windows:
-    if: github.ref == 'refs/heads/starfall-rework' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release Starfall Windows x64 v0.3.16')
+    if: github.ref == 'refs/heads/starfall-rework' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release Starfall Windows x64 v0.3.17')
     needs: [game, native, native-windows]
     permissions:
       contents: write
@@ -200,6 +200,6 @@ jobs:
         run: |
           unzip -tq Starfall-Windows-x64.zip
           sha256sum Starfall-Windows-x64.zip | tee Starfall-Windows-x64.zip.sha256
-          gh release create starfall-v0.3.16 Starfall-Windows-x64.zip Starfall-Windows-x64.zip.sha256 \
-            --draft --title 'STARFALL / ARMADA v0.3.16 — Windows x64' --target "$GITHUB_SHA" \
+          gh release create starfall-v0.3.17 Starfall-Windows-x64.zip Starfall-Windows-x64.zip.sha256 \
+            --draft --title 'STARFALL / ARMADA v0.3.17 — Windows x64' --target "$GITHUB_SHA" \
             --notes 'Windows 10 / 11 x64 ・ Vulkan ・ 日本語 / English'

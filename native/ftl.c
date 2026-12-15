@@ -169,29 +169,30 @@ void ftl_departure(App *a) {
     Game *g = &a->g;
     if (!v->pending)
         return;
-    // Only a planned flight may wait for alignment. Never resume a cancelled
-    // or interdicted burn, or arm a stale request on a different route.
+    // Both requests belong to this route only. Manual braking never queues a restart.
     if (!a->cruising || a->nav != 3 || !v->route || g->status || g->hyper || a->spool ||
         final_approach(a, 1100) || a->interdict.left > 0) {
-        v->pending = false;
+        v->pending = FTL_NONE;
         return;
     }
+    if (v->pending == FTL_RESUME && (a->interdict.raiders || a->interdict.warning))
+        return;
     if (gravity_well(a) || unsynced(g)) {
-        v->pending = false;
+        v->pending = FTL_NONE;
         notify(a, english ? "FTL request interrupted" : "干渉検知   /   超光速予約解除");
         return;
     }
     if (range_to(g, berth_center(a)) < 220 || heading_cosine(g, a->waypoint) < .985f ||
         g->drive_cd > 0 || g->warp_cd > 7 || g->energy < ftl_cost(g->drive) || hazard(g))
         return;
-    v->pending = false;
+    v->pending = FTL_NONE;
     begin_charge(a);
 }
 
 void ftl_key(App *a) {
     Game *g = &a->g;
     if (a->voyage.pending) {
-        a->voyage.pending = false;
+        a->voyage.pending = FTL_NONE;
         if (!g->hyper && !a->spool) {
             notify(a, english ? "H   /   FTL request cancelled" : "H   /   超光速予約解除");
             return;
@@ -220,7 +221,13 @@ void ftl_tick(App *a, float dt, bool hit) {
             disengage(g, jammed ? 80 : inbound ? 137 : g->realistic ? 80 : INFINITY);
             warp_exit(a, jammed ? WAKE_FORCED : WAKE_DRIVE);
             char msg[128];
-            snprintf(msg, sizeof msg, english ? "Auto-brake    /    %s" : "自動減速    /    %s", reason);
+            if (jammed && a->cruising && a->nav == 3 && a->voyage.route && a->interdict.raiders &&
+                !final_approach(a, 1100)) {
+                a->voyage.pending = FTL_RESUME;
+                snprintf(msg, sizeof msg, "%s", english ? "Jammed   /   FTL will resume after contact   H to cancel"
+                                                       : "妨害で減速   /   離脱後に超光速再開   H で取消");
+            } else
+                snprintf(msg, sizeof msg, english ? "Auto-brake    /    %s" : "自動減速    /    %s", reason);
             notify(a, msg);
         }
         return;
@@ -336,7 +343,7 @@ static int departure_charge_test(void) {
     a.waypoint = (Vec){3000, 0, 3000};
     a.g.pitch = 0;
     a.g.yaw = 1;
-    a.voyage.pending = true;
+    a.voyage.pending = FTL_DEPART;
     ftl_departure(&a);
     if (!a.voyage.pending || a.spool)
         return 1;
