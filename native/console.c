@@ -28,7 +28,7 @@ void telemetry_sample(App *a) {
     t->time = fmaxf(t->time + .1f, g->time + .001f);
 }
 bool wrist_mission_active(const App *a) {
-    if (a->cruising || !a->p.wrist_mission || a->page != FLIGHT)
+    if (a->cruising || preflight(a) || !a->p.wrist_mission || a->page != FLIGHT)
         return false;
     if (a->walk.active)
         return (a->console.mask & 4) || a->console.travel[2] > 0;
@@ -63,7 +63,7 @@ static void reset_panel(Profile *p, int i) {
 }
 
 static int adjustable(const App *a) {
-    if (a->walk.active && (a->walk.station || a->walk.yard || a->page != FLIGHT))
+    if (preflight(a) || (a->walk.active && (a->walk.station || a->walk.yard || a->page != FLIGHT)))
         return a->console.mask & 4;
     return a->console.mask;
 }
@@ -73,7 +73,7 @@ static bool editing(const App *a) {
            !a->crew.orders && !a->cinematic && adjustable(a);
 }
 static bool orbit_view(const App *a) {
-    return a->free_look && a->p.view == 1 && !a->walk.active;
+    return a->free_look && a->p.view == 1 && !a->walk.active && !preflight(a);
 }
 static int editing_panel(const App *a) {
     int mask = adjustable(a), top = a->console.front;
@@ -220,6 +220,10 @@ static int layer(const ConsoleState *c, int n) {
 }
 static int surface(const App *a, float x, float y, float *u, float *v) {
     const ConsoleState *c = &a->console;
+    // In the berth view only the wrist is drawn. Do not let a remembered
+    // dash panel intercept an itinerary click, even if it was on top in flight.
+    if (preflight(a))
+        return (c->mask & 4) && c->travel[2] >= .99f && glass_uv(a, 2, x, y, u, v) ? 2 : -1;
     for (int n = 2; n >= 0; n--) {
         // The wearable is painted above the cabin, regardless of which
         // dash panel was most recently dragged.
@@ -256,7 +260,7 @@ bool console_grab(App *a, float x, float y, bool reset) {
     ConsoleState *c = &a->console;
     float u, v;
     int i = surface(a, x, y, &u, &v);
-    if (i < 0 || !header(a, i, u, v))
+    if (i < 0 || !header(a, i, u, v) || (i == 2 && wrist_ops_hit(a, u, v)))
         return false;
     c->front = i + 1;
     c->hover = 14 + i;
@@ -286,6 +290,15 @@ SDL_Keycode console_hit(App *a, float x, float y) {
     int i = surface(a, x, y, &u, &v);
     if (i < 0 || c->drag)
         return 0;
+    // The operations tab shares the wrist title strip with the grab handle.
+    if (i == 2) {
+        SDL_Keycode key = wrist_ops_hit(a, u, v);
+        if (key) {
+            c->hover = key == SDLK_F21 ? 29 : key == SDLK_F17 ? 23 : key == SDLK_INSERT ? 24
+                     : key == SDLK_9   ? 25 : 26 + key - SDLK_F18;
+            return key;
+        }
+    }
     if (header(a, i, u, v)) {
         c->hover = 14+i;
         return 0;
@@ -300,7 +313,9 @@ SDL_Keycode console_hit(App *a, float x, float y) {
             c->hover = 13;
             return SDLK_F1;
         }
-        if ((!a->walk.active || a->page == FLIGHT) && v >= 180 && v <= 246 && u >= 14 && u < 446) {
+        if (!preflight(a) && !((c->operations || c->recovery) && wrist_ops_available(a)) &&
+            (!a->walk.active || a->page == FLIGHT) &&
+            v >= 180 && v <= 246 && u >= 14 && u < 446) {
             int n = (int)((u - 14) / 108);
             c->hover = 9 + n;
             return SDLK_5 + n;
@@ -533,6 +548,18 @@ void repeater_draw(const App *a) {
     }
     text(1270, 792, 19, D, L("F12    副画面を閉じる", "F12    Close display"));
 }
+static bool wrist_click_test(App *a, int u, int v, SDL_Keycode key) {
+    int first = used;
+    box(u, v, 1, 1, W);
+    glass_project(a, 2, first);
+    if (used <= first)
+        return false;
+    float x = roundf(batch[first].x), y = roundf(batch[first].y);
+    used = first;
+    return x >= 0 && x < 1600 && y >= 0 && y < 900 && !console_grab(a, x, y, false) &&
+           console_hit(a, x, y) == key;
+}
+
 int console_test(void) {
     App a = {0};
     a.g.focal = 730;
@@ -684,6 +711,57 @@ int console_test(void) {
         if (console_hit(&a, x, y))
             return 1;
         a.market.approach = false;
+    }
+    // Verify projected preflight clicks with a dash panel still in front,
+    // including a carried wrist at the home port before a sortie exists.
+    const struct {
+        int u, v;
+        SDL_Keycode key;
+    } picks[] = {{155, -192, 0}, {155, -146, SDLK_F14}, {230, -44, SDLK_h},
+                 {370, -44, SDLK_SEMICOLON}, {60, 204, 0}, {421, 24, SDLK_F1}};
+    for (int mode = 0; mode < 3; ++mode) {
+        a = (App){.page = mode == 2 ? HOME : FLIGHT, .cruising = mode != 2,
+                  .market.moored = mode != 2, .voyage.route = 2, .p.view = 1,
+                  .walk = {.active = mode != 0, .docked = mode != 0, .yaw = 2.8f},
+                  .g.focal = 940, .console = {.mask = 3, .front = 2, .pointer = true}};
+        a.p.hud_orbit[2] = 150;
+        a.p.hud_roll[2] = 8;
+        console_key(&a, SDLK_F1);
+        console_tick(&a, .3f);
+        for (size_t i = 0; i < SDL_arraysize(picks); ++i)
+            if (!wrist_click_test(&a, picks[i].u, picks[i].v, picks[i].key))
+                return 1;
+    }
+    // The tab must win over header dragging. The supplies replace the
+    // power buttons, including the dead space between adjacent controls.
+    const struct {
+        int u, v;
+        SDL_Keycode key;
+        int hover;
+    } ops[] = {{345, 24, SDLK_F17, 23}, {128, 84, SDLK_INSERT, 24}, {366, 84, SDLK_9, 25},
+               {80, 205, SDLK_F18, 26}, {230, 205, SDLK_F19, 27}, {380, 205, SDLK_F20, 28},
+               {158, 205, 0, 0}, {345, 24, SDLK_F17, 23}, {80, 205, SDLK_5, 9}};
+    for (int deck = 0; deck < 2; ++deck) {
+        a = (App){.page = FLIGHT, .cruising = true, .p.view = 1, .g.focal = 730,
+                  .walk.active = deck, .p.stock = {1, 1, 1}};
+        console_key(&a, SDLK_F1);
+        console_tick(&a, .3f);
+        if (!wrist_click_test(&a, 180, 22, SDLK_F21) || a.console.hover != 29)
+            return 1;
+        a.console.recovery = true;
+        for (int slot = 0; slot < 3; slot++)
+            if (!wrist_click_test(&a, 80 + slot * 145, 182, SDLK_F18 + slot))
+                return 1;
+        if (!wrist_click_test(&a, 158, 182, 0))
+            return 1;
+        a.console.recovery = false;
+        for (size_t i = 0; i < SDL_arraysize(ops); ++i) {
+            if (!wrist_click_test(&a, ops[i].u, ops[i].v, ops[i].key) ||
+                a.console.hover != ops[i].hover)
+                return 1;
+            if (ops[i].key == SDLK_F17)
+                a.console.operations = !a.console.operations;
+        }
     }
     return 0;
 }

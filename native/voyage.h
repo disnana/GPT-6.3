@@ -5,5 +5,5 @@
 typedef struct {
     int route;
     float closing, distance;
-    bool hold_short, holding;
+    bool hold_short, holding, fast, departing;
 } Voyage;

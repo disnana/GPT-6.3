@@ -1,4 +1,5 @@
 #include "app.h"
+#include "ops.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -104,6 +105,7 @@ static int compare_depth(const void *a, const void *b) {
 }
 
 void playfield(App *a) {
+    recovery_draw(a);
     Game *g = &a->g;
     Vec v = g->vel;
     float speed = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);

@@ -420,6 +420,8 @@ void menu(App *a) {
     disk(1271, 62, 5, ICE);
     right(1480, 48, 22, PAPER, buf);
     if (p == HOME) {
+        box(639, 36, 271, 51, 0x133147ed);
+        text(661, 48, 21, ICE, english ? "F1   Departure plan" : "F1   出港計画");
         box(930, 36, 290, 51, 0x104452ea);
         text(953, 48, 21, ICE, english ? "F8   Free flight" : "F8   自由航行");
         logo(112, 173);

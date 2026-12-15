@@ -2,6 +2,8 @@
 
 ## ネイティブ移植版
 
+v0.3.11 は voyage.c の prepare_berth → plan_departure → clear_berth で自動出港。main.c の departure_test で着席・離席、通常・超光速、係留・停船を検証。wake.left は復帰演出の残り時間。sim.rs と star.h の Game.wreck は撃破イベントで、ops.c から recovery_tick を呼び、宙賊のスロット再利用前に消費する。回収素材は航行ごとの一時在庫。製造済み補給品のみ Profile に保存。SF11 で parts の範囲を 0..3 に拡張したため、3 を装備したまま旧版に戻さない。residence.c は母港 D → H。Windows / Linux で make check と --capture を実施する。
+
 v0.3.10 は SF11 の detailed=2 でシネマを選択。0 と 1 は従来通り。draw.c の R8 アトラス上段に凹凸と粗さを配置し、ui.frag で参照。ドック固有の材質は alpha=253、発光は254。room_dock が照明座標を Sky に渡す。--capture の cinema-port、cinema-dock、cinema-ship と pause_view_test を確認。旧版に戻す際は先に detailed=0 または 1 にして保存。
 
 v0.3.8 の確認は N → 別の星系 → D で自由航行へ移り、ドッキング口の正面から自動係留。Enter の通常出航とは passage.c の dock_on_arrival で区別する。F8 → F1 → 目的港 → 自動着艦 → 着艦開始でも同じ進入誘導に入る。F10 離席中は係留後も歩行位置を保つ。

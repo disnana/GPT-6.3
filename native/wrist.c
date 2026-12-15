@@ -29,7 +29,8 @@ static const char *const ports[][2] = {
     {"メリディアン", "Meridian"}, {"リング", "Ring"}, {"アンブラ", "Umbra"}};
 
 bool wrist_navigation(const App *a) {
-    return a->cruising && a->page == FLIGHT && !a->walk.docked && !a->market.moored && !a->market.outbound;
+    return preflight(a) || (a->cruising && a->page == FLIGHT && !a->walk.docked &&
+                            !a->market.moored && !a->market.outbound);
 }
 
 // The first 50 units of the leaf are reserved for moving the glass. Keep
@@ -42,8 +43,17 @@ static const struct {
                    {16, -121, 428, 42, SDLK_F15}, {16, -73, 132, 56, SDLK_F16},
                    {312, -73, 132, 56, SDLK_SEMICOLON}, {154, -73, 152, 56, SDLK_h}};
 
+static int departure_port(const App *a) {
+    return a->page == HOME ? a->p.port : a->mission;
+}
+
+static bool hatch_sealed(const App *a) {
+    const Walk *w = &a->walk;
+    return !w->opening && !w->equalize && !w->hatch;
+}
+
 static bool drive_locked(const App *a) {
-    return a->market.approach || a->market.clamp_time > 0;
+    return !preflight(a) && (a->market.approach || a->market.clamp_time > 0);
 }
 
 SDL_Keycode wrist_nav_hit(const App *a, float u, float v) {
@@ -51,8 +61,18 @@ SDL_Keycode wrist_nav_hit(const App *a, float u, float v) {
         return 0;
     for (size_t i = 0; i < SDL_arraysize(nav_buttons); ++i)
         if (u >= nav_buttons[i].x && u < nav_buttons[i].x + nav_buttons[i].width &&
-            v >= nav_buttons[i].y && v < nav_buttons[i].y + nav_buttons[i].height)
-            return nav_buttons[i].key == SDLK_h && drive_locked(a) ? 0 : nav_buttons[i].key;
+            v >= nav_buttons[i].y && v < nav_buttons[i].y + nav_buttons[i].height) {
+            SDL_Keycode key = nav_buttons[i].key;
+            if (preflight(a)) {
+                int origin = departure_port(a);
+                if (key == SDLK_F13 + origin)
+                    return 0;
+                if (key == SDLK_SEMICOLON && (!hatch_sealed(a) || !a->voyage.route ||
+                                               a->voyage.route == origin + 1))
+                    return 0;
+            }
+            return key == SDLK_h && drive_locked(a) ? 0 : key;
+        }
     return 0;
 }
 
@@ -61,12 +81,21 @@ SDL_Keycode wrist_nav_hit(const App *a, float u, float v) {
 static void drive_button(const App *a, float x, float y, float w, bool hover) {
     const Game *g = &a->g;
     bool locked = drive_locked(a);
-    int cost = ftl_cost(g->drive);
+    int cost = ftl_cost(a->page == HOME ? a->p.drive : g->drive);
     const char *title = L("超光速", "FTL");
     char detail[40];
     Color ink = CYAN;
     float bar = 1;
-    if (locked) {
+    if (preflight(a)) {
+        if (a->voyage.fast) {
+            title = L("超光速", "FTL");
+            snprintf(detail, sizeof detail, "%d EN", cost);
+            ink = AMBER;
+        } else {
+            title = L("通常航行", "Cruise");
+            snprintf(detail, sizeof detail, "FTL OFF");
+        }
+    } else if (locked) {
         title = L("着艦中", "Docking");
         snprintf(detail, sizeof detail, "FTL OFF");
         ink = 0x98abbfff;
@@ -108,8 +137,13 @@ static void drive_button(const App *a, float x, float y, float w, bool hover) {
 
 static void navigation_leaf(const App *a) {
     const Voyage *v = &a->voyage;
-    const bool inbound = a->market.approach, running = inbound || a->nav == 3;
+    const bool plan = preflight(a);
+    const bool inbound = !plan && a->market.approach, running = !plan && (inbound || a->nav == 3);
+    const int origin = departure_port(a);
     int selected = inbound ? a->mission : v->route - 1;
+    if (plan && selected == origin)
+        selected = -1;
+    const bool ready = plan && selected >= 0 && hatch_sealed(a);
     const Color muted = 0x9cbdd7ff;
     const float top = -NAV_HEIGHT;
     box(0, top, 460, NAV_HEIGHT - 10, 0x031728ed);
@@ -118,11 +152,17 @@ static void navigation_leaf(const App *a) {
     box(0, top, 5, 45, running ? AMBER : CYAN);
     for (int i = 0; i < 2; ++i)
         box(52 + i * 352, -10, 3, 10, 0x84ffffa4);
-    field(20, top + 8, 24, 168, WHITE, L("目的港", "Dock target"));
+    field(20, top + 8, 24, 168, WHITE, plan ? L("出港計画", "Departure") : L("目的港", "Dock target"));
     glass_handle(a, 2, 208, top + 23);
 
     char eta[40] = "ETA   --:--";
-    if (inbound)
+    if (plan) {
+        const char *status = a->walk.equalize ? L("気圧調整中", "Equalizing")
+                             : !hatch_sealed(a) ? L("ハッチを閉鎖", "Seal airlock")
+                             : ready ? L("出港準備完了", "Launch ready")
+                                     : L("目的港を選択", "Select port");
+        snprintf(eta, sizeof eta, "%s", status);
+    } else if (inbound)
         snprintf(eta, sizeof eta, "%s", L("着艦誘導中", "Docking"));
     else if (v->holding)
         snprintf(eta, sizeof eta, "%s", L("停船中", "Holding"));
@@ -131,7 +171,8 @@ static void navigation_leaf(const App *a) {
         int sec = (int)fminf(59999, ceilf(remain / v->closing));
         snprintf(eta, sizeof eta, "ETA   %02d:%02d", sec / 60, sec % 60);
     }
-    field(fmaxf(255, 439 - measure(22, eta)), top + 9, 22, 184, selected < 0 ? muted : AMBER, eta);
+    Color status = plan && !hatch_sealed(a) ? 0xff9c83ff : ready ? CYAN : selected < 0 ? muted : AMBER;
+    field(fmaxf(255, 439 - measure(22, eta)), top + 9, 22, 184, status, eta);
 
     for (int i = 0; i < (int)SDL_arraysize(nav_buttons); ++i) {
         float x = nav_buttons[i].x, y = nav_buttons[i].y, w = nav_buttons[i].width;
@@ -143,6 +184,12 @@ static void navigation_leaf(const App *a) {
         bool accent = i < 3 ? i == selected : i == 4 && running;
         Color ink = accent ? AMBER : hover ? WHITE : CYAN;
         box(x, y, w, nav_buttons[i].height, hover ? 0x326285ee : accent ? 0x90572480 : 0x123450da);
+        if (plan && nav_buttons[i].key == SDLK_SEMICOLON) {
+            if (ready)
+                box(x, y, w, 56, hover ? WHITE : CYAN);
+            label(x + w / 2, y + 13, 20, ready ? 0x061a2aff : muted, L(";  自動出港", ";  Launch"));
+            continue;
+        }
         if (i >= 3) {
             const char *mode = v->hold_short ? L("待機  500 m", "Hold  500 m") : L("自動着艦", "Auto dock");
             const char *action = inbound ? L("着艦を中止", "Cancel dock")
@@ -168,10 +215,17 @@ static void navigation_leaf(const App *a) {
             box(x, y, 4, 42, AMBER);
         }
         field(61, y + 5, 23, 162, accent || hover ? WHITE : muted, ports[i][english]);
-        if (i == a->mission)
+        if (plan && i == origin) {
+            disk(39, cy, 4, CYAN);
+            field(226, y + 9, 17, 62, CYAN, L("出港地", "Origin"));
+            field(345, y + 6, 21, 86, muted, L("係留中", "Moored"));
+            continue;
+        }
+        if (i == origin)
             field(226, y + 9, 17, 62, CYAN, L("現在地", "Local"));
-        else if (i && a->mission && !a->p.freight && !a->market.cargo)
-            field(226, y + 9, 17, 62, AMBER, L("宙賊", "Risk"));
+        else if (i > 0 && !a->p.freight && !a->market.cargo)
+            field(226, y + 9, 17, 62, i == 1 ? AMBER : 0xff917aff,
+                  i == 1 ? L("警戒", "Alert") : L("危険", "Danger"));
         float range = voyage_range(a, i);
         char distance[40];
         if (range < 1000)
@@ -274,22 +328,23 @@ static void mission_leaf(const App *a) {
     }
 }
 
-// HOME has no live flight simulation. The manifest uses the pilot record and
-// the actual airlock actuator, including the pressure cycle at either end.
+// HOME has no live flight simulation. In flight a cargo invoice may still
+// refer to the origin port, so use the actual dock for the manifest.
 static void berth_manifest(const App *a) {
     const Profile *p = &a->p;
     const Walk *w = &a->walk;
     static const char *const hulls[] = {"KITE", "SWIFT", "ATLAS", "MIRAGE", "HELIOS"};
     char buf[64];
-    snprintf(buf, sizeof buf, "%s   MK %d", hulls[p->model], p->refit[p->model] + 1);
+    int model = a->page == HOME ? p->model : a->g.model;
+    snprintf(buf, sizeof buf, "%s   MK %d", hulls[model], p->refit[model] + 1);
     field(21, 54, 28, 211, WHITE, buf);
     snprintf(buf, sizeof buf, "%d CR", p->credits);
     field(439 - measure(24, buf), 58, 24, 201, AMBER, buf);
-    field(21, 100, 23, 231, CYAN, ports[p->port][english]);
+    field(21, 100, 23, 231, CYAN, ports[departure_port(a)][english]);
     const char *berth = w->station ? L("係留中   港内", "MOORED   PORT") : L("係留中   船内", "MOORED   SHIP");
     field(439 - measure(20, berth), 103, 20, 174, WHITE, berth);
 
-    bool closed = !w->opening && !w->equalize && !w->hatch;
+    bool closed = hatch_sealed(a);
     bool open = w->opening && w->hatch >= 1;
     Color ink = closed ? CYAN : AMBER;
     const char *status = w->equalize ? L("気圧調整中", "Equalizing")
@@ -313,14 +368,155 @@ static void berth_manifest(const App *a) {
                        : w->station ? (open ? L("W   乗船", "W   Board ship")
                                             : L("連絡口で E   開放", "E   Open at the airlock"))
                        : open ? L("船尾で E   閉鎖", "E   Seal at the aft hatch")
-                              : L("操縦席で E   発進準備", "E   Take seat at helm");
+                       : preflight(a) ? L("B   目的港      ;   自動出港", "B   Port      ;   Auto launch")
+                                     : L("操縦席で E   発進準備", "E   Take seat at helm");
     field(96, 194, 20, 336, WHITE, hint);
+}
+
+// Swap just the lower leaf. Navigation, mission details and the glass handle
+// keep the same geometry when changing tabs.
+bool wrist_ops_available(const App *a) {
+    return a->page == FLIGHT && !a->op && !a->crew.open && !a->crew.orders &&
+           !a->walk.docked && !a->walk.station && !a->walk.yard && !a->market.moored &&
+           !a->market.outbound && !a->market.clamp_time && !preflight(a);
+}
+
+typedef struct {
+    int x, y, w, h;
+    SDL_Keycode key;
+} WristControl;
+static const WristControl recovery_tab = {140, 4, 80, 40, SDLK_F21};
+static const WristControl ops_controls[] = {
+    {300, 4, 90, 40, SDLK_F17}, {16, 54, 262, 60, SDLK_INSERT}, {284, 54, 160, 60, SDLK_9},
+    {16, 122, 138, 120, SDLK_F18}, {161, 122, 138, 120, SDLK_F19}, {306, 122, 138, 120, SDLK_F20},
+};
+
+SDL_Keycode wrist_ops_hit(const App *a, float u, float v) {
+    if (!wrist_ops_available(a))
+        return 0;
+    if (u >= recovery_tab.x && u < recovery_tab.x + recovery_tab.w &&
+        v >= recovery_tab.y && v < recovery_tab.y + recovery_tab.h)
+        return recovery_tab.key;
+    if (a->console.recovery && v >= 138 && v < 207 && u >= 16 && u < 444) {
+        int slot = (int)(u - 16) / 145;
+        if (u < 154 + 145 * slot)
+            return SDLK_F18 + slot;
+    }
+    size_t count = a->console.operations && !a->console.recovery ? SDL_arraysize(ops_controls) : 1;
+    for (size_t i = 0; i < count; ++i) {
+        const WristControl *r = &ops_controls[i];
+        if (u >= r->x && u < r->x + r->w && v >= r->y && v < r->y + r->h)
+            return r->key;
+    }
+    return 0;
+}
+
+static void ops_leaf(const App *a) {
+    const char *ai = a->copilot.mode == 1 ? L("全自動", "Full")
+                     : a->copilot.mode == 2 ? L("射撃のみ", "Fire only")
+                                            : L("解除", "Off");
+    const char *items[] = {L("補修材", "Patch"), L("冷却剤", "Coolant"), L("電力セル", "Cell")};
+    const char *systems[] = {L("船体", "Hull"), L("熱量", "Heat"), L("電力", "EN")};
+    const float levels[] = {a->g.hp, a->g.heat, a->g.energy};
+    const char *effects[] = {L("修復 +35", "Repair +35"), L("冷却 -90", "Cool -90"), L("充電 +50", "Charge +50")};
+    const Color muted = 0x98b2c6ff;
+    for (int i = 1; i < (int)SDL_arraysize(ops_controls); i++) {
+        const WristControl *r = &ops_controls[i];
+        bool hover = a->console.hover == 23 + i;
+        float x = r->x, y = r->y, w = r->w;
+        box(x, y, w, r->h, hover ? 0x24546aff : 0x0c263df5);
+        if (i <= 2) {
+            Color ink = i == 1 && a->copilot.mode ? AMBER : CYAN;
+            float width = i == 1 ? 46 : 32;
+            box(x + 8, y + 13, width, 34, hover ? WHITE : ink);
+            label(x + 8 + width * .5f, y + 18, 17, 0x061627ff, i == 1 ? "INS" : "9");
+            if (i == 1) {
+                field(x + 64, y + 16, 20, 70, WHITE, L("戦闘AI", "Pilot AI"));
+                field(x + 146, y + 16, 20, 108, ink, ai);
+            } else
+                field(x + 50, y + 16, 20, 102, WHITE, L("指示一覧", "Orders"));
+            continue;
+        }
+        int slot = i - 3;
+        int stock = a->p.stock[slot];
+        float level = levels[slot];
+        bool urgent = slot == 1 ? level > 75 || a->arsenal.jam : level < 30;
+        Color ink = urgent ? AMBER : CYAN;
+        char buf[48];
+        field(x + 9, y + 6, 20, 81, stock ? WHITE : muted, items[slot]);
+        snprintf(buf, sizeof buf, "×%d", stock);
+        field(x + 94, y + 6, 20, 39, stock ? CYAN : muted, buf);
+        snprintf(buf, sizeof buf, "%s   %.0f", systems[slot], level);
+        label(x + w * .5f, y + 36, 20, ink, buf);
+        box(x + 10, y + 66, w - 20, 5, 0x41637bff);
+        box(x + 10, y + 66, (w - 20) * SDL_clamp(level / 100, 0.f, 1.f), 5, ink);
+        box(x, y + 82, w, 38, stock ? (hover ? WHITE : 0x76e6efff) : 0x24364aff);
+        label(x + w * .5f, y + 88, 18, stock ? 0x031b2aff : muted, stock ? effects[slot] : L("在庫なし", "Empty"));
+    }
+}
+
+// Recovery runs independently of the wrist. When several teams are active,
+// follow the most advanced wreck so the meter predicts the next delivery.
+static void recovery_leaf(const App *a) {
+    const char *goods[] = {L("合金", "Alloy"), L("回路", "Circuit"), L("コア", "Core")};
+    const Color colors[] = {CYAN, 0xaabaffff, AMBER};
+    int targets = 0, working = 0;
+    const Wreck *next = NULL;
+    for (size_t i = 0; i < SDL_arraysize(a->recovery.wrecks); i++) {
+        const Wreck *wreck = &a->recovery.wrecks[i];
+        if (wreck->life <= 0)
+            continue;
+        targets++;
+        if (wreck->working) {
+            working++;
+            if (!next || wreck->progress > next->progress)
+                next = wreck;
+        }
+    }
+    char buf[64];
+    box(16, 53, 428, 81, 0x071d32f2);
+    snprintf(buf, sizeof buf, L("自動回収    %d 班", "Auto salvage    %d teams"), a->recovery.teams);
+    field(26, 56, 19, 253, CYAN, buf);
+    snprintf(buf, sizeof buf, L("範囲 %.0f m", "Range %.0f m"), a->recovery.range);
+    field(fmaxf(284, 434 - measure(19, buf)), 56, 19, 150, WHITE, buf);
+    snprintf(buf, sizeof buf, L("回収中  %d / %d", "Active  %d / %d"), working, targets);
+    field(26, 85, 20, 193, WHITE, buf);
+    float progress = next ? SDL_clamp(next->progress, 0.f, 1.f) : 0;
+    Color ink = 0x9ab6ceff;
+    if (next) {
+        int slot = SDL_clamp(next->grade, 1, 3) - 1;
+        ink = colors[slot];
+        snprintf(buf, sizeof buf, "%s   %d%%", goods[slot], (int)(100 * progress));
+    } else
+        snprintf(buf, sizeof buf, "%s", targets ? L("待機中", "Standby") : L("残骸を捜索中", "Scanning"));
+    field(fmaxf(226, 434 - measure(20, buf)), 85, 20, 208, ink, buf);
+    box(26, 118, 408, 6, 0x274962ff);
+    box(26, 118, 408 * progress, 6, ink);
+    for (int i = 0; i < 3; i++) {
+        float x = 16 + i * 145;
+        bool ready = a->recovery.goods[i] && a->p.stock[i] < 9;
+        bool hover = a->console.hover == 26 + i;
+        box(x, 138, 138, 69, hover ? 0x24607aff : ready ? 0x12455bff : 0x0b273eed);
+        box(x, 138, 3, 69, colors[i]);
+        field(x + 10, 142, 18, 67, colors[i], goods[i]);
+        snprintf(buf, sizeof buf, "%d", a->recovery.goods[i]);
+        field(fmaxf(x + 81, x + 128 - measure(24, buf)), 138, 24, 47, WHITE, buf);
+        const char *output[] = {L("補修材", "Patch"), L("冷却剤", "Coolant"), L("電力セル", "Cell")};
+        snprintf(buf, sizeof buf, L("%s 製造", "Make %s"), output[i]);
+        field(x + 10, 174, 18, 122, ready || hover ? WHITE : 0x93acc6ff, buf);
+    }
+    field(25, 211, 20, 194, WHITE, L("港での売却額", "Port value"));
+    snprintf(buf, sizeof buf, "%d CR", a->market.salvage * (10 + grade(a)));
+    field(fmaxf(227, 434 - measure(24, buf)), 207, 24, 207, AMBER, buf);
 }
 
 void wrist_draw(const App *a) {
     const ConsoleState *c = &a->console;
     const Game *g = &a->g;
-    bool home = a->page == HOME && a->walk.active;
+    bool manifest = (a->page == HOME && a->walk.active) || preflight(a);
+    bool tabs = wrist_ops_available(a);
+    bool recovery = tabs && c->recovery;
+    bool ops = tabs && c->operations && !recovery;
     int start = used;
     if (wrist_navigation(a))
         navigation_leaf(a);
@@ -332,7 +528,7 @@ void wrist_draw(const App *a) {
     glow(212, 300, 45, 0x4eeaffbe);
     box(192, 299, 40, 3, CYAN);
     // Shield the small readout from bright instrument text in the centre stack.
-    Color backing = home ? 0x00182dc8 : 0x00182d78 + (unsigned)(112 * c->travel[0]);
+    Color backing = manifest ? 0x00182dc8 : 0x00182d78 + (unsigned)(112 * c->travel[0]);
     box(0, 16, 460, 228, backing);
     box(16, 0, 428, 16, backing);
     box(16, 244, 428, 16, backing);
@@ -349,19 +545,37 @@ void wrist_draw(const App *a) {
     }
     for (int k = 1; k < 23; k++)
         box(10, k * 11, 440, 1, 0x65e6ff0b);
-    float scan = fmodf((home ? a->time : g->time) * .35f, 1) * 224 + 18;
+    float scan = fmodf((manifest ? a->time : g->time) * .35f, 1) * 224 + 18;
     box(8, scan, 444, 1, 0x78faff50);
     glass_handle(a, 2, 255, 22);
-    label(112, 11, 18, CYAN, home ? L("F1   /   停泊情報", "F1   /   PORT LOG")
-                                 : L("F1   /   電力配分", "F1   /   POWER BUS"));
-    if (!home)
-        for (int i = 0; i < 5; i++)
-            box(337 + i * 8, 28 - 3 * i, 5, 5 + 3 * i, 0x8affebdd);
+    if (tabs) {
+        const char *title = recovery ? L("F1  /  回収", "F1  /  Salvage")
+                            : ops ? L("F1  /  運用", "F1  /  Ops")
+                                  : L("F1  /  電力", "F1  /  Power");
+        field(18, 11, 18, 115, CYAN, title);
+        box(recovery_tab.x, recovery_tab.y, recovery_tab.w, recovery_tab.h, c->hover == 29 ? WHITE : AMBER);
+        label(recovery_tab.x + recovery_tab.w * .5f, 11, 18, 0x032039ff,
+              recovery ? L("電力", "Power") : L("回収", "Salvage"));
+        const WristControl *tab = &ops_controls[0];
+        box(tab->x, tab->y, tab->w, tab->h, c->hover == 23 ? WHITE : CYAN);
+        label(tab->x + tab->w * .5f, 11, 19, 0x032039ff, ops ? L("電力", "Power") : L("運用", "Ops"));
+    } else {
+        label(112, 11, 18, CYAN, manifest ? L("F1   /   停泊情報", "F1   /   PORT LOG")
+                                          : L("F1   /   電力配分", "F1   /   POWER BUS"));
+        if (!manifest)
+            for (int i = 0; i < 5; i++)
+                box(337 + i * 8, 28 - 3 * i, 5, 5 + 3 * i, 0x8affebdd);
+    }
     for (int j = -1; j <= 1; j += 2)
         line(413, 24 - 9 * j, 431, 24 + 9 * j, 2.5f, c->hover == 13 ? AMBER : WHITE);
     box(16, 45, 428, 1, 0x69fffe93);
-    if (home) {
-        berth_manifest(a);
+    if (manifest || ops || recovery) {
+        if (manifest)
+            berth_manifest(a);
+        else if (recovery)
+            recovery_leaf(a);
+        else
+            ops_leaf(a);
         glass_project(a, 2, start);
         return;
     }

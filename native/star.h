@@ -19,7 +19,7 @@ extern int detailed;
 typedef struct { float row[12]; } DockFrame;
 typedef struct {
     float time, yaw, pitch, scene, quality, glow, bank, focal, realistic, eyeX, eyeZ, headYaw, headPitch;
-    float driveYaw, drivePitch, drive, motion; // charge 0..1, active 2, motion 0..1
+    float driveYaw, drivePitch, drive, motion; // negative exit bands, charge 0..1, active 2, motion 0..1
     DockFrame dock;
 } Sky; // scene 0 menu, 1 flight
 bool gpu_init(SDL_Window *w, const uint8_t *atlas);
@@ -77,6 +77,7 @@ typedef struct {
     float bank, armor;
     int drive, realistic;
     float focal, counter;
+    uint8_t wreck[256]; // one-shot salvage event per unit, consumed before slots are reused
 } Game; // hp,shield,energy,boost,heat 0..100, shot/hurt fraction 0..1. status 0 live 1 win 2 lost. forward +Z
         // right +X up +Y
 typedef struct {
@@ -109,7 +110,9 @@ enum {
     SOUND_PRESSURE,
     SOUND_HATCH,
     SOUND_RELEASE,
-    SOUND_LAUNCH
+    SOUND_LAUNCH,
+    SOUND_EXIT,
+    SOUND_INTERDICT
 };
 void audio_module(int slot, int variant);
 void audio_event(int event); // 0 hover 1 accept 2 launch 3 victory 4 defeat

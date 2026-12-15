@@ -30,10 +30,11 @@ Vec helm_ray(const App *a, float x, float y) {
 typedef struct {
     float x, z, tilt, scale, y, slope, half;
 } Glass;
-// On foot F1 is carried by the observer. Render and pick it through a
-// fixed lens even when inspecting a distant object with the camera zoom.
+// F1 is carried by the observer on foot and while preparing for departure.
+// Use a fixed lens for both rendering and picking regardless of head pose,
+// zoom, or the orbital offset saved for the pilot's in-flight layout.
 static bool portable(const App *a, int side) {
-    return side == 2 && a->walk.active;
+    return side == 2 && (a->walk.active || preflight(a));
 }
 // Work in an orbit frame around the seated eye. Turning both the camera
 // and its origin into that frame leaves the panel drag plane unchanged.
@@ -88,6 +89,9 @@ static Glass resting_glass(const App *a, int side, float base) {
     bool mission = wrist_mission_active(a) || wrist_navigation(a);
     Glass b = mission ? (Glass){-.27f, .52f * base / 730, .14f, .00047f, -.116f, .18f, 130}
                       : (Glass){-.187f, .52f, .22f, .00047f, -.104f, .26f, 130};
+    // In external views leave the fixed telemetry column uncovered.
+    if (mission && a->p.view != 1 && a->cruising)
+        b.x = -.171f;
     // Clear the reticle before sliding across from the left armrest.
     // With both wings open the longest mission leaf spans y=526..805.
     float t = a->console.travel[0], f = t * t * (3 - 2 * t);
@@ -397,6 +401,8 @@ static void grip_hint(const App *a, int id, float x, float y) {
 }
 
 SDL_Keycode helm_select(App *a) {
+    if (preflight(a))
+        return console_hit(a, 800 + a->helm.dx, 450 + a->helm.dy);
     int i = helm_focus(a);
     if (i < 0 && (a->grip = grip_focus(a))) {
         a->drag_x = a->drag_y = 0;

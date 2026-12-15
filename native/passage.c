@@ -51,6 +51,7 @@ void passage_tick(App *a, float dt) {
         free_flight(a);
     else
         start_sortie(a, a->arrival);
+    warp_exit(a, gate ? WAKE_GATE : WAKE_LANE);
     if (gate)
         a->market.raided = true;
     save_profile(a);
@@ -82,6 +83,8 @@ static int dock_route_test(int dest, int gate) {
         return 1;
     navigation_key(&a, SDLK_d);
     passage_tick(&a, 9);
+    if (!a.wake.left || a.wake.kind != (gate ? WAKE_GATE : WAKE_LANE))
+        return 1;
     if (!a.cruising || !a.market.approach || a.op || a.mission != dest || a.interdict.warning)
         return 1;
     for (int i = 0; i < 400 && !a.walk.docked; i++)

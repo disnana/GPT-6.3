@@ -10,6 +10,7 @@
 #define ALARM 0xff826aff
 
 static const float duration = 6, recovery = 16;
+static const float transfer_time = 2.5f, transfer_rate = 20;
 static const char *const items[][2] = {{"補修材", "Patch"}, {"冷却剤", "Coolant"}, {"電力セル", "Cell"}};
 
 static const float eclipse_time = 2, eclipse_cost = 60, eclipse_recovery = 4;
@@ -141,21 +142,31 @@ static bool needed(const App *a, int slot) {
 void engineering_key(App *a, SDL_Keycode key) {
     if (!on_deck(a))
         return;
-    Game *g = &a->g;
-    if (key == SDLK_g) {
+    if (key == SDLK_g || key == SDLK_4) {
         if (!nearby(a))
             notify(a, L("左舷の動力炉に近づいてください", "Move to the port reactor"));
         else if (a->eclipse_lock > 0)
             notify(a, L("星蝕   /   発電停止中", "Starfall   /   Generator offline"));
+        else if (a->shield_transfer > 0)
+            notify(a, L("防壁に送電中です", "Shield transfer already active"));
         else if (a->generator > 0)
             notify(a, L("発電機は増出力中です", "Generator boost already active"));
         else if (a->overload > 0)
             notify(a,
                    L("発電機を冷却中    /    2  冷却剤で短縮", "Generator cooling    /    2  Use coolant"));
-        else if (trip(a))
-            notify(a,
-                   L("過熱・潜航・超光速中は増出力不可", "Boost locked during overheat, stealth or transit"));
-        else {
+        else if (trip(a) || a->spool > 0)
+            notify(a, L("過熱・潜航・超光速中は操作不可", "Reactor locked during overheat, stealth or transit"));
+        else if (key == SDLK_4) {
+            if (a->g.shield >= 100)
+                notify(a, L("防壁は満充填です", "Shields already full"));
+            else if (a->g.energy <= 0)
+                notify(a, L("電力不足    /    3  電力セル", "No power    /    3  Use cell"));
+            else {
+                a->shield_transfer = transfer_time;
+                audio_event(SOUND_DEPLOY);
+                notify(a, L("防壁に緊急送電    /    最大 50 EN", "Emergency shield transfer    /    Up to 50 EN"));
+            }
+        } else {
             a->generator = duration;
             audio_event(SOUND_DEPLOY);
             notify(a, L("発電機を増出力    /    電力と防壁を回復",
@@ -166,7 +177,14 @@ void engineering_key(App *a, SDL_Keycode key) {
 
     if (key < SDLK_1 || key > SDLK_3)
         return;
-    int slot = key - SDLK_1;
+    use_supply(a, key - SDLK_1);
+}
+
+void use_supply(App *a, int slot) {
+    Game *g = &a->g;
+    if ((unsigned)slot >= 3 || a->page != FLIGHT || a->walk.docked || a->market.moored ||
+        a->market.clamp_time || a->market.outbound || a->op || g->status || g->hp <= 0)
+        return;
     if (a->p.stock[slot] <= 0) {
         notify(a, L("在庫なし    /    港で補充してください", "Empty    /    Restock at a station"));
         return;
@@ -210,6 +228,25 @@ void engineering_tick(App *a, float dt) {
         dt -= locked;
         if (dt <= 0)
             return;
+    }
+    // Limit both the debit and the timer to actual transfer. A nearly full
+    // shield must not consume a whole frame of reactor power.
+    if (a->shield_transfer > 0) {
+        Game *g = &a->g;
+        bool offline = trip(a) || a->spool > 0;
+        float available = fmaxf(0, fminf(g->energy, 100 - g->shield));
+        float amount = offline ? 0 : fminf(available, transfer_rate * fminf(dt, a->shield_transfer));
+        g->energy = fmaxf(0, g->energy - amount);
+        g->shield = fminf(100, g->shield + amount);
+        a->shield_transfer -= amount / transfer_rate;
+        if (!offline && amount < available && a->shield_transfer > .00001f)
+            return;
+        a->shield_transfer = 0;
+        dt = fmaxf(0, dt - amount / transfer_rate);
+        a->overload = recovery;
+        audio_event(SOUND_RETRACT);
+        if (offline)
+            notify(a, L("防壁への送電を緊急停止", "Emergency shield transfer interrupted"));
     }
     if (a->generator > 0) {
         bool interrupted = trip(a);
@@ -255,7 +292,10 @@ void engineering_hud(App *a) {
         c = GOLD;
         snprintf(buf, sizeof buf, L("星蝕   発電停止   %.1f 秒", "Starfall   Offline   %.1f s"),
                  a->eclipse_lock);
-    } else if (a->generator > 0)
+    } else if (a->shield_transfer > 0)
+        snprintf(buf, sizeof buf, L("防壁へ送電   20 EN/秒   %.1f 秒", "Shields   20 EN/s   %.1f s"),
+                 a->shield_transfer);
+    else if (a->generator > 0)
         snprintf(buf, sizeof buf, L("発電機   増出力   %.1f 秒", "Generator   Boost   %.1f s"), a->generator);
     else if (a->overload > 0) {
         c = GOLD;
@@ -265,12 +305,14 @@ void engineering_hud(App *a) {
         bool near = nearby(a);
         c = near ? ICE : DIM;
         snprintf(buf, sizeof buf, "%s",
-                 near ? L("G   発電機を増出力   6 秒", "G   Generator boost   6 s")
-                      : L("G   左舷の動力炉で増出力", "G   Boost at port reactor"));
+                 near ? L("G 増出力   /   4 防壁へ送電  最大50", "G Boost   /   4 Shields up to +50")
+                      : L("左舷の動力炉   G 増出力   4 防壁", "Port reactor   G Boost   4 Shield"));
     }
     text(65, 220, 18, c, buf);
     box(65, 250, 330, 2, 0x35536eff);
-    if (a->generator > 0 || a->overload > 0)
+    if (a->shield_transfer > 0)
+        box(65, 250, 330 * a->shield_transfer / transfer_time, 2, c);
+    else if (a->generator > 0 || a->overload > 0)
         box(65, 250, 330 * (a->generator > 0 ? a->generator / duration : 1 - a->overload / recovery), 2, c);
     const char *effect[] = {L("船体 +35", "Hull +35"), L("熱 −90   冷却 −8秒", "Heat −90   CD −8s"),
                             L("電力 +50", "Energy +50")};
@@ -353,8 +395,58 @@ static int eclipse_test(void) {
     return g->units[0].hp < 675 || g->units[0].hp >= 900;
 }
 
+static int transfer_test(void) {
+    App a = {.preview = true, .page = FLIGHT, .walk.active = true};
+    a.g.hp = a.g.energy = 100;
+    engineering_key(&a, SDLK_4);
+    if (a.shield_transfer)
+        return 1;
+    a.walk.x = -2;
+    a.walk.docked = true;
+    engineering_key(&a, SDLK_4);
+    a.walk.docked = false;
+    a.g.shield = 100;
+    engineering_key(&a, SDLK_4);
+    if (a.shield_transfer || a.overload)
+        return 1;
+    a.g.shield = 12;
+    engineering_key(&a, SDLK_4);
+    engineering_tick(&a, .5f);
+    engineering_key(&a, SDLK_g);
+    engineering_key(&a, SDLK_4);
+    if (a.generator || a.shield_transfer != 2 || a.g.shield != 22 || a.g.energy != 90)
+        return 1;
+    a.walk.active = false;
+    engineering_tick(&a, 3);
+    if (a.shield_transfer || a.overload != 15 || a.g.energy != 50 || a.g.shield != 62)
+        return 1;
+    a.walk.active = true;
+    engineering_key(&a, SDLK_4);
+    if (a.shield_transfer)
+        return 1;
+    engineering_tick(&a, 15);
+    a.g.shield = 96;
+    engineering_key(&a, SDLK_4);
+    engineering_tick(&a, 1);
+    if (a.shield_transfer || a.g.energy != 46 || a.g.shield != 100 || fabsf(a.overload - 15.2f) > .001f)
+        return 1;
+    engineering_tick(&a, 16);
+    a.g.shield = 10;
+    a.g.energy = 5;
+    engineering_key(&a, SDLK_4);
+    engineering_tick(&a, .5f);
+    if (a.shield_transfer || a.g.energy || a.g.shield != 15)
+        return 1;
+    engineering_tick(&a, 16);
+    a.g.energy = 50;
+    engineering_key(&a, SDLK_4);
+    a.g.hyper = 1;
+    engineering_tick(&a, .5f);
+    return a.shield_transfer || a.g.energy != 50 || a.g.shield != 15 || a.overload != 15.5f;
+}
+
 int engineering_test(void) {
-    if (eclipse_test())
+    if (eclipse_test() || transfer_test())
         return 1;
     App a = {.preview = true, .page = FLIGHT};
     a.walk.active = true;

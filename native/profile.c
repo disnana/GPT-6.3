@@ -28,7 +28,7 @@ static void clamp_layout(Profile *p) {
 static bool valid(const Profile *p) {
     for (size_t i = 0; i < SDL_arraysize(p->parts); ++i)
         for (size_t j = 0; j < SDL_arraysize(p->parts[i]); ++j)
-            if ((unsigned)p->parts[i][j] > 2)
+            if ((unsigned)p->parts[i][j] > (p->refit[i] == 3 ? 3u : 2u))
                 return false;
     for (size_t i = 0; i < SDL_arraysize(p->refit); ++i)
         if ((unsigned)p->refit[i] > 3 || (p->refit[i] && !(p->owned & (1 << i))))
@@ -249,11 +249,16 @@ bool legacy_profile_test(App *a, const char *path) {
     a->p.refit[0] = 3;
     for (size_t i = 0; i < SDL_arraysize(a->p.parts); ++i)
         for (size_t j = 0; j < SDL_arraysize(a->p.parts[i]); ++j) {
-            a->p.parts[i][j] = j == 1 ? -1 : 3;
+            a->p.parts[i][j] = j == 1 ? -1 : 4;
             if (valid(&a->p))
                 return false;
             a->p.parts[i][j] = 1 + (i + j) % 2;
         }
+    a->p.parts[0][0] = 3;
+    a->p.refit[0] = 2;
+    if (valid(&a->p))
+        return false;
+    a->p.refit[0] = 3;
     a->p.hud_x[0] = -1500;
     a->p.hud_x[1] = 1500;
     a->p.hud_x[2] = -125;

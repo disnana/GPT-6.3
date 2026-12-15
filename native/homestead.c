@@ -95,6 +95,10 @@ static void hiring_key(App *a, SDL_Keycode key) {
 
 bool homestead_tap(App *a, float x, float y) {
     if (!a->option) {
+        if (a->p.estate >= 2 && x >= 890 && x < 1160 && y >= 774 && y < 837) {
+            homestead_key(a, SDLK_h);
+            return true;
+        }
         if (x < 1180 || x >= 1520 || y < 774 || y >= 837)
             return false;
         homestead_key(a, SDLK_b);
@@ -114,6 +118,10 @@ void homestead_key(App *a, SDL_Keycode k) {
         return;
     if (a->option) {
         hiring_key(a, k);
+        return;
+    }
+    if (k == SDLK_h) {
+        residence_enter(a);
         return;
     }
     if (k == SDLK_b) {
@@ -376,7 +384,12 @@ void homestead_draw(App *a) {
     const char *reason = blocked(p, a->cursor);
     text(704, 669, 18, CYAN, reason && !owned(p, a->cursor) ? reason : J(o->effect, o->perk));
     box(80, 755, 1440, 1, 0x81c1e746);
-    text(80, 791, 20, CYAN,
+    if (p->estate >= 2) {
+        box(890, 774, 270, 63, 0x503725ff);
+        box(890, 834, 270, 3, GOLD);
+        text(922, 790, 21, GOLD, J("H    Enter house", "H    家に入る"));
+    }
+    text(80, 791, p->estate >= 2 ? 17 : 20, CYAN,
          J("UP / DOWN   Select       TAB   Property / crew       ENTER   Buy or hire       ESC   Back",
            "上下    選択        TAB    不動産・仲間を切替        ENTER    購入・雇用        ESC    戻る"));
     box(1180, 774, 340, 63, 0x12485aff);

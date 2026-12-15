@@ -30,25 +30,56 @@ static int boarder(const App *a) {
 // "returning" is the carrier recall flag in missions. Free flight uses
 // it to distinguish an incoming FTL interception from a sublight patrol.
 static const float warning_time = 5.f, jammer_time = 2.f;
+// Reinforcements scale with deployed wings, not hangar inventory. Reserve
+// the count at warning time so the preview and bounty match the encounter.
+static int patrol_size(const App *a, bool roaming) {
+    int level = SDL_clamp(a->g.difficulty, 0, 4);
+    int escorts = SDL_max(0, a->deployed - 2);
+    if (!roaming)
+        return 2 + level / 2 + SDL_min(8, escorts / 6);
+    int locals = a->mission == 2 ? 5 : 3;
+    return SDL_min(32, locals + level - 1 + a->interdict.wave + (escorts + 3) / 4);
+}
+
 static void patrol_arrive(App *a) {
     Game *g = &a->g;
     interdictState *s = &a->interdict;
     s->pirate = g->unit_count;
-    s->raiders = g->difficulty >= 2 ? 3 : 2;
+    s->raiders = s->incoming ? s->incoming : patrol_size(a, false);
+    s->incoming = 0;
     float sy = sinf(g->yaw), cy = cosf(g->yaw), sp = sinf(g->pitch), cp = cosf(g->pitch);
     for (int i = 0; i < s->raiders; i++) {
         int slot = g->unit_count++;
         bool jammer = s->returning && i == 0;
-        bool heavy = jammer || i == 2;
-        float ahead = 315 + 55 * i, side = i == 0 ? 45 : i == 1 ? -96 : 158;
-        Vec at = {g->pos.x + sy * cp * ahead + cy * side, g->pos.y + sp * ahead + 16 - 23 * i,
+        bool heavy = jammer || (s->roaming ? i % (s->region == 2 ? 3 : 4) == 0 : i % 4 == 2);
+        float ahead = 315 + 55 * i, side = i == 0 ? 45 : i == 1 ? -96 : 158, lift = 16 - 23 * i;
+        if (s->roaming || i >= 3) {
+            // Rotate a spread of ships about the actual flight axis. A new
+            // wing arrives from a different bearing even if the pilot parks.
+            float angle = i * 2.399963f + s->wave * 1.17f;
+            float reach = 58 + 52 * sqrtf((float)i);
+            side = reach * cosf(angle);
+            lift = reach * sinf(angle);
+            ahead = 305 + 39 * (i % 4);
+        }
+        Vec at = {g->pos.x + sy * cp * ahead + cy * side, g->pos.y + sp * ahead + lift,
                   g->pos.z + cy * cp * ahead - sy * side};
+        if (s->roaming || i >= 3) {
+            at.x -= sy * sp * lift;
+            at.y += (cp - 1) * lift;
+            at.z -= cy * sp * lift;
+        }
         // The jammer emerges 43 m off the bow. The drive controller
         // handles the gravity well, braking and cooldown on this frame.
         if (jammer)
             at = (Vec){g->pos.x + sy * cp * 40 + cy * 16, g->pos.y + sp * 40,
                        g->pos.z + cy * cp * 40 - sy * 16};
-        g->units[slot] = (Unit){.kind = heavy, .hp = 100, .shield = heavy ? 35 : 0, .pos = at, .victim = -1};
+        float shield = heavy ? (g->difficulty == 4 ? 45 : 35) : 0;
+        if (s->roaming && !heavy)
+            shield = s->region == 2 ? 20 : 10;
+        int rank = s->roaming ? s->wave : 0;
+        shield += rank * (heavy ? 5 : 3);
+        g->units[slot] = (Unit){.kind = heavy, .hp = 100 + rank * 8, .shield = shield, .pos = at, .victim = -1};
         g->stasis[slot] = a->arsenal.skim[slot] = 0;
         a->attitude[slot] = (struct Attitude){.yaw = g->yaw + 3.14159265f, .pitch = -g->pitch, .power = .7f};
     }
@@ -67,7 +98,11 @@ static void patrol_end(App *a, bool cleared) {
         g->bolt_count = 0;
         s->raiders = 0;
     }
-    s->returning = false;
+    if (s->roaming && cleared)
+        s->wave = SDL_min(10, s->wave + 1);
+    s->regroup = s->region == 2 ? 16 : 38;
+    s->roaming = s->returning = false;
+    s->incoming = 0;
     s->warning = s->breakaway = 0;
     if (!cleared) {
         notify(a, english ? "Pirates lost contact" : "宙賊の追跡を回避");
@@ -89,6 +124,9 @@ static void patrol_tick(App *a, Input in, float dt) {
         return;
     float ring_port = voyage_range(a, 1), umbra = voyage_range(a, 2);
     float port = fminf(fminf(ring_port, umbra), voyage_range(a, 0));
+    bool safe = a->market.approach || a->market.moored || a->market.outbound ||
+                a->market.clamp_time || a->p.freight || a->market.cargo ||
+                a->nav == 1 || (s->roaming && a->nav);
     if (s->raiders) {
         float nearest = INFINITY;
         s->raiders = 0;
@@ -100,7 +138,7 @@ static void patrol_tick(App *a, Input in, float dt) {
         }
         if (s->returning && g->units[s->pirate].hp <= 0)
             s->returning = false;
-        if (!s->raiders || nearest > 950 || port < 1700 || g->hyper > 0)
+        if (!s->raiders || nearest > 950 || port < (s->roaming ? 400 : 1700) || g->hyper > 0 || safe)
             patrol_end(a, !s->raiders);
         return;
     }
@@ -112,7 +150,8 @@ static void patrol_tick(App *a, Input in, float dt) {
             s->warning = fmaxf(1.5f, s->warning);
         }
         s->breakaway = !s->returning && in.boost && g->boost > 0 ? s->breakaway + dt : 0;
-        if (s->breakaway >= .999f || (!s->returning && g->hyper > 0) || port < 2600 || a->market.approach) {
+        if (s->breakaway >= .999f || (!s->returning && g->hyper > 0) ||
+            port < (s->roaming ? 520 : 2600) || safe) {
             patrol_end(a, false);
             return;
         }
@@ -123,18 +162,41 @@ static void patrol_tick(App *a, Input in, float dt) {
         }
         return;
     }
-    // Re-arm only on returning to the vicinity of a station. Coasting back
-    // and forth across the seam cannot spawn repeated patrols or rewards.
+    // Preserve the single Ring–Umbra lane encounter, including the
+    // dedicated FTL warning. Roaming waves never replace that interception.
     if (port < 1100)
         s->triggered = false;
-    if (s->triggered || port < 3200 || ring_port + umbra > 13300 || a->market.approach || a->p.freight ||
-        a->market.cargo || g->unit_count > (int)SDL_arraysize(g->units) - 3)
+    if (s->region != a->mission || port < 520) {
+        s->region = a->mission;
+        s->wave = 0;
+        s->exposed = 0;
+    }
+    s->regroup = fmaxf(0, s->regroup - dt);
+    if (safe || port < 520)
         return;
-    s->triggered = true;
+    bool lane = !s->triggered && port >= 3200 && ring_port + umbra <= 13300;
+    if (!lane) {
+        if (!s->region || a->nav || g->hyper || a->spool || a->voyage.holding)
+            return;
+        s->exposed += dt;
+        if (s->regroup > 0 || s->exposed < (s->region == 2 ? 8 : 20))
+            return;
+    }
+    int count = patrol_size(a, !lane);
+    if (g->unit_count > (int)SDL_arraysize(g->units) - count)
+        return;
+    if (lane)
+        s->triggered = true;
+    s->incoming = count;
+    s->roaming = !lane;
     s->returning = g->hyper > 0;
     s->warning = s->returning ? jammer_time : warning_time;
-    s->bounty = 150 + 40 * g->difficulty;
-    notify(a, s->returning
+    s->bounty = lane ? 150 + 40 * g->difficulty + 20 * SDL_max(0, count - 3)
+                     : 75 + count * ((s->region == 2 ? 60 : 45) + 8 * s->wave);
+    const char *contact = s->region == 2 ? (english ? "Umbra   /   Pirate squadron" : "アンブラ   /   宙賊艦隊接近")
+                                         : (english ? "Ring   /   Pirate patrol" : "リング   /   宙賊巡回隊接近");
+    notify(a, !lane ? contact
+              : s->returning
                   ? (english ? "FTL interdiction   /   H to brake" : "超光速妨害を検知   /   H で減速")
                   : (english ? "Pirate signal   /   Ring–Umbra" : "リング・アンブラ航路に宙賊反応"));
     audio_event(SOUND_PRESSURE);
@@ -150,11 +212,16 @@ static void patrol_hud(const App *a) {
                  english ? "FTL INTERDICTION   %.1fs     /     %d CR"
                          : "宙賊の重力干渉まで %.1f 秒    /    %d CR",
                  s->warning, s->bounty);
+    else if (s->roaming && !s->warning)
+        snprintf(headline, sizeof headline,
+                 english ? "WAVE %02d    /    %d pirates    /    %d CR"
+                         : "第 %02d 波    /    宙賊 残り %d 機    /    %d CR",
+                 s->wave + 1, s->raiders, s->bounty);
     else if (s->warning)
         snprintf(headline, sizeof headline,
-                 english ? "PIRATE CONTACT   %.1fs     /     %d CR"
-                         : "宙賊接近   %.1f 秒     /     討伐報酬 %d CR",
-                 s->warning, s->bounty);
+                 english ? "PIRATES   %d ships   /   %.1fs   /   %d CR"
+                         : "宙賊接近   %d 機   /   %.1f 秒   /   %d CR",
+                 s->incoming, s->warning, s->bounty);
     else
         snprintf(headline, sizeof headline,
                  english ? "PIRATES   %d remaining     /     %d CR"
@@ -420,8 +487,68 @@ static int patrol_test(void) {
            g->unit_count != 1 || g->kills != 3;
 }
 
+static int roaming_test(void) {
+    for (int zone = 0; zone < 3; zone++) {
+        App a = {.preview = true};
+        load_profile(&a);
+        a.p.port = zone;
+        a.p.level = 1;
+        free_flight(&a);
+        Game *g = &a.g;
+        interdictState *s = &a.interdict;
+        int escorts = g->unit_count, credits = a.p.credits;
+        // An untargeted pilot coasting near the initial free-flight position.
+        for (int i = 0; i < 6; ++i) {
+            a.nav = i < 3 ? i + 1 : 0;
+            a.market.cargo = i == 3;
+            g->hyper = i == 4;
+            a.market.approach = i == 5;
+            patrol_tick(&a, (Input){0}, 60);
+            if (s->warning || s->raiders)
+                return 1;
+        }
+        a.market.approach = false;
+        patrol_tick(&a, (Input){0}, 8);
+        if ((s->warning > 0) != (zone == 2))
+            return 1;
+        if (zone != 2)
+            patrol_tick(&a, (Input){0}, 12);
+        if (!zone) {
+            if (s->warning || s->raiders)
+                return 1;
+            continue;
+        }
+        int count = zone == 2 ? 5 : 3;
+        if (!s->roaming || s->incoming != count || s->warning != warning_time)
+            return 1;
+        patrol_tick(&a, (Input){0}, warning_time);
+        if (s->raiders != count || g->target != escorts || g->units[escorts].kind != 1)
+            return 1;
+        int reward = s->bounty;
+        for (int i = escorts; i < g->unit_count; ++i)
+            damage_unit(g, i, 500);
+        patrol_tick(&a, (Input){0}, .1f);
+        if (s->raiders || g->unit_count != escorts || a.p.credits != credits + reward)
+            return 1;
+        patrol_tick(&a, (Input){0}, 15);
+        if (s->warning || a.p.credits != credits + reward)
+            return 1;
+        patrol_tick(&a, (Input){0}, zone == 2 ? 1 : 23);
+        if (!s->warning || s->incoming != count + 1 || s->bounty <= reward)
+            return 1;
+        patrol_tick(&a, (Input){0}, warning_time);
+        if (g->units[escorts].hp <= 100 || g->units[escorts].shield <= 35)
+            return 1;
+        g->pos = berth_center(&a);
+        patrol_tick(&a, (Input){0}, .1f);
+        if (s->raiders || g->unit_count != escorts || a.p.credits != credits + reward)
+            return 1;
+    }
+    return 0;
+}
+
 int interdict_test(void) {
-    if (patrol_test() || patrol_route_test(false) || patrol_route_test(true) || jammer_test())
+    if (roaming_test() || patrol_test() || patrol_route_test(false) || patrol_route_test(true) || jammer_test())
         return 1;
     App a = {.mission = 2, .preview = true};
     Game *g = &a.g;

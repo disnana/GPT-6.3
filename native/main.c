@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-_Static_assert(sizeof(Game) == 25400 && sizeof(Input) == 44, "C/Rust ABI mismatch");
+_Static_assert(sizeof(Game) == 25656 && sizeof(Input) == 44, "C/Rust ABI mismatch");
 static const SDL_Keycode commands[] = {0,      SDLK_TAB,    SDLK_l, SDLK_t,      SDLK_h,
                                        SDLK_y, SDLK_g,      SDLK_j, SDLK_c,      SDLK_v,
                                        SDLK_m, SDLK_ESCAPE, SDLK_f, SDLK_LSHIFT, SDLK_SPACE};
@@ -30,6 +30,10 @@ static void command(App *a, SDL_Keycode key) {
         a->p.language ^= 1;
         english = a->p.language;
         save_profile(a);
+        return;
+    }
+    if (a->residence) {
+        residence_key(a, key);
         return;
     }
     if (a->page == HANGAR && !a->op && !a->parts_open && !a->compare_hulls) {
@@ -69,6 +73,47 @@ static void command(App *a, SDL_Keycode key) {
         operations_key(a, key);
         return;
     }
+    if (a->page == HOME && !a->walk.active && key == SDLK_F1) {
+        if (a->resume_walk) {
+            command(a, SDLK_F10);
+        } else {
+            a->voyage = (Voyage){0};
+            prepare_berth(a);
+        }
+        if (!(a->console.mask & 4))
+            console_key(a, SDLK_F1);
+        a->console.latched = true;
+        return;
+    }
+    if (wrist_ops_available(a) && (a->console.mask & 4) && key >= SDLK_F17 && key <= SDLK_F21) {
+        if (key == SDLK_F21) {
+            a->console.recovery = !a->console.recovery;
+            a->console.operations = false;
+            audio_event(SOUND_ROCKER);
+        } else if (key == SDLK_F17) {
+            a->console.recovery = false;
+            a->console.operations = !a->console.operations;
+            audio_event(SOUND_ROCKER);
+        } else if (a->console.recovery)
+            fabricate(a, key - SDLK_F18);
+        else if (a->console.operations)
+            use_supply(a, key - SDLK_F18);
+        return;
+    }
+    if (preflight(a)) {
+        if (key == SDLK_F1 || key == SDLK_DELETE) {
+            console_key(a, key);
+            a->console.latched = (a->console.mask & 4) != 0;
+            return;
+        }
+        if ((a->console.mask & 4) && voyage_key(a, key))
+            return;
+    }
+    if (a->page == FLIGHT && a->voyage.departing && (key == SDLK_SEMICOLON || key == SDLK_BACKSLASH)) {
+        a->voyage.departing = false;
+        notify(a, english ? "Manual control after departure" : "出港後は手動操縦に切替");
+        return;
+    }
     if (a->cruising && a->page == FLIGHT && !a->crew.orders && !a->walk.yard && key == SDLK_n &&
         a->walk.active && a->walk.docked) {
         open_ops(a, 7);
@@ -104,7 +149,7 @@ static void command(App *a, SDL_Keycode key) {
             auto_key(a);
             return;
         }
-        if (airborne && (key == SDLK_g || (key >= SDLK_1 && key <= SDLK_3))) {
+        if (airborne && (key == SDLK_g || (key >= SDLK_1 && key <= SDLK_4))) {
             engineering_key(a, key);
             return;
         }
@@ -332,8 +377,12 @@ static void command(App *a, SDL_Keycode key) {
     if (key == SDLK_m)
         a->p.range = (a->p.range + 1) % 4;
     for (int i = 1; i <= 8; i++)
-        if (key == commands[i])
+        if (key == commands[i]) {
+            float previous = a->g.warp_cd;
             step_game(&a->g, (Input){.action = i}, 0);
+            if (i == 6 && previous != a->g.warp_cd)
+                warp_exit(a, WAKE_JUMP);
+        }
 }
 static void tap(App *a, float x, float y, bool press) {
     if (a->parts_open) {
@@ -438,6 +487,10 @@ static void tap(App *a, float x, float y, bool press) {
     }
     if ((a->page == HOME || a->page == REPORT) && press && x >= 580 && x < 1000 && y >= 690 && y < 790) {
         command(a, SDLK_j);
+        return;
+    }
+    if (a->page == HOME && press && x >= 639 && x < 910 && y >= 36 && y < 87) {
+        command(a, SDLK_F1);
         return;
     }
     if (a->page == HOME && press && x >= 930 && x < 1220 && y >= 36 && y < 87) {
@@ -600,6 +653,8 @@ static float drive_visual(const App *a) {
         return 0;
     if (a->g.hyper > 0)
         return 1 + a->g.hyper;
+    if (a->wake.left > 0 && !a->spool)
+        return -(2.f * a->wake.kind + a->wake.left);
     return a->spool > 0 ? 1 - a->spool / (a->p.estate == 3 ? .4f : .7f) : 0;
 }
 // Orbit a copy. Both simulation and targeting keep the pilot's coordinate frame.
@@ -654,7 +709,8 @@ static bool orbit_frame(const App *live, const char *path) {
            gpu_frame(batch, used,
                      (Sky){camera.time, g->yaw, g->pitch, 1 + camera.mission, camera.p.quality,
                            camera.p.glow * .25f, 0, g->focal, detailed, 0, 0, 0, 0,
-                           live->g.yaw, live->g.pitch, drive_visual(live), live->p.motion * .1f, dock_frame},
+                           live->wake.left > 0 ? live->wake.yaw : live->g.yaw,
+                           live->wake.left > 0 ? live->wake.pitch : live->g.pitch, drive_visual(live), live->p.motion * .1f, dock_frame},
                      path);
 }
 static float focal_length(const Profile *p) {
@@ -755,6 +811,8 @@ static void flight_view(App *a) {
     }
     if (bay) {
         berth_hud(a);
+        if (preflight(a) && a->console.travel[2] > 0)
+            wrist_draw(a);
         return;
     }
     if (a->free_look) {
@@ -815,7 +873,9 @@ static bool frame(App *a, const char *path) {
     bool live = a->page == FLIGHT && !a->op && !walking && !a->crew.open;
     if (live && a->cinematic)
         return orbit_frame(a, path);
-    if (a->crew.open)
+    if (a->residence)
+        residence_draw(a);
+    else if (a->crew.open)
         crew_menu(a);
     else if (a->op)
         operation_screen(a);
@@ -835,13 +895,20 @@ static bool frame(App *a, const char *path) {
             deckBank = window.g.bank;
             market_field(&window);
             playfield(&window);
+            if (a->market.outbound || a->market.clamp_time || a->market.approach)
+                corridor_draw(&window);
             if (cosf(a->walk.yaw) > .5f)
                 module_fx(&window);
         }
         draw_room(a);
         console_deck(a);
         walk_hud(a);
-        if (a->walk.docked && a->cruising) {
+        if (a->market.outbound > 0)
+            berth_hud(a);
+        if (preflight(a) && !(a->console.mask & 4)) {
+            box(46, 395, 368, 36, 0x021322df);
+            text(65, 401, 17, 0x79ffffff, english ? "F1   Departure plan" : "F1   出港計画・自動出港");
+        } else if (a->walk.docked && a->cruising) {
             box(46, 395, 368, 36, 0x021322df);
             text(65, 401, 17, 0x79ffffff,
                  english ? "N    Free flight / Star chart" : "N    星図から別の港へ");
@@ -871,10 +938,11 @@ static bool frame(App *a, const char *path) {
         orders_draw(a);
     if (!a->crew.open && !a->crew.orders && a->time < a->notice_until) {
         float w = measure(22, a->notice);
-        box(777 - w / 2, 571, w + 46, 46, 0x021024ed);
-        text(800 - w / 2, 582, 22, 0xffc176ff, a->notice);
+        float top = a->console.travel[2] > 0 && (walking || live) ? 141 : 571;
+        box(777 - w / 2, top, w + 46, 46, 0x021024ed);
+        text(800 - w / 2, top + 11, 22, 0xffc176ff, a->notice);
     }
-    if (walking || (live && !a->market.moored && !a->market.outbound && !a->market.clamp_time))
+    if (walking || preflight(a) || (live && !a->market.moored && !a->market.outbound && !a->market.clamp_time))
         console_toolbar(a);
     float fade = 1 - (a->time - a->entered) * 5;
     if (fade > 0)
@@ -882,7 +950,11 @@ static bool frame(App *a, const char *path) {
     if (used >= MAX_VERTS - 6)
         return false;
     float yaw = a->g.yaw, pitch = a->g.pitch, bank = a->g.bank;
-    if (walking) {
+    if (a->residence) {
+        yaw = a->walk.yaw;
+        pitch = a->walk.pitch;
+        bank = 0;
+    } else if (walking) {
         yaw = (a->walk.docked ? 3.14159265f : a->g.yaw) + a->walk.yaw + (a->walk.station ? 3.14159265f : 0);
         pitch = (a->walk.docked ? 0 : a->g.pitch) + a->walk.pitch;
         if (!a->walk.docked) {
@@ -915,11 +987,12 @@ static bool frame(App *a, const char *path) {
                                                      : 0,
                            a->p.quality * (detailed ? 1 - a->budget_scale : 1), a->p.glow * .25f,
                            walking ? (a->walk.docked ? 0 : deckBank) : bank,
-                           live || walking ? a->g.focal : 730, detailed,
+                           live || walking || a->residence ? a->g.focal : 730, detailed,
                            a->walk.station ? -a->walk.x : a->walk.x,
                            a->walk.station ? -15.9f - a->walk.z : a->walk.z,
                            a->walk.yaw + (a->walk.station ? 3.14159265f : 0), a->walk.pitch,
-                           a->g.yaw, a->g.pitch, drive_visual(a), a->p.motion * .1f, dock_frame},
+                           a->wake.left > 0 ? a->wake.yaw : a->g.yaw,
+                           a->wake.left > 0 ? a->wake.pitch : a->g.pitch, drive_visual(a), a->p.motion * .1f, dock_frame},
                      path);
 }
 // Exercise the same C inputs, settlement code and Rust AI used in live sorties.
@@ -973,6 +1046,69 @@ static int berth_test(void) {
     return 0;
 }
 
+static int departure_test(void) {
+    for (int i = 0; i < 4; ++i) {
+        App a = {.preview = true};
+        load_profile(&a);
+        int port = a.p.port = i % 2 ? 1 : 0, dest = 1 - port;
+        bool walking = i >= 2, fast = i != 1;
+        if (walking)
+            command(&a, SDLK_F10);
+        command(&a, SDLK_F1);
+        console_tick(&a, .3f);
+        if (!preflight(&a) || !wrist_navigation(&a) || !(a.console.mask & 4))
+            return 1;
+        command(&a, SDLK_SEMICOLON);
+        if (!preflight(&a))
+            return 1;
+        command(&a, SDLK_F13 + dest);
+        if (fast)
+            command(&a, SDLK_h);
+        if (i == 3)
+            command(&a, SDLK_F16);
+        if (walking) {
+            a.walk.hatch = 1;
+            command(&a, SDLK_SEMICOLON);
+            if (a.page != HOME || a.market.outbound)
+                return 1;
+            a.walk.hatch = 0;
+            a.walk.x = .7f;
+        }
+        command(&a, SDLK_SEMICOLON);
+        if (a.page != FLIGHT || !a.market.outbound || !a.voyage.departing ||
+            a.walk.active != walking || a.walk.docked || a.mission != port)
+            return 1;
+        bool hyper = false;
+        for (int t = 0; t < 3600 && !a.market.moored && !a.voyage.holding; ++t) {
+            a.time += .05f;
+            if (walking)
+                deck_step(&a, 0, 0, 0, 0, .05f);
+            else
+                simulate(&a, (Input){0}, .05f);
+            hyper |= a.g.hyper > 0;
+        }
+        if (a.mission != dest || hyper != fast || (i == 3 ? !a.voyage.holding : !a.market.moored) ||
+            (walking && (!a.walk.active || a.walk.x != .7f))) {
+            fprintf(stderr, "Departure %d sector %d nav %d range %.1f hyper %d hold %d moored %d\n",
+                    i, a.mission, a.nav, voyage_range(&a, dest), hyper, a.voyage.holding, a.market.moored);
+            return 1;
+        }
+    }
+    App a = {.preview = true};
+    load_profile(&a);
+    free_flight(&a);
+    command(&a, SDLK_F1);
+    command(&a, SDLK_F17);
+    a.g.hp = 50;
+    int count = a.p.stock[0];
+    command(&a, SDLK_F18);
+    if (a.g.hp != 85 || a.p.stock[0] != count - 1)
+        return 1;
+    command(&a, SDLK_F17);
+    command(&a, SDLK_F18);
+    return a.g.hp != 85;
+}
+
 static int drive_test(void) {
     App run = {.preview = true};
     load_profile(&run);
@@ -992,7 +1128,24 @@ static int drive_test(void) {
     command(&run, SDLK_h);
     for (int i = 0; i < 44; i++)
         simulate(&run, (Input){0}, 1.f / 60);
-    return run.g.hyper <= 0 || run.spool > 0;
+    if (!run.g.hyper || run.spool || run.wake.left)
+        return 1;
+    command(&run, SDLK_h);
+    if (run.g.hyper || drive_visual(&run) >= 0 || run.wake.kind != WAKE_DRIVE)
+        return 1;
+    for (int i = 0; i < 60; i++)
+        simulate(&run, (Input){0}, 1.f / 60);
+    if (drive_visual(&run) != 0)
+        return 1;
+    free_flight(&run);
+    command(&run, SDLK_g);
+    if (!run.wake.left || run.wake.kind != WAKE_JUMP)
+        return 1;
+    command(&run, SDLK_g);
+    simulate(&run, (Input){0}, .1f);
+    float remaining = run.wake.left;
+    command(&run, SDLK_g);
+    return run.wake.left != remaining || remaining >= 1;
 }
 static int campaign_test(void) {
     for (int mode = 1; mode <= 3; mode++) {
@@ -1126,6 +1279,10 @@ static bool gallery(App *a) {
         command(&hangar, SDLK_LEFT);
         if (!hangar.parts_open || !frame(&hangar, "parts.ppm"))
             return false;
+        hangar.p.refit[2] = 3;
+        command(&hangar, SDLK_x);
+        if (!frame(&hangar, "ultimate.ppm"))
+            return false;
         command(&hangar, SDLK_ESCAPE);
         if (hangar.parts_open || hangar.p.parts[2][0])
             return false;
@@ -1136,6 +1293,62 @@ static bool gallery(App *a) {
             return false;
     }
     demo.page = HOME;
+    {
+        App plan = {.preview = true};
+        load_profile(&plan);
+        plan.p.detailed = 2;
+        command(&plan, SDLK_F1);
+        command(&plan, SDLK_b);
+        command(&plan, SDLK_h);
+        plan.time += .5f;
+        console_tick(&plan, .5f);
+        if (!preflight(&plan) || !frame(&plan, "departure.ppm"))
+            return false;
+        command(&plan, SDLK_SEMICOLON);
+        for (int i = 0; i < 75; ++i) {
+            plan.time += .05f;
+            simulate(&plan, (Input){0}, .05f);
+        }
+        command(&plan, SDLK_F17);
+        if (!plan.console.operations || !frame(&plan, "wrist-ops.ppm"))
+            return false;
+    }
+    {
+        App raid = {.preview = true};
+        load_profile(&raid);
+        raid.p.port = 2;
+        raid.p.level = 1;
+        raid.p.detailed = 2;
+        free_flight(&raid);
+        for (int i = 0; i < 400 && !raid.interdict.raiders; i++) {
+            raid.time += .05f;
+            interdict_tick(&raid, (Input){0}, .05f);
+        }
+        if (!raid.interdict.raiders || !frame(&raid, "umbra-raid.ppm"))
+            return false;
+    }
+    {
+        App salvage = {.preview = true};
+        load_profile(&salvage);
+        salvage.p.carrier = 1;
+        salvage.p.detailed = 2;
+        free_flight(&salvage);
+        salvage.p.view = 3;
+        salvage.g.yaw = salvage.g.pitch = 0;
+        salvage.g.unit_count = 2;
+        salvage.g.units[1] = (Unit){.pos = {0, 0, 88}, .hp = 10};
+        damage_unit(&salvage.g, 1, 22);
+        recovery_tick(&salvage, 2.5f);
+        salvage.g.units[0] = (Unit){.pos = {-4, 0, 46}, .kind = 1, .hp = 10};
+        damage_unit(&salvage.g, 0, 16);
+        recovery_tick(&salvage, .9f);
+        salvage.time += 2;
+        command(&salvage, SDLK_F1);
+        console_tick(&salvage, .3f);
+        command(&salvage, SDLK_F21);
+        if (!salvage.console.recovery || !frame(&salvage, "recovery.ppm"))
+            return false;
+    }
     {
         App home = demo;
         command(&home, SDLK_p);
@@ -1462,6 +1675,20 @@ static bool gallery(App *a) {
     sample.notice_until = 0;
     if (sample.p.staff != 7 || sample.p.estate != 3 || !frame(&sample, "homestead.ppm"))
         return false;
+    {
+        App loft = sample;
+        loft.p.detailed = 2;
+        command(&loft, SDLK_h);
+        loft.time += 1;
+        if (!loft.residence || !frame(&loft, "residence.ppm"))
+            return false;
+        loft.walk.x = .3f;
+        loft.walk.z = 1.6f;
+        loft.walk.yaw = -2.22f;
+        loft.walk.pitch = -.18f;
+        if (!frame(&loft, "loft.ppm"))
+            return false;
+    }
     command(&sample, SDLK_ESCAPE);
     command(&sample, SDLK_n);
     if (sample.op != 7 || !frame(&sample, "chart.ppm"))
@@ -1471,6 +1698,13 @@ static bool gallery(App *a) {
         command(&trip, SDLK_d);
         passage_tick(&trip, trip.travel * .6f);
         if (!trip.dock_on_arrival || !frame(&trip, "dock-route.ppm"))
+            return false;
+        passage_tick(&trip, trip.travel);
+        for (int i = 0; i < 14; i++) {
+            trip.time += 1.f / 60;
+            simulate(&trip, (Input){0}, 1.f / 60);
+        }
+        if (!trip.wake.left || !frame(&trip, "warp-exit.ppm"))
             return false;
     }
     command(&sample, SDLK_RETURN);
@@ -2061,6 +2295,8 @@ static bool living_gallery(void) {
             lane.time += .05f;
             deck_step(&lane, 0, 0, 0, 0, .05f);
         }
+        if (lane.wake.kind != WAKE_FORCED || !lane.wake.left)
+            return false;
         if (lane.g.hyper || lane.g.drive_cd <= 0 || !lane.interdict.raiders || lane.nav != 3 ||
             !frame(&lane, "jam-exit.ppm"))
             return false;
@@ -2183,6 +2419,16 @@ static bool living_gallery(void) {
     a.walk.x = -1.55f;
     a.walk.z = -1.25f;
     a.walk.yaw = -1.85f;
+    {
+        App reactor = a;
+        reactor.g.shield = 24;
+        reactor.g.energy = 88;
+        command(&reactor, SDLK_4);
+        engineering_tick(&reactor, .5f);
+        reactor.notice_until = 0;
+        if (!reactor.shield_transfer || !frame(&reactor, "transfer.ppm"))
+            return false;
+    }
     command(&a, SDLK_g);
     a.notice_until = 0;
     if (!frame(&a, "generator.ppm"))
@@ -2364,6 +2610,9 @@ static int test(App *a) {
     CHECK(auto)
     CHECK(quarters)
     CHECK(voyage)
+    CHECK(departure)
+    CHECK(recovery)
+    CHECK(residence)
     CHECK(berth)
     CHECK(crew)
     CHECK(crew_ai)
@@ -2846,7 +3095,7 @@ int main(int argc, char **argv) {
                         console_move(&a, x, y);
                     else
                         console_hit(&a, x, y);
-                } else if ((a.walk.active || a.page == FLIGHT) && !a.op) {
+                } else if ((a.walk.active || a.page == FLIGHT || a.residence) && !a.op) {
                     mx += e.motion.xrel;
                     my += e.motion.yrel;
                 } else
@@ -2865,6 +3114,11 @@ int main(int argc, char **argv) {
                 }
                 break;
             case SDL_MOUSEBUTTONDOWN:
+                if (a.residence) {
+                    if (e.button.button == SDL_BUTTON_LEFT)
+                        residence_key(&a, SDLK_e);
+                    break;
+                }
                 if (a.crew.open || a.crew.orders) {
                     if (e.button.button == SDL_BUTTON_LEFT) {
                         float x = (e.button.x - ox) / scale, y = (e.button.y - oy) / scale;
@@ -2951,7 +3205,12 @@ int main(int argc, char **argv) {
             a.eclipse_charge = 0;
             a.eclipse_held = false;
         }
-        if (a.op == 10)
+        if (a.residence) {
+            const Uint8 *k = SDL_GetKeyboardState(NULL);
+            a.walk.sprint = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+            residence_step(&a, mx, my, k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
+                           k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A], dt);
+        } else if (a.op == 10)
             observatory_tick(&a, dt);
         else if (a.op == 8)
             passage_tick(&a, dt);
@@ -2971,7 +3230,7 @@ int main(int argc, char **argv) {
             if (a.page != FLIGHT || a.op || a.walk.active)
                 a.crew.orders = false;
         }
-        bool lock = (a.page == FLIGHT || a.walk.active) && !a.crew.open && !a.crew.orders && !a.op &&
+        bool lock = (a.page == FLIGHT || a.walk.active || a.residence) && !a.crew.open && !a.crew.orders && !a.op &&
                     !a.console.pointer;
         if (lock != (bool)SDL_GetRelativeMouseMode())
             SDL_SetRelativeMouseMode(lock ? SDL_TRUE : SDL_FALSE);

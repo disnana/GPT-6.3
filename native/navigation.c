@@ -165,6 +165,9 @@ static void chart(const App *a, int dest) {
         mid(s->x, y + 32, 14, i == src ? AQUA : i == dest ? AMBER : DIM, tag);
     }
     text(103, 190, 15, DIM, "HAVEN    /    07    +    03");
+    text(103, 221, 17, AQUA, L("メリディアン   安全航路", "Meridian   /   Quiet"));
+    text(103, 247, 17, AMBER, L("リング   宙賊警戒", "Ring   /   Patrols"));
+    text(103, 273, 17, 0xff8c76ff, L("アンブラ   宙賊多発", "Umbra   /   High risk"));
     text(103, 705, 17, DIM, L("上下   星系を選択", "UP / DOWN   Select system"));
 }
 

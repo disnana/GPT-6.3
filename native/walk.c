@@ -145,14 +145,7 @@ static void take_seat(App *a, bool launch) {
     }
     w->active = false;
     if (w->docked && launch && a->page == HOME) {
-        int port = a->p.port;
-        free_flight(a);
-        a->mission = port;
-        a->g.pos = berth_center(a);
-        a->market.previous = a->g.pos;
-        a->market.moored = true;
-        a->g.yaw = atan2f(-a->g.pos.x, -a->g.pos.z);
-        a->g.pitch = atan2f(-a->g.pos.y, hypotf(a->g.pos.x, a->g.pos.z));
+        prepare_berth(a);
     }
 }
 void walk_tick(App *a, float dx, float dy, float forward, float strafe, float dt) {

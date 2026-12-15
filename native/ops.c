@@ -19,11 +19,12 @@ void open_ops(App *a, int op) {
 }
 static void launch_ship(App *a, int mission, bool cruise) {
     a->cruising = cruise;
+    memset(&a->recovery, 0, sizeof a->recovery);
     a->observatory = (Observatory){0};
     a->voyage = (Voyage){0};
     a->eclipse_lock = a->eclipse_charge = 0;
     a->eclipse_held = false;
-    a->generator = a->overload = a->chat_until = 0;
+    a->generator = a->shield_transfer = a->overload = a->chat_until = 0;
     a->speaker = -1;
     a->walk = (Walk){0};
     a->deck_pose.valid = false;
@@ -41,6 +42,7 @@ static void launch_ship(App *a, int mission, bool cruise) {
     a->cinematic = a->walk.active = a->free_look = false;
     a->nav = 0;
     a->spool = 0;
+    a->wake.left = 0;
     a->notice_until = 0;
     memset(a->lod, 0, sizeof a->lod);
     a->mission = mission;
@@ -190,6 +192,10 @@ void operation_screen(App *a) {
 }
 void simulate(App *a, Input in, float dt) {
     Game *g = &a->g;
+    if (a->wake.left > 0) {
+        float duration = a->wake.kind == WAKE_JUMP ? .38f : a->wake.kind == WAKE_FORCED ? .54f : .86f;
+        a->wake.left = fmaxf(0, a->wake.left - dt / duration);
+    }
     if (a->market.moored || a->market.outbound > 0) {
         launch_tick(a, in, dt);
         return;
@@ -242,7 +248,13 @@ void simulate(App *a, Input in, float dt) {
     if (resume)
         g->assist = 0;
     Vec start = g->pos, drift = g->vel;
+    float warp_cd = g->warp_cd;
+    bool in_drive = g->hyper > 0;
     step_game(g, in, dt);
+    if (in_drive && !g->hyper)
+        warp_exit(a, WAKE_DRIVE);
+    else if (in.action == 6 && (g->warp_cd > warp_cd || warp_cd - g->warp_cd > dt + .001f))
+        warp_exit(a, WAKE_JUMP);
     if (a->market.approach && a->nav == 1 && !g->hyper && !g->status && dt > 0)
         berth_guide(a, start, drift, dt);
     if (resume)
@@ -268,6 +280,7 @@ void simulate(App *a, Input in, float dt) {
     arsenal_tick(a, in, dt);
     engineering_tick(a, dt);
     fleet_tick(a, in, dt);
+    recovery_tick(a, dt);
     if (!a->cruising) {
         bounty_tick(a, in, dt);
         battle_tick(a, in, dt);

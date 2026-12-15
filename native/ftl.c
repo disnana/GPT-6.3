@@ -101,6 +101,15 @@ static bool final_approach(const App *a, float limit) {
     return false;
 }
 
+// Keep the exit plane fixed in space while the pilot turns or looks away.
+void warp_exit(App *a, enum WakeKind kind) {
+    a->wake.left = 1;
+    a->wake.kind = kind;
+    a->wake.yaw = a->g.yaw;
+    a->wake.pitch = a->g.pitch;
+    audio_event(kind == WAKE_FORCED ? SOUND_INTERDICT : SOUND_EXIT);
+}
+
 static void disengage(Game *g, float cap) {
     step_game(g, (Input){.action = 4}, 0);
     Vec v = g->vel;
@@ -147,6 +156,7 @@ void ftl_key(App *a) {
     Game *g = &a->g;
     if (g->hyper > 0) {
         disengage(g, a->cruising ? 137 : INFINITY);
+        warp_exit(a, WAKE_DRIVE);
         notify(a, english ? "H    /    Manual brake" : "H    /    手動減速");
     } else if (a->spool > 0) {
         a->spool = 0;
@@ -171,8 +181,7 @@ void ftl_tick(App *a, float dt, bool hit) {
                              : a->cruising ? NULL : hazard(g);
         if (reason) {
             disengage(g, jammed ? 80 : inbound ? 137 : g->realistic ? 80 : INFINITY);
-            if (jammed)
-                audio_event(SOUND_COUNTER);
+            warp_exit(a, jammed ? WAKE_FORCED : WAKE_DRIVE);
             char msg[128];
             snprintf(msg, sizeof msg, english ? "Auto-brake    /    %s" : "自動減速    /    %s", reason);
             notify(a, msg);

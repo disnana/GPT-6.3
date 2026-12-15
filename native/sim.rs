@@ -101,6 +101,7 @@ pub struct Game {
     realistic: i32,
     focal: f32,
     counter: f32,
+    wreck: [u8; 256],
 }
 
 #[repr(C)]
@@ -577,11 +578,23 @@ impl Game {
             };
         let blocked = damage.min(u.shield);
         u.shield -= blocked;
-        u.hp = (u.hp - damage + blocked).max(0.);
+        let remaining = u.hp - damage + blocked;
+        u.hp = remaining.max(0.);
         u.flash = 1.;
         u.since_hit = 0.;
         if u.hp <= 0. && u.kind <= 1 {
             self.kills += 1;
+            // Overwhelming damage leaves no recoverable frame. An intact
+            // heavy ship can yield an entire core instead of just circuitry.
+            self.wreck[i] = if remaining < -55. {
+                0
+            } else if u.kind == 1 && remaining >= -12. {
+                3
+            } else if u.kind == 1 || remaining >= -8. {
+                2
+            } else {
+                1
+            };
         }
     }
 
@@ -1208,6 +1221,24 @@ pub extern "C" fn hull_damage(g: &mut Game, damage: f32) {
 mod tests {
     use super::*;
     #[test]
+    fn salvage_depends_on_residual_damage_and_hostility() {
+        let mut g = new_game(0, 1);
+        g.difficulty = 1;
+        for (i, (kind, damage, quality)) in
+            [(0, 18., 2), (0, 65., 1), (0, 66., 0), (1, 20., 3), (1, 50., 2), (2, 20., 0)]
+                .into_iter()
+                .enumerate()
+        {
+            g.units[i].kind = kind;
+            g.units[i].hp = 10.;
+            g.units[i].shield = 0.;
+            g.hit(i, damage);
+            g.hit(i, 999.);
+            assert_eq!(g.wreck[i], quality);
+        }
+    }
+
+    #[test]
     fn ftl_profiles() {
         for (id, cost, cooldown) in [(0, 35., 6.), (1, 22., 4.), (2, 50., 9.)] {
             let mut g = new_game(0, 3);
@@ -1467,7 +1498,7 @@ mod tests {
 
     #[test]
     fn layout_projection_and_warp() {
-        assert_eq!(std::mem::size_of::<Game>(), 25400);
+        assert_eq!(std::mem::size_of::<Game>(), 25656);
         assert_eq!(std::mem::size_of::<Input>(), 44);
         let mut g = new_game(0, 1);
         g.yaw = 1.2;

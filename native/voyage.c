@@ -25,6 +25,10 @@ static Vec destination(const App *a, int zone) {
 float voyage_range(const App *a, int zone) {
     if ((unsigned)zone >= SDL_arraysize(origin))
         return 0;
+    if (a->page == HOME && preflight(a)) {
+        int from = a->p.port;
+        return length(sub(add(origin[zone], berth_position(zone)), add(origin[from], berth_position(from))));
+    }
     return length(sub(destination(a, zone), a->g.pos));
 }
 float voyage_distance(const App *a) { return length(a->g.pos); }
@@ -48,6 +52,11 @@ static void rebase(App *a, int next) {
     m->carrier = add(m->carrier, shift);
     m->track = add(m->track, shift);
     m->capture_pos = add(m->capture_pos, shift);
+    for (size_t i = 0; i < SDL_arraysize(a->recovery.wrecks); ++i) {
+        Wreck *w = &a->recovery.wrecks[i];
+        if (w->life > 0)
+            w->pos = add(w->pos, shift);
+    }
     a->waypoint = add(a->waypoint, shift);
     a->battle.mark = add(a->battle.mark, shift);
     a->eclipse_point = add(a->eclipse_point, shift);
@@ -78,7 +87,90 @@ static void engage_route(App *a) {
     audio_event(SOUND_DEPLOY);
 }
 
+bool preflight(const App *a) {
+    if (a->op || a->crew.open || a->crew.orders || a->walk.station || a->walk.yard)
+        return false;
+    if (a->page == HOME)
+        return a->walk.active && a->walk.docked;
+    return a->page == FLIGHT && a->cruising && a->market.moored;
+}
+
+// The home menu has no live flight. Initialise the ship at the origin
+// berth, including when the invoice points to a different destination.
+void prepare_berth(App *a) {
+    int port = a->p.port;
+    Voyage plan = a->voyage;
+    ConsoleState panels = a->console;
+    free_flight(a);
+    a->voyage = plan;
+    a->console = panels;
+    a->mission = port;
+    a->g.pos = berth_center(a);
+    a->market.previous = a->g.pos;
+    a->market.moored = true;
+    a->g.yaw = atan2f(-a->g.pos.x, -a->g.pos.z);
+    a->g.pitch = atan2f(-a->g.pos.y, hypotf(a->g.pos.x, a->g.pos.z));
+}
+
+void clear_berth(App *a) {
+    Voyage *v = &a->voyage;
+    v->departing = false;
+    telemetry(a, 1);
+    engage_route(a);
+    notify(a, L("出港完了   /   目的港へ自動航行", "Clear of port   /   Course engaged"));
+    if (v->fast)
+        ftl_key(a);
+}
+
+static bool plan_departure(App *a, SDL_Keycode key) {
+    int port = a->page == HOME ? a->p.port : a->mission;
+    Voyage *v = &a->voyage;
+    if (key == SDLK_h)
+        v->fast = !v->fast;
+    else if (key == SDLK_F16)
+        v->hold_short = !v->hold_short;
+    else if (key == SDLK_b || (key >= SDLK_F13 && key <= SDLK_F15)) {
+        int dest = key == SDLK_b ? (v->route ? v->route : port + 1) % 3 : key - SDLK_F13;
+        if (key == SDLK_b && dest == port)
+            dest = (dest + 1) % 3;
+        if (dest != port) {
+            v->route = dest + 1;
+            v->distance = voyage_range(a, dest);
+        }
+    } else if (key == SDLK_SEMICOLON || key == SDLK_BACKSLASH) {
+        Walk deck = a->walk;
+        if (!v->route || v->route == port + 1) {
+            notify(a, L("B   目的港を選択", "B   Select a different port"));
+            return true;
+        }
+        if (deck.opening || deck.hatch || deck.equalize) {
+            notify(a, L("船尾のエアロックを閉じてください", "Seal the aft airlock first"));
+            return true;
+        }
+        if (a->page == HOME)
+            prepare_berth(a);
+        v->departing = true;
+        a->suppress_click = true;
+        a->wait_throttle_release = false;
+        a->console.latched = false;
+        a->walk.active = false;
+        launch_tick(a, (Input){.throttle = 1}, .001f);
+        if (deck.active) {
+            a->walk = deck;
+            a->walk.docked = false;
+            a->seated_ai = a->copilot.mode;
+            a->copilot = (AutoState){.mode = 1};
+        }
+        return true;
+    } else
+        return false;
+    audio_event(SOUND_ROCKER);
+    return true;
+}
+
 bool voyage_key(App *a, SDL_Keycode key) {
+    if (preflight(a))
+        return plan_departure(a, key);
     bool select = key >= SDLK_F13 && key <= SDLK_F15;
     bool toggle = key == SDLK_BACKSLASH || key == SDLK_SEMICOLON;
     if (!a->cruising || a->page != FLIGHT || a->op || a->walk.docked || a->crew.orders || a->crew.open ||

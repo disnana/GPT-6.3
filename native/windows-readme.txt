@@ -1,4 +1,16 @@
-STARFALL / ARMADA    Windows x64    0.3.10
+STARFALL / ARMADA    Windows x64    0.3.11
+
+海辺の家と出港準備
+
+- 母港の F1 から目的港を選び、自動出港。B で行き先、H で超光速の有無を切り替え、セミコロンキーで発進します。目的港で係留するか、手前で停船するかも選べます。船内から出港するときはエアロックを閉じてください。
+- 飛行中は Alt を押しながら F1 パネルの「運用」で操縦AIや補給品を操作。「回収」でドローンの作業を見ながら、合金から補修材、回路から冷却剤、コアから電力セルを作れます。余った素材は港で自動売却します。
+- F10 で離席し、左舷の動力炉で 4 を押すと、余剰電力を最大50まで防壁に送れます。G と再使用時間を共有します。
+- 自由航行で宙賊と連戦するならアンブラへ。貨物を積まず、自動航路を解除して港から520 m以上離れると巡回隊が接近。撃退すると第11波まで敵の数・耐久・報酬が上昇します。リングは低頻度、メリディアンは巡回なしです。
+- 格納庫で機体を MK 4 に改修すると、性能低下のない最上位パーツを解放。C → 4 で部位別、X で一括選択、Enter で確定します。
+- 母港 D → 購入した海辺の家に H で入室。WASD で移動し、家具の近くで E または左クリック。ベッドで夕暮れと夜を切り替え、勲章棚で航行記録を読み、購入済みの工房でドライブを試運転できます。
+
+Windows 10 / 11 x64、Vulkan 対応。ZIP 全体を展開して starfall.exe を起動してください。SF11 セーブを継承します。旧版に戻す場合は、全機の最上位パーツを外して保存してください。更新前のバックアップを推奨します。
+
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -107,7 +119,7 @@ Back up existing development saves in %APPDATA%\Starfall\Native before playing.
 https://github.com/disnana/GPT-6.3/tree/starfall-rework/native
 Third-party notices and package versions are in licenses/.
 
-格納庫で C → 搭乗機のパーツ交換。上下で部位、左右または1～3で選択。Enterで機種ごとに保存、Escで取消。無料です。
+格納庫で C → 搭乗機のパーツ交換。上下で部位、左右または1～4で選択。Enterで機種ごとに保存、Escで取消。無料です。
 Hangar C opens components for the active hull. Select a slot with Up/Down, choose with Left/Right or 1–3. Enter saves per hull, Esc cancels. Swaps are free.
 母港 E → Tab で攻撃モジュール16種を選択。星痕と反響を連動すると減速を消費して追加ダメージ。
 入港は正面から W 長押し。横滑りの補正は係留前に W を離すと解除できます。

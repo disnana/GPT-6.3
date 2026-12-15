@@ -138,6 +138,10 @@ void launch_tick(App *a, Input in, float dt) {
     a->stick.z = t*.75f;
     if (m->outbound >= duration) {
         m->outbound = 0;
+        if (a->voyage.departing) {
+            clear_berth(a);
+            return;
+        }
         notify(a, english ? "Clear of station   /   You have control" : "出港完了   /   操縦を移管");
     }
 }
@@ -191,7 +195,9 @@ void berth_hud(const App *a) {
     const marketState *m = &a->market;
     float d = dist(a->g.pos, haven[a->mission]);
     if (m->moored || m->outbound > 0) {
-        const char *status = m->moored
+        const char *status = preflight(a)
+            ? (english ? "F1   Plan   /   W   Launch   /   F10   Deck" : "F1   出港計画     W   手動発進     F10   船内")
+            : m->moored
             ? (english ? "W   Launch     F10   Return to deck" : "W   係留解除・発進     F10   船内に戻る")
             : m->outbound < .65f ? (english ? "Releasing clamps" : "係留アーム解除中")
             : (english ? "Outbound   /   Clearing the bay" : "発進   /   誘導灯に沿って出港中");
@@ -493,8 +499,10 @@ static void impact(App *a) {
         g->pos = add(rocks[i].p, mul(n, r));
         if (v < 0)
             g->vel = sub(g->vel, mul(n, 1.42f * v));
-        if (g->hyper > 0)
+        if (g->hyper > 0) {
             step_game(g, (Input){.action = 4}, 0);
+            warp_exit(a, WAKE_FORCED);
+        }
         if (m->bump > 0)
             continue;
         float harm = fminf(32, 5 + fabsf(v) * .1f);
@@ -542,7 +550,10 @@ void market_tick(App *a, Input in, float dt) {
             return;
         carrier(a, dt);
     }
-    m->salvage += g->kills > m->kills ? g->kills - m->kills : 0;
+    // Contracts retain their kill allowance. In free flight only recovered
+    // material is saleable; the patrol bounty is paid independently.
+    if (!a->cruising)
+        m->salvage += g->kills > m->kills ? g->kills - m->kills : 0;
     m->kills = g->kills;
     Vec rel = sub(g->pos, haven[s]);
     bool docked = !g->hyper && len(rel) < 104 && (!m->approach || m->final_leg);
@@ -608,6 +619,8 @@ void market_tick(App *a, Input in, float dt) {
         if (!docked)
             revenue = (revenue * 5 + 2) / 4;
         m->salvage = 0;
+        for (int i = 0; i < 3; ++i)
+            a->recovery.goods[i] = 0;
         if (docked && m->cargo && (!a->cruising || s == a->p.destination)) {
             revenue += price(a, s) * m->cargo;
             if (a->cruising)

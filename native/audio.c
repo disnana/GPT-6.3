@@ -248,6 +248,23 @@ void audio_event(int event) {
         return;
     SDL_LockAudioDevice(device);
     switch (event) {
+    case SOUND_EXIT:
+        // A centred pressure pulse, then two collapsing wakes converge on
+        // E and B. Upper partials linger in the existing stereo delay.
+        tone(55, 168, .255f, .81f, .57f, 0, 0, false);
+        motor(145, 41, .13f, -1.65f, 0, 0, .015f, .96f, .056f, .84f);
+        motor(620, hz(52), .054f, 1.2f, -.67f, .58f, 0, .49f, .012f, .41f);
+        motor(917, hz(59), .037f, 1.05f, .67f, -.58f, .018f, .52f, .018f, .42f);
+        tone(hz(88), 68, .042f, 1.23f, .08f, -.47f, .127f, false);
+        tone(hz(95), 41, .027f, 1.39f, .06f, .49f, .204f, false);
+        break;
+    case SOUND_INTERDICT:
+        // A forced drop tears the sweep into two noisy, detuned impacts.
+        tone(61, 295, .255f, .48f, 1.66f, 0, 0, false);
+        motor(730, 87, .078f, 1.8f, -.62f, 1.1f, 0, .19f, .005f, .083f);
+        tone(94, 399, .145f, .31f, 1.95f, .44f, .061f, false);
+        motor(208, 53, .101f, -2.1f, .18f, -.42f, .067f, .37f, .013f, .32f);
+        break;
     case SOUND_PRESSURE:
         // Solenoid, filtered air rushing across the lock, regulator settling.
         tone(226, 381, .086f, .086f, 1.87f, -.23f, 0, false);
@@ -383,8 +400,7 @@ void audio_update(const Game *g, float volume) {
             bell(64 + g->priority * 3, .127f, 0, 0);
         if (g->energy < prev.energy - 37.f)
             bell(76, .14f, 0, .02f);
-        if (g->hyper > prev.hyper || g->warp_cd > prev.warp_cd ||
-            prev.warp_cd - g->warp_cd > (g->time - prev.time) + .05f) {
+        if (g->hyper > prev.hyper) {
             tone(65, 560, .29f, 1.45f, 1.65f, 0, 0, false);
             tone(494, -391, .11f, .88f, .51f, -.25f, .056f, false);
         }

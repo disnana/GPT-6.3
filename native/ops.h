@@ -9,6 +9,15 @@
     void name##_tick(App *a, Input in, float dt);                                                            \
     void name##_hud(App *a);                                                                                 \
     int name##_test(void)
+void residence_enter(App *);
+void residence_key(App *, SDL_Keycode);
+void residence_step(App *, float, float, float, float, float);
+void residence_draw(App *);
+int residence_test(void);
+void fabricate(App *, int);
+void recovery_tick(App *, float dt);
+void recovery_draw(const App *);
+int recovery_test(void);
 void journal_draw(App *);
 void journal_banner(App *);
 void journal_key(App *, SDL_Keycode);
@@ -26,6 +35,7 @@ void passage_tick(App *, float dt);
 void transit_draw(App *);
 int passage_test(void);
 void ftl_key(App *);
+void warp_exit(App *a, enum WakeKind kind);
 void ftl_tick(App *, float dt, bool hit);
 int ftl_test(void);
 void homestead_draw(App *);
@@ -57,6 +67,9 @@ float voyage_range(const App *, int);
 Vec berth_position(int zone);
 Vec berth_center(const App *);
 void corridor_draw(const App *);
+bool preflight(const App *);
+void prepare_berth(App *);
+void clear_berth(App *);
 bool voyage_key(App *, SDL_Keycode);
 void voyage_tick(App *, float);
 void voyage_hud(const App *);
@@ -97,6 +110,7 @@ bool market_blocked(Vec from, Vec to);
 void eclipse_input(App *, bool held, float dt);
 void eclipse_fx(const App *);
 void eclipse_hud(const App *);
+void use_supply(App *, int slot);
 void engineering_key(App *, SDL_Keycode);
 void engineering_tick(App *, float);
 void engineering_hud(App *);

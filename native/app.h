@@ -11,6 +11,12 @@
 #include "radio_state.h"
 #include "star.h"
 typedef struct {
+    Vec pos;
+    float life, age, progress;
+    int grade;
+    bool working;
+} Wreck;
+typedef struct {
     bool active, complete;
     unsigned claimed;
     int stage, band;
@@ -65,7 +71,7 @@ typedef struct {
     float travel[3], spring;
     int drag, front;
     float grab_u, grab_v;
-    bool pointer, latched, wrist_auto, wrist_manual;
+    bool pointer, latched, wrist_auto, wrist_manual, operations, recovery;
 } ConsoleState;
 typedef struct {
     float dx, dy, turn, lift;
@@ -91,7 +97,7 @@ typedef struct {
     int inspection_model;
     DeckPose deck_pose;
     AutoState copilot;
-    float generator, overload, chat_until;
+    float generator, shield_transfer, overload, chat_until;
     float eclipse_charge, eclipse_lock;
     bool eclipse_held;
     int eclipse_target;
@@ -112,6 +118,12 @@ typedef struct {
     float look_yaw, look_pitch;
     bool suppress_click;
     Game g;
+    bool residence;
+    struct {
+        Wreck wrecks[24];
+        int goods[3], teams;
+        float range;
+    } recovery;
     int row, mission, reward;
     bool compare_hulls, refit_offer;
     bool parts_open, wait_throttle_release, resume_walk;
@@ -122,6 +134,10 @@ typedef struct {
     float budget_scale, frame_avg, budget_time;
     float camera_start;
     float time, entered, spool;
+    struct {
+        float left, yaw, pitch;
+        enum WakeKind { WAKE_DRIVE, WAKE_LANE, WAKE_GATE, WAKE_JUMP, WAKE_FORCED } kind;
+    } wake;
     char *dir;
     int op, cursor, column, option, mode, wave, deployed, nav;
     Vec waypoint;

@@ -440,10 +440,19 @@ vec3 hyperspace(vec3 sky,vec3 ray,float pixel) {
     vec2 spoke=ray.xy/radial;
     float angle=atan(spoke.y,spoke.x)*.159154943;
     float axial=ray.z/radial;
-    bool charging=pc.drive<=1.;
+    bool leaving=pc.drive<0.;
+    int kind=int(-pc.drive*.5);
+    float remaining=-pc.drive-2.*float(kind);
+    bool charging=!leaving && pc.drive<=1.;
     float power=charging?smoothstep(0.,1.,pc.drive):smoothstep(1.,1.22,pc.drive);
+    if(leaving) power=smoothstep(.18,1.,remaining);
     float motion=clamp(pc.motion*2.,0.,1.);
     float clock=pc.time*motion;
+    if(leaving) {
+        float duration=kind==3?.38:kind==4?.54:.86;
+        float age=1.-remaining;
+        clock-=duration*age*age*.5*motion;
+    }
     float weight=power*smoothstep(.024,.26,radial)*(.35+.65*motion);
 
     // A slower, braided sheath behind the sharper near particles. The two
@@ -460,6 +469,30 @@ vec3 hyperspace(vec3 sky,vec3 ray,float pixel) {
     if(medium>0.)
         jets+=medium*.74*slipstream(vec2(angle,axial*.33+clock*.79),337.,pixel/radial,thrust);
     vec3 shine=tint*veil*(.5+.65*power)+jets;
+    // Negative drive bands encode the exit type and its normalized lifetime.
+    // A spherical wave crosses the forward window, then the sides and stern.
+    // The short combat jump leaves only a faint edge so the target stays clear.
+    if(leaving) {
+        float age=1.-remaining;
+        bool broken=kind==4;
+        bool gate=kind==2;
+        float strength=kind==3?.46:1.;
+        vec3 frost=gate?vec3(1.,.54,.13):broken?vec3(1.,.21,.08):vec3(.18,.69,1.);
+        float progress=mix(.42,age,motion);
+        float r=length(vec2(radial,1.-ray.z)); // chord length on unit sphere
+        float breakup=broken?.135*(field(spoke*23.)-.5):.015*(b-.5);
+        float d=r-(.045+2.06*progress*progress+.91*progress)+breakup;
+        float band=exp(-abs(d)*88.)+.38*exp(-abs(d)*14.);
+        float echo=exp(-abs(d+.074)*157.);
+        float peak=smoothstep(0.,.1,age)*(1.-smoothstep(.22,.95,age));
+        float after=exp(-abs(ray.y)*55.-r*2.7);
+        vec3 arc=(frost*band+vec3(.72,.88,1.)*(.44*echo+after))*(.56+.44*b);
+        if(gate) arc+=frost*echo*smoothstep(.05,.3,fract(angle*48.));
+        if(broken) arc*=.18+1.3*field(spoke*38.);
+        vec3 traces=gate?shine.bgr:broken?shine.brr:shine;
+        return sky*(1.-.56*weight*strength)+strength*(weight*traces+
+               peak*arc*(.12+.88*motion)*(.65+.35*pc.glow));
+    }
     // During charge a violet caustic contracts towards the flight axis.
     // Match the travel colours at ignition, without a full-screen flash.
     if(charging) {
@@ -475,6 +508,6 @@ void main() {
     vec3 ray;
     float pixel;
     vec3 sky=background(ray,pixel);
-    if(pc.scene>.5 && pc.drive>0.) sky=hyperspace(sky,ray,pixel);
+    if(pc.scene>.5 && pc.drive!=0.) sky=hyperspace(sky,ray,pixel);
     outColor=vec4(sky,1.);
 }
