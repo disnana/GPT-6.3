@@ -270,11 +270,14 @@ void room_box(float x, float y, float z, float width, float height, float depth,
 
 void room_sign(float x, float y, float z, const char *label, Color color) {
     Room *r = camera.room;
-    if (camera.adjacent || r->count >= (int)SDL_arraysize(r->signs))
+    // Screen-space placards are not depth tested. Fade them in after
+    // crossing the sill so they never show through the other room's walls.
+    float distance = camera.eye.z + (r == &rooms[1] ? 10.9f : 5.f);
+    if (camera.adjacent || distance <= 0 || r->count >= (int)SDL_arraysize(r->signs))
         return;
     Sign *s = &r->signs[r->count++];
     s->pos = (Vec){x, y, z};
-    s->color = color;
+    s->color = (color & 0xffffff00u) | (unsigned)((color & 255) * fminf(distance, 1));
     if (strcmp(s->label, label))
         snprintf(s->label, sizeof s->label, "%s", label);
 }
@@ -294,7 +297,7 @@ void room_end(void) {
             continue;
         float size = SDL_clamp(.135f * k, 13.f, 30.f);
         float x = sx - measure(size, s->label) * .5f, y = sy - size * .5f;
-        text(x + 1, y + 2, size, 0x020b18ee, s->label);
+        text(x + 1, y + 2, size, 0x020b1800u | ((s->color & 255) * 238 / 255), s->label);
         text(x, y, size, s->color, s->label);
     }
     r->count = 0;

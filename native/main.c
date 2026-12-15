@@ -321,6 +321,7 @@ static void draw_room(App *a) {
         room_begin(a, true);
         interior_draw(a);
         room_end();
+        room_monitors(a);
         a->walk.station = !a->walk.station;
     }
     room_begin(a, false);

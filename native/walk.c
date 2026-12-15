@@ -28,6 +28,10 @@ static const Console *focus(const Walk *w) {
     const Console *best = NULL;
     for (int i = w->station ? 4 : 0; i < (w->station ? 9 : 4); ++i) {
         const Console *c = &consoles[i];
+        // Both doorway prompts point aft in local space. Suppress the return
+        // prompt until the pilot actually turns back across the threshold.
+        if (c->op == DOOR && cosf(w->yaw) > -.55f)
+            continue;
         float x = c->x - w->x, z = c->z - w->z, d = hypotf(x, z);
         if (d <= nearest && (d < .35f || x * sinf(w->yaw) + z * cosf(w->yaw) > .55f * d)) {
             best = c;
@@ -44,7 +48,9 @@ void walk_enter(App *a, bool docked) {
 
 static void move(Walk *w, float forward, float strafe, float dt) {
     float s = sinf(w->yaw), c = cosf(w->yaw);
-    float step = dt * (w->station ? 5.f : 3.7f) / fmaxf(1, hypotf(forward, strafe));
+    float blend = w->station ? SDL_clamp((w->z + 10.9f) * .5f, 0, 1) : 0;
+    float speed = 3.7f + 1.3f * blend * blend * (3 - 2 * blend);
+    float step = dt * speed / fmaxf(1, hypotf(forward, strafe));
     float wall = w->station ? 7.f : 2.35f;
     float seam = w->station ? -10.9f : -5.f;
     float rear = seam + (w->station ? 1.f : .48f);
@@ -59,7 +65,7 @@ static void move(Walk *w, float forward, float strafe, float dt) {
     }
     z = SDL_clamp(z, doorway ? seam - step : rear, w->station ? 10.45f : 3.94f);
     w->stride += hypotf(x - w->x, z - w->z);
-    float stride = w->station ? 1.55f : 1.27f;
+    float stride = 1.27f + .28f * blend;
     if (w->stride >= stride) {
         audio_event((w->station ? SOUND_PORT_L : SOUND_DECK_L) + !w->left_foot);
         w->left_foot = !w->left_foot;
@@ -214,6 +220,17 @@ int walk_test(void) {
     walk_tick(&a, 10, -40, 0, 0, .01f);
     if (w->yaw <= 0 || w->pitch <= 0)
         return 1;
+    w->z = -4.99f;
+    w->yaw = PI_F;
+    if (focus(w) != &consoles[3])
+        return 1;
+    walk_tick(&a, 0, 0, 1, 0, .01f);
+    if (!w->station || focus(w))
+        return 1;
+    w->yaw = PI_F;
+    if (focus(w) != &consoles[4])
+        return 1;
+    walk_enter(&a, true);
     // Cross the same sill off-centre in both directions, including overshoot.
     w->x = .6f;
     w->z = -4.98f;
@@ -222,7 +239,7 @@ int walk_test(void) {
     if (!w->station || fabsf(w->x + .6f) > .001f || fabsf(w->z + 10.883f) > .002f || cosf(w->yaw) < .999f)
         return 1;
     walk_tick(&a, 0, 0, -1, 0, .01f);
-    if (w->station || fabsf(w->x - .6f) > .001f || fabsf(w->z + 4.967f) > .002f)
+    if (w->station || fabsf(w->x - .6f) > .001f || fabsf(w->z + 4.980f) > .002f)
         return 1;
     w->x = 2;
     w->z = -4;
