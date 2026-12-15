@@ -57,12 +57,125 @@ void console_tick(App *a, float dt) {
         c->travel[i] = SDL_clamp(v + dt * (visible ? 5.f : -6.5f), 0, 1);
     }
 }
+static void reset_panel(Profile *p, int i) {
+    p->hud_x[i] = p->hud_y[i] = p->hud_orbit[i] = 0;
+    p->hud_yaw[i] = p->hud_pitch[i] = p->hud_roll[i] = 0;
+}
+
+static int adjustable(const App *a) {
+    if (a->walk.active && (a->walk.station || a->walk.yard || a->page != FLIGHT))
+        return a->console.mask & 4;
+    return a->console.mask;
+}
+static bool editing(const App *a) {
+    return (a->console.pointer || (a->free_look && a->helm.hand && !a->grip) || a->console.drag > 3) &&
+           (a->walk.active || a->page == FLIGHT) && !a->op && !a->crew.open &&
+           !a->crew.orders && !a->cinematic && adjustable(a);
+}
+static bool orbit_view(const App *a) {
+    return a->free_look && a->p.view == 1 && !a->walk.active;
+}
+static int editing_panel(const App *a) {
+    int mask = adjustable(a), top = a->console.front;
+    if (top && (mask & (1 << (top - 1))))
+        return top - 1;
+    return mask & 4 ? 2 : mask & 1 ? 0 : 1;
+}
+enum { TRACK = 415, SPACING = 243, SPAN = 204 };
+static void adjust_panel(App *a, int axis, float x) {
+    int i = editing_panel(a);
+    Profile *p = &a->p;
+    int *values[] = {p->hud_yaw, p->hud_pitch, p->hud_roll, p->hud_orbit};
+    float position = (x - TRACK - SPACING * axis) / SPAN;
+    int value = (int)roundf(SDL_clamp(2 * position - 1, -1, 1) * (axis == 3 ? 180 : 30));
+    if (axis == 3) {
+        if (!orbit_view(a))
+            return;
+        // Keep the chosen panel in view while the pilot sweeps it around the seat.
+        a->look_yaw = remainderf(a->look_yaw + (value - p->hud_orbit[i]) * .017453293f, 6.2831853f);
+    }
+    values[axis][i] = value;
+}
+static bool on_toolbar(const App *a, float x, float y) {
+    return editing(a) && x >= 50 && x < 1550 && y >= 797 && y < 894;
+}
+static bool toolbar_grab(App *a, float x, float y) {
+    if (!on_toolbar(a, x, y))
+        return false;
+    if (x >= 67 && x < 385) {
+        int i = (int)(x - 67) / 106;
+        if (adjustable(a) & (1 << i)) {
+            a->console.front = i + 1;
+            if (orbit_view(a)) {
+                a->look_yaw = a->p.hud_orbit[i] * .017453293f;
+                a->look_pitch = 0;
+                a->helm.goal = 0;
+            }
+        }
+    } else if (x >= 1393 && x < 1535) {
+        reset_panel(&a->p, editing_panel(a));
+        if (orbit_view(a))
+            a->look_yaw = a->look_pitch = 0;
+        save_profile(a);
+        audio_event(SOUND_PANEL);
+    } else if (x >= TRACK - 10 && x < TRACK + 4 * SPACING - 10) {
+        int axis = (int)(x - TRACK + 10) / SPACING;
+        if ((axis < 3 || orbit_view(a)) && x <= TRACK + axis * SPACING + SPAN + 10) {
+            a->console.drag = 4 + axis;
+            adjust_panel(a, axis, x);
+        }
+    }
+    return true;
+}
+void console_toolbar(const App *a) {
+    if (!editing(a))
+        return;
+    int i = editing_panel(a);
+    const Profile *p = &a->p;
+    const int values[] = {p->hud_yaw[i], p->hud_pitch[i], p->hud_roll[i], p->hud_orbit[i]};
+    const char *tabs[] = {L("左", "Left"), L("右", "Right"), L("手元", "Wrist")};
+    const char *labels[] = {L("左右", "Yaw"), L("上下", "Pitch"), L("回転", "Roll"), L("座席周り", "Orbit")};
+    box(50, 797, 1500, 97, 0x031323fa);
+    box(50, 797, 1500, 2, 0x63ebff8f);
+    for (int k = 0; k < 3; k++) {
+        float x = 67 + k * 106;
+        box(x, 814, 99, 63, i == k ? 0x145260ff : 0x0d2339ff);
+        center(x + 49, 832, 19, !(adjustable(a) & (1 << k)) ? 0x577285ff : i == k ? A : W, tabs[k]);
+        if (i == k)
+            box(x, 874, 99, 3, A);
+    }
+    for (int k = 0; k < 4; k++) {
+        float x = TRACK + k * SPACING;
+        bool enabled = k < 3 || orbit_view(a);
+        Color tint = a->console.drag == k + 4 ? G : enabled ? A : D;
+        text(x, 811, 18, tint, labels[k]);
+        if (!enabled) {
+            text(x, 850, 16, D, L("F6 → F4 で調整", "Use F6 then F4"));
+            continue;
+        }
+        char value[24];
+        snprintf(value, sizeof value, "%+d°", values[k]);
+        text(x + SPAN - measure(19, value), 810, 19, W, value);
+        float dx = SPAN * .5f * values[k] / (k == 3 ? 180 : 30);
+        box(x, 860, SPAN, 4, 0x34516aff);
+        box(x + SPAN / 2 - 1, 853, 2, 18, D);
+        box(x + SPAN / 2 + fminf(0, dx), 860, fabsf(dx), 4, tint);
+        disk(x + SPAN / 2 + dx, 862, 8, tint);
+    }
+    box(1393, 814, 142, 63, 0x16334bff);
+    center(1464, 832, 18, W, L("初期化", "Reset"));
+    if (orbit_view(a))
+        ring(800 + a->helm.dx, 450 + a->helm.dy, 7, 2, A);
+}
+
 bool console_key(App *a, SDL_Keycode k) {
     ConsoleState *c = &a->console;
     int next = c->mask;
     if (k == SDLK_DELETE && next) {
         for (int i = 0; i < 3; ++i)
-            a->p.hud_x[i] = a->p.hud_y[i] = 0;
+            reset_panel(&a->p, i);
+        if (orbit_view(a))
+            a->look_yaw = a->look_pitch = 0;
         c->drag = c->front = 0;
         save_profile(a);
         notify(a, L("パネルを初期位置に戻しました", "Panel positions reset"));
@@ -134,10 +247,14 @@ void console_drop(App *a) {
 }
 void console_move(App *a, float x, float y) {
     ConsoleState *c = &a->console;
-    if (c->drag)
+    if (c->drag > 3)
+        adjust_panel(a, c->drag - 4, x);
+    else if (c->drag)
         glass_move(a, c->drag - 1, c->grab_u, c->grab_v, x, y);
 }
 bool console_grab(App *a, float x, float y, bool reset) {
+    if (toolbar_grab(a, x, y))
+        return true;
     ConsoleState *c = &a->console;
     float u, v;
     int i = surface(a, x, y, &u, &v);
@@ -149,7 +266,9 @@ bool console_grab(App *a, float x, float y, bool reset) {
     c->grab_v = v;
     c->drag = i + 1;
     if (reset) {
-        a->p.hud_x[i] = a->p.hud_y[i] = 0;
+        reset_panel(&a->p, i);
+        if (orbit_view(a))
+            a->look_yaw = a->look_pitch = 0;
         console_drop(a);
     }
     return true;
@@ -163,6 +282,8 @@ void glass_handle(const App *a, int id, float x, float y) {
 SDL_Keycode console_hit(App *a, float x, float y) {
     ConsoleState *c = &a->console;
     c->hover = 0;
+    if (on_toolbar(a, x, y))
+        return 0;
     float u, v;
     int i = surface(a, x, y, &u, &v);
     if (i < 0 || c->drag)

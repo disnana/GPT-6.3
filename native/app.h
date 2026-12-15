@@ -44,6 +44,8 @@ typedef struct {
     int hud_x[3], hud_y[3]; // Offsets in the 1600 x 900 design space.
     int refit[5]; // SF10: individual hull tiers, in hangar order.
     int parts[5][3]; // Per hull, three interchangeable component slots.
+    int hud_yaw[3], hud_pitch[3], hud_roll[3]; // SF11: panel angles in degrees.
+    int hud_orbit[3]; // Horizontal position around the seat, in degrees.
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -171,6 +173,7 @@ void console_tick(App *, float);
 bool console_key(App *, SDL_Keycode);
 SDL_Keycode console_hit(App *, float, float);
 void console_draw(const App *);
+void console_toolbar(const App *);
 void repeater_draw(const App *);
 void scope_draw(const App *, float, float);
 void systems_draw(const App *, float, float);

@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.4
+STARFALL / ARMADA    Windows x64    0.3.5
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -9,7 +9,7 @@ ZIP 全体を展開して starfall.exe を起動してください。初回起�
 矢印と Enter で選択、戻る操作は Esc です。右クリックでは戻りません。格納庫の Tab で機体サイズを比較。
 母港で E → Tab で装備変更。I で連動射撃を切替。飛行中は Alt + 1～4 で連動枠を指定。
 飛行中に 0 で 1～4 を個別射撃に切替。左クリックとの併用、同時押し、長押しに対応。
-SF8 と SF9（HUD 配置の記録あり・なしの両方）は次回保存時に SF10 に移行します。
+SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく次回保存時に SF11 に移行します。
 機体改修は各機 MK 1 から開始。格納庫で搭乗機を選び、「搭乗機改修」で Enter を押して内容を確認。
 再度 Enter で確定、Esc で取消。各段階で攻撃力 +12% と機種別の効果が加わり、最大 MK 4 です。
 射撃・高熱時の冷却・防壁の自然回復で電力を消費します。電力が0でも基本操縦と通常射撃は可能です。
@@ -35,6 +35,7 @@ F2 設定 / F3 言語 / F11 全画面 / F10 船内を歩く
 飛行時はマウスで旋回、W/S で加減速、左クリックで射撃、Tab で目標切り替え。
 ホイールを押し込んでドラッグすると旋回を維持。離すと中立。複数目標のロックは N 長押しに変更。真上・真下を越えて宙返りできます。
 F6 → F4 で下を向き、右の操縦桿や左の推力レバーを左ドラッグ。ペダルを長押しでロール。
+F6 → F4 で K または F1 を開き、マイナスキーで下の調整バーを表示。左・右・手元を選んで3軸の角度と座席周りの位置を調整。
 Alt + タイトルバーを左ドラッグで索敵・動力・F1パネルを移動、自動保存。Alt + 上端ダブルクリックで1枚、Delete で全体の配置を初期化。
 星蝕は敵を選択して / を2秒間長押しし、離して解放。60 EN 消費。充填中と解放後4秒間は発電停止。
 F5 追尾 / F6 操縦席 / F4 見回し / F1 手元 / K 計器 / 9 乗員指示
@@ -43,7 +44,7 @@ Backspace → 1 → Enter で戦術・機関を AI に委任できます。
 Extract the entire ZIP before launching starfall.exe. Windows 10/11 x64
 and a Vulkan-capable graphics driver are required. F3 switches to English.
 Use Esc to go back. Right-click no longer goes back.
-SF8 and both SF9 formats (with or without HUD offsets) upgrade to SF10 on the next save.
+SF8 and both SF9 formats (with or without HUD offsets) as well as SF10 upgrade to SF11 on the next save.
 Each hull starts at MK 1. Select your ship in the hangar, then choose Hull refit.
 Enter reviews the cost and Enter again installs the refit. Esc cancels.
 Each step adds 12% base damage and a hull-specific bonus, up to MK 4.
@@ -70,6 +71,7 @@ During flight, walk to the port reactor and press G to boost power. Use 1 for a 
 Insert cycles full combat AI, fire only and off. Press 9 for clickable AI and docking controls.
 Hold the middle mouse button and drag to sustain turns. Release to center. Hold N for multi-lock. Vertical loops are unrestricted.
 F6 then F4, look down and left-drag the stick or throttle. Hold either pedal to roll.
+Use F6 then F4, open K or F1 and press Minus. Select Left, Right or Wrist and drag the yaw, pitch, roll or orbit slider.
 Alt + drag the HUD headers to reposition the left, right and F1 panels. Alt + double-click a header to reset it, or Delete to reset all.
 Select a hostile, hold / for two seconds and release for Starfall. Costs 60 EN. Generation stops during charge and for four seconds afterward.
 Use F2 for settings, F6 for cockpit view and F10 for deck exploration.

@@ -8,14 +8,16 @@
 typedef struct {
     float f, c, s, p, q;
 } Eye;
-static Eye eye(const App *a) {
+static Eye view_eye(const App *a, float orbit) {
     float yaw = a->free_look ? a->look_yaw : 0, pitch = a->free_look ? a->look_pitch : 0;
     if (a->walk.active) {
         yaw = a->walk.yaw;
         pitch = a->walk.pitch;
     }
+    yaw -= orbit;
     return (Eye){a->g.focal > 1 ? a->g.focal : 730, cosf(yaw), sinf(yaw), cosf(pitch), sinf(pitch)};
 }
+static Eye eye(const App *a) { return view_eye(a, 0); }
 static Vec eye_ray(Eye e, float x, float y) {
     float h = (x - 800) / e.f, v = (450 - y) / e.f, z = e.p - e.q * v;
     return (Vec){h * e.c + z * e.s, e.p * v + e.q, z * e.c - h * e.s};
@@ -33,13 +35,36 @@ typedef struct {
 static bool portable(const App *a, int side) {
     return side == 2 && a->walk.active;
 }
+// Work in an orbit frame around the seated eye. Turning both the camera
+// and its origin into that frame leaves the panel drag plane unchanged.
+static const float rad = .01745329252f;
+static float glass_orbit(const App *a, int side) {
+    return (a->free_look || a->walk.active) && !portable(a, side) ? a->p.hud_orbit[side] * rad : 0;
+}
 static Eye glass_eye(const App *a, int side) {
-    return portable(a, side) ? (Eye){730, 1, 0, 1, 0} : eye(a);
+    return portable(a, side) ? (Eye){730, 1, 0, 1, 0} : view_eye(a, glass_orbit(a, side));
 }
 static Vec glass_origin(const App *a, int side) {
     if (!a->walk.active || portable(a, side))
         return (Vec){0};
-    return (Vec){a->walk.x, a->walk.bob, a->walk.z - 3};
+    float angle = glass_orbit(a, side), c = cosf(angle), s = sinf(angle);
+    float x = a->walk.x, z = a->walk.z - 3;
+    return (Vec){c * x - s * z, a->walk.bob, s * x + c * z};
+}
+// Rotation about the glass centre follows the same convention as the
+// instrument mounts. The factory hinge and slope live inside this frame.
+static Mount glass_rotation(const App *a, int side) {
+    return basis_at((Vec){0}, a->p.hud_yaw[side] * rad, a->p.hud_pitch[side] * rad,
+                    a->p.hud_roll[side] * rad);
+}
+static float dot3(Vec u, Vec v) {
+    return u.x * v.x + u.y * v.y + u.z * v.z;
+}
+static Vec inverse_rotation(Mount m, Vec d) {
+    return (Vec){dot3(m.right, d), dot3(m.up, d), dot3(m.forward, d)};
+}
+static Vec glass_normal(Mount m, Glass b) {
+    return mounted(m, -b.tilt, -b.slope, 1);
 }
 // User offsets are the displacement of the panel centre in the unzoomed
 // forward view. Keep them independent of head turns and magnification.
@@ -79,20 +104,31 @@ static Glass resting_glass(const App *a, int side, float base) {
 // At fixed tilt the projected corner constraints are linear in the offset.
 // Bound all four corners, including the negative-v mission leaf, so even a
 // layout saved at another FOV can still be grabbed in the forward view.
-static void constrain_glass(const App *a, int side, Glass b, float base, float *x, float *y) {
+static void constrain_glass(const App *a, int side, Glass b, Mount m, float base, float *x, float *y) {
     float x0 = -1450, x1 = 1450, y0 = -850, y1 = 850;
     float extra = side == 2 ? wrist_height(a) : 0;
     for (int i = 0; i < 4; i++) {
         float u = (i & 1 ? 230 : -230) * b.scale;
         float v = (i & 2 ? b.half + extra : -b.half) * b.scale;
-        float z = b.z + u * b.tilt + v * b.slope;
-        x0 = fmaxf(x0, (-790 * z - base * (b.x + u)) / b.z);
-        x1 = fminf(x1, (790 * z - base * (b.x + u)) / b.z);
-        y0 = fmaxf(y0, (-440 * z + base * (b.y + v)) / b.z);
-        y1 = fminf(y1, (440 * z + base * (b.y + v)) / b.z);
+        Vec corner = mounted(m, u, v, u * b.tilt + v * b.slope);
+        float z = b.z + corner.z;
+        x0 = fmaxf(x0, (-790 * z - base * (b.x + corner.x)) / b.z);
+        x1 = fminf(x1, (790 * z - base * (b.x + corner.x)) / b.z);
+        y0 = fmaxf(y0, (-440 * z + base * (b.y + corner.y)) / b.z);
+        y1 = fminf(y1, (440 * z + base * (b.y + corner.y)) / b.z);
     }
     *x = SDL_clamp(*x, ceilf(x0), floorf(x1));
     *y = SDL_clamp(*y, ceilf(y0), floorf(y1));
+    // A rotated plane dragged to the far edge of a wide view can turn
+    // edge-on. Keep a readable front face within the same corner bounds.
+    Vec n = glass_normal(m, b);
+    float cx = -base * b.x / b.z, cy = base * b.y / b.z;
+    float facing = n.z + (n.x * (*x - cx) - n.y * (*y - cy)) / base;
+    if (facing < .2f && n.z > .2f) {
+        float t = (.2f - facing) / (n.z - facing);
+        *x += t * (SDL_clamp(cx, ceilf(x0), floorf(x1)) - *x);
+        *y += t * (SDL_clamp(cy, ceilf(y0), floorf(y1)) - *y);
+    }
 }
 static Glass deploy_glass(const App *a, int side, Glass b) {
     float t = a->console.travel[side], fold = 1 - t * t * (3 - 2 * t);
@@ -106,11 +142,11 @@ static Glass deploy_glass(const App *a, int side, Glass b) {
     }
     return b;
 }
-static Glass glass(const App *a, int side) {
+static Glass glass(const App *a, int side, Mount m) {
     float base = base_focal(a, side);
     Glass b = resting_glass(a, side, base);
     float x = a->p.hud_x[side], y = a->p.hud_y[side];
-    constrain_glass(a, side, b, base, &x, &y);
+    constrain_glass(a, side, b, m, base, &x, &y);
     b.x += x * b.z / base;
     b.y -= y * b.z / base;
     b = deploy_glass(a, side, b);
@@ -129,49 +165,68 @@ void glass_move(App *a, int side, float u, float v, float x, float y) {
     float base = base_focal(a, side);
     Glass rest = resting_glass(a, side, base), b = deploy_glass(a, side, rest);
     Vec d = eye_ray(glass_eye(a, side), x, y);
-    if (d.z <= .001f)
+    if (fabsf(d.z) <= .001f)
         return;
     // A parallel translation leaves each texel's depth unchanged. Intersect
     // the pointer ray at the grabbed texel's depth, not the bezel centre.
     float h = (u - 230) * b.scale;
     float k = (b.half - v) * (.3f + .7f * a->console.travel[side]) * b.scale;
     Vec origin = glass_origin(a, side);
-    float z = b.z + h * b.tilt + k * b.slope - origin.z;
-    float dx = (origin.x + d.x * z / d.z - b.x - h) * base / b.z;
-    float dy = (b.y + k - origin.y - d.y * z / d.z) * base / b.z;
-    constrain_glass(a, side, rest, base, &dx, &dy);
+    Mount m = glass_rotation(a, side);
+    Vec pixel = mounted(m, h, k, h * b.tilt + k * b.slope);
+    float z = b.z + pixel.z - origin.z;
+    if (z / d.z <= 0)
+        return;
+    float dx = (origin.x + d.x * z / d.z - b.x - pixel.x) * base / b.z;
+    float dy = (b.y + pixel.y - origin.y - d.y * z / d.z) * base / b.z;
+    constrain_glass(a, side, rest, m, base, &dx, &dy);
     a->p.hud_x[side] = (int)roundf(dx);
     a->p.hud_y[side] = (int)roundf(dy);
 }
 bool glass_uv(const App *a, int side, float x, float y, float *u, float *v) {
-    Glass b = glass(a, side);
+    Mount m = glass_rotation(a, side);
+    Glass b = glass(a, side, m);
     Vec d = eye_ray(glass_eye(a, side), x, y);
-    float den = d.z - d.x * b.tilt - d.y * b.slope;
+    Vec n = glass_normal(m, b);
+    float den = dot3(n, d);
     if (den <= .001f)
         return false;
-    float t = (b.z - b.tilt * b.x - b.slope * b.y) / den;
-    if (t <= 0)
+    float t = dot3(n, (Vec){b.x, b.y, b.z}) / den;
+    if (t < .05f)
         return false;
-    *u = 230 + (d.x * t - b.x) / b.scale;
-    *v = b.half - (d.y * t - b.y) / (b.scale * (.3f + .7f * a->console.travel[side]));
+    Vec local = inverse_rotation(m, (Vec){d.x * t - b.x, d.y * t - b.y, d.z * t - b.z});
+    *u = 230 + local.x / b.scale;
+    *v = b.half - local.y / (b.scale * (.3f + .7f * a->console.travel[side]));
     return *u >= 0 && *u < 460 && *v >= (side == 2 ? -wrist_height(a) : 0) && *v < 2 * b.half;
 }
 void glass_project(const App *a, int side, int first) {
-    Glass b = glass(a, side);
+    Mount m = glass_rotation(a, side);
+    Glass b = glass(a, side, m);
     Eye e = glass_eye(a, side);
     float t = a->console.travel[side], height = .3f + .7f * t;
     int end = used;
     used = first;
     // A one-sided projection must not appear mirrored from behind the glass.
-    if (a->walk.active && b.z - b.tilt * b.x - b.slope * b.y <= 0)
+    if (dot3(glass_normal(m, b), (Vec){b.x, b.y, b.z}) <= 0)
         return;
+    bool factory = !a->p.hud_yaw[side] && !a->p.hud_pitch[side] && !a->p.hud_roll[side];
+    Vec right = mounted(m, 1, 0, b.tilt), up = mounted(m, 0, 1, b.slope);
     for (int i = first; i < end; i += 3) {
         Vertex tri[3];
         bool show = true;
         for (int k = 0; k < 3; k++) {
             Vertex r = batch[i + k];
-            float u = (r.x - 230) * b.scale, x = b.x + u, y = b.y + (b.half - r.y) * height * b.scale,
-                  z = b.z + u * b.tilt + (y - b.y) * b.slope;
+            float u = (r.x - 230) * b.scale, dv = (b.half - r.y) * height * b.scale;
+            float x, y, z;
+            if (factory) {
+                x = b.x + u;
+                y = b.y + dv;
+                z = b.z + u * b.tilt + (y - b.y) * b.slope;
+            } else {
+                x = b.x + u * right.x + dv * up.x;
+                y = b.y + u * right.y + dv * up.y;
+                z = b.z + u * right.z + dv * up.z;
+            }
             float h = e.c * x - e.s * z, w = e.s * x + e.c * z, v = e.p * y - e.q * w,
                   depth = e.q * y + e.p * w;
             if (depth < .05f) {
@@ -416,7 +471,70 @@ void helm_draw(const App *a) {
     text(l + 18, top + 8, 18, 0xedffffff, label);
     line(x, y + (top < y ? -14 : 14), l + width / 2, top + (top < y ? 40 : 0), 1.3f, GOLD);
 }
+static bool verify_pixel(const App *a, int side, float u, float v, float x, float y) {
+    int first = used;
+    box(u, v, 1, 1, 0xffffffff);
+    glass_project(a, side, first);
+    if (used == first)
+        return false;
+    Vertex sample = batch[first];
+    used = first;
+    float h, k;
+    if (!glass_uv(a, side, sample.x, sample.y, &h, &k) || fabsf(h - u) > .01f || fabsf(k - v) > .01f)
+        return false;
+    if (x < 0)
+        return sample.x >= 10 && sample.x <= 1590 && sample.y >= 10 && sample.y <= 890;
+    return fabsf(x - sample.x) < 1 && fabsf(y - sample.y) < 1;
+}
+static bool verify_angles(void) {
+    App a = {.page = FLIGHT, .p.view = 1, .p.wrist_mission = 1, .p.deal = 1, .bounty.price = 1};
+    for (int side = 0; side < 3; ++side) {
+        a.console.travel[side] = 1;
+        a.p.hud_orbit[side] = 180;
+        for (int j = 0; j < 8; ++j) {
+            a.p.hud_yaw[side] = j & 1 ? 30 : -30;
+            a.p.hud_pitch[side] = j & 2 ? 30 : -30;
+            a.p.hud_roll[side] = j & 4 ? 30 : -30;
+            // Fixed view ignores orbit. All four corners must remain visible
+            // even with an extreme saved offset and the longest mission leaf.
+            for (int f = 0; f < 2; ++f) {
+                a.g.focal = f ? 1011 : 482;
+                a.p.hud_x[side] = j & 1 ? -1450 : 1450;
+                a.p.hud_y[side] = j & 2 ? 850 : -850;
+                float top = side == 2 ? -wrist_height(&a) : 0;
+                for (int k = 0; k < 4; ++k)
+                    if (!verify_pixel(&a, side, k & 1 ? 1 : 459,
+                                      k & 2 ? top + 1 : side == 2 ? 259 : 551, -1, -1))
+                        return false;
+            }
+            // Orbit behind the pilot, then turn and drag a point off-centre.
+            a.free_look = true;
+            a.g.focal = 730;
+            a.look_yaw = 0;
+            int first = used;
+            box(220, 81, 1, 1, 0xffffffff);
+            glass_project(&a, side, first);
+            bool hidden = used == first;
+            used = first;
+            if (!hidden)
+                return false;
+            a.look_yaw = 180 * rad;
+            float row = side == 2 ? 95 : 247;
+            glass_move(&a, side, 201, row, 788, 427);
+            if (!verify_pixel(&a, side, 201, row, 788, 427))
+                return false;
+            a.free_look = false;
+        }
+    }
+    // At +90 degrees the side panel faces a walker on the seat's left.
+    a.walk = (Walk){.active = true, .x = -.4f, .z = 3, .yaw = 90 * rad};
+    a.p.hud_orbit[0] = 90;
+    glass_move(&a, 0, 171, 190, 722, 420);
+    return verify_pixel(&a, 0, 171, 190, 722, 420);
+}
 int helm_test(void) {
+    if (!verify_angles())
+        return 1;
     App hands = {.free_look = true, .p.view = 1, .p.sensitivity = 5};
     Vec points[] = {{-.25f, -.47f, .36f}, {.245f, -.43f, .357f},
                     {-.087f, -1.1f, .565f}, {.087f, -1.1f, .565f}};
@@ -484,7 +602,7 @@ int helm_test(void) {
     // Aim from an offset aisle position at exactly the same physical pixel
     // at two magnifications. The panel must not follow the observer.
     a.g.focal = 730;
-    Glass b = glass(&a, 0);
+    Glass b = glass(&a, 0, glass_rotation(&a, 0));
     a.walk = (Walk){.active = true, .x = .67f, .z = 1.3f, .bob = .024f};
     float dx = b.x - a.walk.x, dy = b.y - a.walk.bob, dz = b.z + 3 - a.walk.z;
     a.walk.yaw = atan2f(dx, dz);
@@ -522,6 +640,7 @@ int helm_test(void) {
                         .yaw = 3.1f - room, .pitch = -.95f + room, .zoom = .5f * room};
         a.g.focal = (500 + 200 * room) * (1 + a.walk.zoom);
         a.console.travel[0] = room == 1;
+        a.p.hud_orbit[2] = -180 + room * 180;
         if (!room)
             glass_move(&a, 2, 255, 22, 481, 420);
         box(255, 22, 1, 1, 0xffffffff);

@@ -816,6 +816,8 @@ static bool frame(App *a, const char *path) {
         box(777 - w / 2, 571, w + 46, 46, 0x021024ed);
         text(800 - w / 2, 582, 22, 0xffc176ff, a->notice);
     }
+    if (walking || (live && !a->market.moored && !a->market.outbound && !a->market.clamp_time))
+        console_toolbar(a);
     float fade = 1 - (a->time - a->entered) * 5;
     if (fade > 0)
         box(0, 0, 1600, 900, 0x040a1400u + (unsigned)(fade * 145));
@@ -1121,6 +1123,29 @@ static bool gallery(App *a) {
         console_tick(&desk, .25f);
         if (desk.console.mask != 7 || !frame(&desk, "workspace.ppm"))
             return false;
+        {
+            App layout = desk;
+            command(&layout, SDLK_F4);
+            layout.helm.hand = true;
+            if (!console_grab(&layout, 220, 838, false))
+                return false;
+            float track[] = {459, 785, 1037, 1170};
+            for (int j = 0; j < 4; j++) {
+                if (!console_grab(&layout, track[j], 862, false))
+                    return false;
+                console_move(&layout, track[j], 862);
+                console_drop(&layout);
+            }
+            layout.helm.dx = 370;
+            layout.helm.dy = 412;
+            if (layout.p.hud_yaw[1] != -17 || layout.p.hud_pitch[1] != 7 ||
+                layout.p.hud_roll[1] != 10 || layout.p.hud_orbit[1] != -134 ||
+                layout.p.hud_orbit[0] || !frame(&layout, "hud-orbit.ppm"))
+                return false;
+            if (!console_grab(&layout, 1450, 840, false) || layout.p.hud_orbit[1] ||
+                layout.p.hud_yaw[1] || layout.p.hud_pitch[1] || layout.p.hud_roll[1])
+                return false;
+        }
         {
             App away = desk;
             command(&away, SDLK_F10);

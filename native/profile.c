@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 
-// SF2 through SF10 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
+// SF2 through SF11 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
 _Static_assert(sizeof(int) == 4 && sizeof(Wing) == 24 && SDL_BYTEORDER == SDL_LIL_ENDIAN,
                "unsupported profile ABI");
 static uint32_t checksum(const Profile *p, size_t size) {
@@ -19,6 +19,10 @@ static void clamp_layout(Profile *p) {
     for (size_t i = 0; i < SDL_arraysize(p->hud_x); ++i) {
         p->hud_x[i] = SDL_clamp(p->hud_x[i], -1450, 1450);
         p->hud_y[i] = SDL_clamp(p->hud_y[i], -850, 850);
+        p->hud_yaw[i] = SDL_clamp(p->hud_yaw[i], -30, 30);
+        p->hud_pitch[i] = SDL_clamp(p->hud_pitch[i], -30, 30);
+        p->hud_roll[i] = SDL_clamp(p->hud_roll[i], -30, 30);
+        p->hud_orbit[i] = SDL_clamp(p->hud_orbit[i], -180, 180);
     }
 }
 static bool valid(const Profile *p) {
@@ -139,9 +143,10 @@ void load_profile(App *a) {
                       : (ok && !memcmp(magic, "SF7 ", 4)) ? offsetof(Profile, module)
                       : (ok && !memcmp(magic, "SF8 ", 4)) ? offsetof(Profile, stock)
                       : (ok && !memcmp(magic, "SF9 ", 4)) ? offsetof(Profile, refit)
+                      : (ok && !memcmp(magic, "SF10", 4)) ? offsetof(Profile, hud_yaw)
                                                           : sizeof p;
         if (ok && size == sizeof p)
-            ok = !memcmp(magic, "SF10", 4);
+            ok = !memcmp(magic, "SF11", 4);
         else if (ok && size == offsetof(Profile, refit)) {
             // Early SF9 builds omitted HUD offsets. Select the exact prefix
             // before checking its checksum.
@@ -180,7 +185,7 @@ void save_profile(App *a) {
         return;
     uint32_t sum = checksum(&a->p, sizeof a->p);
     bool ok =
-        fwrite("SF10", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+        fwrite("SF11", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) == 0 && ok && replace_file(tmp, path) == 0)
         a->save_error = false;
 }
@@ -255,6 +260,12 @@ bool legacy_profile_test(App *a, const char *path) {
     a->p.hud_y[0] = 900;
     a->p.hud_y[1] = -900;
     a->p.hud_y[2] = 47;
+    for (int i = 0; i < 3; ++i) {
+        a->p.hud_yaw[i] = (int[]){-75, 9, 31}[i];
+        a->p.hud_pitch[i] = (int[]){4, 40, -90}[i];
+        a->p.hud_roll[i] = (int[]){70, -31, -17}[i];
+        a->p.hud_orbit[i] = (int[]){-185, 216, 130}[i];
+    }
     a->p.stock[2] = 8;
     a->p.experience[1] = 35;
     a->p.wrist_mission = 1;
@@ -267,12 +278,22 @@ bool legacy_profile_test(App *a, const char *path) {
     saved.hud_x[1] = 1450;
     saved.hud_y[0] = 850;
     saved.hud_y[1] = -850;
+    saved.hud_yaw[0] = saved.hud_pitch[2] = saved.hud_roll[1] = -30;
+    saved.hud_yaw[2] = saved.hud_pitch[1] = saved.hud_roll[0] = 30;
+    saved.hud_orbit[0] = -180;
+    saved.hud_orbit[1] = 180;
     save_profile(a);
     if (a->save_error)
         return false;
     load_profile(a);
     if (a->save_error || memcmp(&saved, &a->p, sizeof saved))
         return false;
+    if (!load_fixture(a, path, "SF10", offsetof(Profile, hud_yaw)))
+        return false;
+    for (int i = 0; i < 3; ++i)
+        if (a->p.hud_yaw[i] || a->p.hud_pitch[i] || a->p.hud_roll[i] || a->p.hud_orbit[i])
+            return false;
+    a->p = saved;
     const int empty[5][3] = {{0}};
     if (!load_fixture(a, path, "SF9 ", offsetof(Profile, refit)) || a->p.refit[0] ||
         memcmp(a->p.parts, empty, sizeof empty))

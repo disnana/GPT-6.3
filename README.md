@@ -2,9 +2,9 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.4](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.4) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.5](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.5) ・ [日本語の操作ガイド](native/README.md)
 
-[着艦と再出港（19秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.4/docs/native-departure.mp4) ・ [格納庫 C でパーツ交換](docs/native-parts.jpg) ・ [入港補助](docs/native-trim.jpg)
+[着艦と再出港（19秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.5/docs/native-departure.mp4) ・ [格納庫 C でパーツ交換](docs/native-parts.jpg) ・ [入港補助](docs/native-trim.jpg)
 
 [HUD移動と星蝕を見る（8秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-hud.mp4) ・ [自由航行と船内生活を見る（MP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-life.mp4) ・ [操縦席のレーダー](docs/native-radar-bank.jpg) ・ [船窓からの戦闘](docs/native-porthole.jpg)
 
@@ -13,6 +13,7 @@
 - **自由航行** では **B** で他の宙域を選択。方角と距離を見て自分で飛ぶか、セミコロンキーで目的地までの航行と着艦を任せられます。
 - **入港** はリング正面から **W** で進入。係留後は船尾のエアロックを **E** で開き、気圧調整が終わったら **W** で下船します。[食堂](docs/native-diner.jpg)で補給し、[整備ドック](docs/native-drydock.jpg)で自機を見学できます。
 - **出港** は乗船後に振り返り、扉から一歩離れて **E** で閉鎖。密閉後に操縦席で **E** を押し、**W** で係留を解除して発進します。
+- **F6 → F4** で K または F1 を開き、マイナスキーで[各パネルの角度と座席周りの位置](docs/native-hud-orbit.jpg)を調整できます。
 - **Alt + 上端を左ドラッグ** で、[索敵・動力・手元の3枚](docs/native-workspace.jpg)を[好きな位置に移動](docs/native-reposition.jpg)。マイナスキーでポインターを切り替え、離席後も操作できます。
 - **/** を2秒間押して離すと、60 EN を使って[星蝕](docs/native-starfall.jpg)を発動。充填中と発動後4秒間は発電が止まります。
 - ホイールを押し込んでドラッグすると旋回を維持。真上・真下を越えて宙返りできます。**F6 → F4** で下を向くと、[操縦桿・推力レバー・ペダル](docs/native-grips.jpg)を直接操作できます。
@@ -35,7 +36,7 @@
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.4 のセーブ形式は **SF10** です。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。旧データの機体改修は全機 MK 1 から始まります。
+v0.3.5 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 
