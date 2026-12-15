@@ -107,8 +107,10 @@ void orders_key(App *a, SDL_Keycode k) {
         audio_event(SOUND_RETRACT);
         return;
     }
-    if (k == SDLK_r && step == 0 && a->crew.recent[0]) {
-        int code = a->crew.recent[0] - 1;
+    if (!step && (k == SDLK_r || (k >= SDLK_5 && k <= SDLK_7))) {
+        int code = a->crew.recent[k == SDLK_r ? 0 : k - SDLK_5] - 1;
+        if (code < 0)
+            return;
         a->crew.category = code / 10;
         a->crew.choice = code % 10;
         if (a->crew.choice < count(a, a->crew.category))
@@ -135,7 +137,14 @@ void orders_key(App *a, SDL_Keycode k) {
         audio_event(SOUND_ROCKER);
         return;
     }
-    int dir = k == SDLK_UP ? -1 : k == SDLK_DOWN ? 1 : k == SDLK_LEFT ? -1 : k == SDLK_RIGHT ? 1 : 0;
+    if (k == SDLK_UP || k == SDLK_DOWN) {
+        int rows = (n + 1) / 2;
+        int row = (*cursor / 2 + rows + (k == SDLK_UP ? -1 : 1)) % rows;
+        int next = row * 2 + *cursor % 2;
+        *cursor = next < n ? next : n - 1;
+        return;
+    }
+    int dir = k == SDLK_LEFT ? -1 : k == SDLK_RIGHT ? 1 : 0;
     if (dir)
         *cursor = (*cursor + n + dir) % n;
 }
@@ -159,12 +168,7 @@ void orders_mouse(App *a, float x, float y, bool click) {
             if (code < 0)
                 break;
             if (click && x >= 330 + j * 319 && x < 637 + j * 319) {
-                a->crew.category = code / 10;
-                a->crew.choice = code % 10;
-                if (a->crew.choice < count(a, a->crew.category))
-                    a->crew.step = 2;
-                else
-                    a->crew.choice = 0;
+                orders_key(a, SDLK_5 + j);
                 return;
             }
         }
@@ -216,6 +220,11 @@ void orders_draw(const App *a) {
                               : i  ? crew_owner(a, i - 1)
                                    : L("艦載 AI と雇用乗員", "AI and hired crew");
             text(x + 64, y + 55, 16, DIM, sub);
+            if (!step && i) {
+                const char *state =
+                    recipients(a, i) ? order_name(i - 1, a->crew.directive[i - 1]) : L("手動", "Manual");
+                text(x + 432 - measure(16, state), y + 55, 16, AQUA, state);
+            }
         }
         if (!step) {
             text(330, 529, 18, AQUA,
@@ -230,7 +239,8 @@ void orders_draw(const App *a) {
                 }
                 float x = 330 + 319 * i;
                 box(x, 588, 307, 91, 0x15354aff);
-                text(x + 17, 600, 17, AQUA, categories[code / 10][english]);
+                text(x + 17, 600, 17, GOLD, (const char *[]){"5", "6", "7"}[i]);
+                text(x + 48, 600, 17, AQUA, categories[code / 10][english]);
                 text(x + 17, 630, 21, WHITE, name(&list[code / 10][code % 10]));
             }
         }
@@ -290,5 +300,12 @@ int orders_test(void) {
     if (!a.crew.orders || a.crew.step != 2 || a.crew.directive[2])
         return 1;
     orders_key(&a, SDLK_RETURN);
-    return a.crew.orders || a.crew.directive[2] != AI_COOL;
+    if (a.crew.orders || a.crew.directive[2] != AI_COOL)
+        return 1;
+    orders_key(&a, SDLK_9);
+    orders_key(&a, SDLK_DOWN);
+    if (a.crew.category != 2)
+        return 1;
+    orders_key(&a, SDLK_6);
+    return a.crew.step != 2 || a.crew.category != 0 || a.crew.choice != 2 || a.crew.directive[2] != AI_COOL;
 }

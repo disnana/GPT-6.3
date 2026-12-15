@@ -314,6 +314,8 @@ static Input sample(App *a, float mx, float my, float dt) {
                 k[SDL_SCANCODE_PAGEUP] - k[SDL_SCANCODE_PAGEDOWN],
                 k[SDL_SCANCODE_Q] - k[SDL_SCANCODE_E],
                 k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]};
+    if (a->crew.orders)
+        in.turn = in.lift = 0;
     return in;
 }
 static void pilot(App *a) {
@@ -760,6 +762,19 @@ static bool gallery(App *a) {
         return false;
     command(&team, SDLK_RETURN);
     if (team.crew.directive[2] != 3 || team.crew.orders)
+        return false;
+    command(&team, SDLK_9);
+    command(&team, SDLK_4);
+    command(&team, SDLK_3);
+    command(&team, SDLK_RETURN);
+    command(&team, SDLK_9);
+    command(&team, SDLK_1);
+    command(&team, SDLK_1);
+    command(&team, SDLK_RETURN);
+    command(&team, SDLK_9);
+    command(&team, SDLK_7);
+    command(&team, SDLK_RETURN);
+    if (team.crew.directive[2] != 3)
         return false;
     command(&team, SDLK_9);
     if (!frame(&team, "order-list.ppm"))
@@ -1233,7 +1248,8 @@ int main(int argc, char **argv) {
                 break;
             case SDL_MOUSEWHEEL:
                 if (a.crew.open || a.crew.orders) {
-                    command(&a, e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
+                    command(&a, a.crew.orders ? (e.wheel.y > 0 ? SDLK_LEFT : SDLK_RIGHT)
+                                              : (e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN));
                     break;
                 }
                 if (a.page == FLIGHT && !a.op && !a.walk.active && a.free_look && a.p.view == 1)
