@@ -2,6 +2,8 @@
 
 ## ネイティブ移植版
 
+v0.3.13 は SF12 継続。係留時は berth_pose で位置・姿勢・僚機の待機隊形を確定。HOME からの船内散策では描画用コピーだけに適用。moored_gallery でアンブラの F1 → F10 のドック姿勢・視差と配置調整を検査。ポインターの自動表示と console_editing は別。
+
 v0.3.12 は SF12。Profile の末尾に家具配置・格納庫・拿捕船体・予備部品を追加。SF11 は offsetof(Profile, furniture) まで読み込む。life.c の食事・仮眠・娯楽と crew_ai.c の当直はゲーム内時間を使う。carrier.c は母船格納庫。格納中の僚機は同じスロットのまま hangar_hp に耐久を退避し、帰投・発進は退室後も ops.c で進行。F1 通信は wrist.c、拿捕と復元は recovery.c。main.c の onboard_gallery で一連の操作を確認。CI は Windows・Linux で150場面。
 
 v0.3.11 は voyage.c の prepare_berth → plan_departure → clear_berth で自動出港。main.c の departure_test で着席・離席、通常・超光速、係留・停船を検証。wake.left は復帰演出の残り時間。sim.rs と star.h の Game.wreck は撃破イベントで、ops.c から recovery_tick を呼び、宙賊のスロット再利用前に消費する。回収素材は航行ごとの一時在庫。製造済み補給品のみ Profile に保存。SF11 で parts の範囲を 0..3 に拡張したため、3 を装備したまま旧版に戻さない。residence.c は母港 D → H。Windows / Linux で make check と --capture を実施する。

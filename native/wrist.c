@@ -341,7 +341,8 @@ static void berth_manifest(const App *a) {
     snprintf(buf, sizeof buf, "%d CR", p->credits);
     field(439 - measure(24, buf), 58, 24, 201, AMBER, buf);
     field(21, 100, 23, 231, CYAN, ports[departure_port(a)][english]);
-    const char *berth = w->station ? L("係留中   港内", "MOORED   PORT") : L("係留中   船内", "MOORED   SHIP");
+    const char *berth = w->station ? L("係留中   港内", "MOORED   PORT") :
+                        w->active ? L("係留中   船内", "MOORED   SHIP") : L("係留中   操縦席", "MOORED   HELM");
     field(439 - measure(20, berth), 103, 20, 174, WHITE, berth);
 
     bool closed = hatch_sealed(a);
@@ -368,6 +369,7 @@ static void berth_manifest(const App *a) {
                        : w->station ? (open ? L("W   乗船", "W   Board ship")
                                             : L("連絡口で E   開放", "E   Open at the airlock"))
                        : open ? L("船尾で E   閉鎖", "E   Seal at the aft hatch")
+                       : preflight(a) && !w->active ? L("B  目的港   W  発進   F10  船内", "B  Port   W  Launch   F10  Deck")
                        : preflight(a) ? L("B   目的港      ;   自動出港", "B   Port      ;   Auto launch")
                                      : L("操縦席で E   発進準備", "E   Take seat at helm");
     field(96, 194, 20, 336, WHITE, hint);

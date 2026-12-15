@@ -105,11 +105,7 @@ void prepare_berth(App *a) {
     a->voyage = plan;
     a->console = panels;
     a->mission = port;
-    a->g.pos = berth_center(a);
-    a->market.previous = a->g.pos;
-    a->market.moored = true;
-    a->g.yaw = atan2f(-a->g.pos.x, -a->g.pos.z);
-    a->g.pitch = atan2f(-a->g.pos.y, hypotf(a->g.pos.x, a->g.pos.z));
+    berth_pose(a);
 }
 
 void clear_berth(App *a) {
@@ -152,7 +148,7 @@ static bool plan_departure(App *a, SDL_Keycode key) {
         v->departing = true;
         a->suppress_click = true;
         a->wait_throttle_release = false;
-        a->console.latched = false;
+        a->console.layout = a->console.latched = false;
         a->walk.active = false;
         launch_tick(a, (Input){.throttle = 1}, .001f);
         if (deck.active) {

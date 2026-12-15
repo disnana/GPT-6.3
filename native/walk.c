@@ -284,6 +284,7 @@ void walk_key(App *a, SDL_Keycode key) {
             console_key(a, SDLK_F1);
         a->console.front = 3;
         a->console.latched = true;
+        a->console.layout = false;
     } else if (c->op == 7) {
         market_key(a, SDLK_p);
     }
@@ -293,11 +294,35 @@ static void center(float x, float y, int size, Color color, const char *s) {
     text(x - measure(size, s) * .5f, y, size, color, s);
 }
 
+// Measure the whole wearable (including the negative-v departure sheet) with
+// the same transform as rendering and picking. Discard the two probe triangles.
+static bool map_obstructed(const App *a) {
+    if (a->console.travel[2] <= 0 || a->crew.open || a->crew.orders || a->aboard)
+        return false;
+    int first = used;
+    float extra = wrist_height(a);
+    box(0, -extra, 460, 260 + extra, WHITE);
+    glass_project(a, 2, first);
+    float right = 0, top = 900;
+    for (int i = first; i < used; ++i) {
+        right = fmaxf(right, batch[i].x);
+        top = fminf(top, batch[i].y);
+    }
+    used = first;
+    // Leave clearance for labels and the glowing rim.
+    return right > 1304 && top < 300;
+}
+
 static void plan(const App *a, const Console *selected) {
     const Walk *w = &a->walk;
+    const bool move = map_obstructed(a), berth = w->docked && !w->station;
+    // Keep the berth map under the deck status. In space and at the
+    // station this column belongs to engineering and the market.
+    const float cx = move ? (berth ? 164 : 552) : 1438;
+    const float top = move ? (berth ? 134 : 300) : 38;
+    box(cx - 118, top, 236, 220, INK);
     if (w->station && w->z > 10.45f) {
-        const float k = 5.25f, cx = 1438, cy = 295;
-        box(1320, 38, 236, 220, INK);
+        const float k = 5.25f, cy = top + 257;
         box(cx - 13*k, cy - 43*k, 26*k, 20*k, 0x16405aef);
         box(cx - 3*k, cy - 23*k, 6*k, 13*k, 0x215575ef);
         for (int i = 9; i < (int)SDL_arraysize(consoles); i++) {
@@ -306,15 +331,14 @@ static void plan(const App *a, const Console *selected) {
             disk(cx + k*c->x, cy - k*c->z, 3, tint);
             center(cx + k*c->x, cy - k*c->z - 22, 14, tint, L(c->jp, c->en));
         }
-        center(cx, 235, 14, GOLD, L("↓   港・自機", "↓   Ship"));
+        center(cx, top + 197, 14, GOLD, L("↓   港・自機", "↓   Ship"));
         float x = cx + w->x*k, y = cy - w->z*k, u = sinf(w->yaw), v = cosf(w->yaw);
         tri(x + 9*u, y - 9*v, x - 4*u + 4*v, y + 4*v + 4*u, x - 4*u - 4*v, y + 4*v - 4*u, AQUA);
         return;
     }
     float extra = w->station ? 0 : deck_extension(a->p.model);
-    const float cx = 1438, k = w->station ? 8.f : 170.f / (10 + extra), cy = 148 - extra * .5f * k;
+    const float k = w->station ? 8.f : 170.f / (10 + extra), cy = top + 110 - extra * .5f * k;
     float x = (w->station ? 8.f : 3.2f) * k, y = (w->station ? 11.f : 5.f) * k;
-    box(1320, 38, 236, 220, INK);
     box(cx - x, cy - y, 2 * x, 2 * y, 0x133554b0);
     box(cx - x, cy - y, 2 * x, 1, DIM);
     box(cx - x, cy + y, 2 * x, 1, DIM);
@@ -339,9 +363,9 @@ static void plan(const App *a, const Console *selected) {
             center(px, py + (c->z > 0 ? -23 : 4), 14, ink, name);
     }
     if (w->station) {
-        center(cx, 38, 14, GOLD, L("↑ 展望デッキ", "↑ Skywalk"));
-        disk(1495, 75, 3.5f, AQUA);
-        text(1501, 63, 14, AQUA, L("ドック", "Dock"));
+        center(cx, top, 14, GOLD, L("↑ 展望デッキ", "↑ Skywalk"));
+        disk(cx + 57, top + 37, 3.5f, AQUA);
+        text(cx + 63, top + 25, 14, AQUA, L("ドック", "Dock"));
     }
     if (!w->station) {
         float aft = cy + 4.73f * k;
@@ -432,6 +456,8 @@ void walk_hud(App *a) {
     }
     if (!w->station)
         quarters_hud(a);
+    if (console_editing(a))
+        return;
     const char *help =
         w->station
             ? L("WASD   移動     Shift   走る     Ctrl   拡大     F10   自機を向く    ESC   メニュー     E   扉を操作     W   乗船",
@@ -465,6 +491,16 @@ int walk_test(void) {
         return 1;
     App a = {.preview = true, .page = HOME};
     Walk *w = &a.walk;
+    w->active = w->docked = true;
+    a.console.travel[2] = 1;
+    int first = used;
+    glass_move(&a, 2, 230, -240, 1330, 90);
+    if (!map_obstructed(&a) || used != first)
+        return 1;
+    glass_move(&a, 2, 230, -240, 600, 90);
+    if (map_obstructed(&a) || used != first)
+        return 1;
+    a = (App){.preview = true, .page = HOME};
     for (int i = 0; i < 5; i++) {
         a.p.model = i;
         float extra = deck_extension(i);

@@ -72,6 +72,7 @@ typedef struct {
     float travel[3], spring;
     int drag, front;
     float grab_u, grab_v;
+    bool layout, alt;
     bool pointer, latched, wrist_auto, wrist_manual, operations, recovery, link;
 } ConsoleState;
 typedef struct {
@@ -212,6 +213,7 @@ void console_tick(App *, float);
 bool console_key(App *, SDL_Keycode);
 SDL_Keycode console_hit(App *, float, float);
 void console_draw(const App *);
+bool console_editing(const App *);
 void console_toolbar(const App *);
 void repeater_draw(const App *);
 void scope_draw(const App *, float, float);

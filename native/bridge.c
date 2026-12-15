@@ -48,7 +48,7 @@ static void speed(const Game *g, bool dock) {
     snprintf(label, sizeof label, "%.0f", v);
     text(573 - measure(106, label), 0, 106, INK, label);
     line(21, 119, 577, 119, 4, GRID);
-    text(19, 143, 42, AMBER, english ? "BOOST" : "推進");
+    text(19, 143, 42, AMBER, english ? "BOOST" : "加速残量");
     tape(206, 150, 377, 32, dock ? 100 : g->boost, AMBER);
 }
 
@@ -94,7 +94,7 @@ static void attitude(const Game *g, bool dock) {
 
 static void power(const App *a) {
     const Game *g = &a->g;
-    bool dock = a->walk.docked;
+    bool dock = a->page != FLIGHT && a->walk.docked;
     for (int i = 0; i < 2; i++) {
         float v = dock ? (i ? 0 : 100) : (i ? g->heat : g->energy);
         float y = 9 + 65 * i;
@@ -152,7 +152,7 @@ static void scope(const Game *g, bool dock) {
 
 void bridge_panel(const App *a, int id) {
     box(0, 0, 599, 219, BG);
-    bool dock = a->walk.docked;
+    bool dock = a->page != FLIGHT && a->walk.docked;
     switch (id) {
     case 0:
         integrity(&a->g, dock);
@@ -167,7 +167,7 @@ void bridge_panel(const App *a, int id) {
         power(a);
         break;
     case 4:
-        scope(&a->g, dock);
+        scope(&a->g, dock || a->market.moored);
         break;
     }
 }

@@ -86,6 +86,7 @@ static void command(App *a, SDL_Keycode key) {
         }
         if (!(a->console.mask & 4))
             console_key(a, SDLK_F1);
+        a->console.layout = false;
         a->console.latched = true;
         return;
     }
@@ -120,6 +121,7 @@ static void command(App *a, SDL_Keycode key) {
     if (preflight(a)) {
         if (key == SDLK_F1 || key == SDLK_DELETE) {
             console_key(a, key);
+            a->console.layout = false;
             a->console.latched = (a->console.mask & 4) != 0;
             return;
         }
@@ -822,7 +824,8 @@ static void flight_view(App *a) {
     }
     bool bay = a->market.moored || a->market.clamp_time > 0 || a->market.outbound > 0;
     if (bay) {
-        camera = *a;
+        if (scene == a)
+            camera = *a;
         camera.p.view = 1;
         scene = &camera;
     }
@@ -886,6 +889,7 @@ static void flight_view(App *a) {
 }
 static bool frame(App *a, const char *path) {
     mesh_count = 0;
+    dock_frame = (DockFrame){0};
     detailed = a->p.detailed;
     a->g.focal = focal_length(&a->p);
     used = 0;
@@ -893,6 +897,8 @@ static bool frame(App *a, const char *path) {
     draw_glow(a->p.glow * .25f);
     gpu_settings(a->p.vsync, a->p.aa);
     bool walking = a->walk.active && !a->op;
+    bool exterior = walking && !a->aboard && !a->walk.station && !a->walk.yard &&
+                    (!a->walk.docked || a->page == HOME || a->market.moored);
     float deckYaw = 0, deckPitch = 0, deckBank = 0;
     if (walking)
         a->g.focal *= 1 + a->walk.zoom;
@@ -916,8 +922,18 @@ static bool frame(App *a, const char *path) {
     else if (walking && a->walk.yard)
         yard_draw(a);
     else if (walking) {
-        if (!a->walk.docked) {
+        if (exterior) {
             App window = *a;
+            // Port walks have no live sortie. Build a view without starting one.
+            if (a->page == HOME) {
+                window.mode = 0;
+                window.mission = a->p.port;
+                window.g = (Game){.focal = a->g.focal, .model = a->p.model, .target = -1};
+                window.market = (marketState){0};
+                memset(&window.recovery, 0, sizeof window.recovery);
+                fleet_start(&window);
+                berth_pose(&window);
+            }
             window.p.view = 1;
             deck_camera(&window.g, a->walk.x, a->walk.z, a->walk.yaw, a->walk.pitch);
             deckYaw = window.g.yaw;
@@ -925,9 +941,8 @@ static bool frame(App *a, const char *path) {
             deckBank = window.g.bank;
             market_field(&window);
             playfield(&window);
-            if (a->market.outbound || a->market.clamp_time || a->market.approach)
-                corridor_draw(&window);
-            if (cosf(a->walk.yaw) > .5f)
+            corridor_draw(&window);
+            if (!a->walk.docked && cosf(a->walk.yaw) > .5f)
                 module_fx(&window);
         }
         draw_room(a);
@@ -939,7 +954,7 @@ static bool frame(App *a, const char *path) {
         if (preflight(a) && !(a->console.mask & 4)) {
             box(46, 395, 368, 36, 0x021322df);
             text(65, 401, 17, 0x79ffffff, english ? "F1   Departure plan" : "F1   出港計画・自動出港");
-        } else if (a->walk.docked && a->cruising) {
+        } else if (a->walk.docked && a->cruising && !preflight(a)) {
             box(46, 395, 368, 36, 0x021322df);
             text(65, 401, 17, 0x79ffffff,
                  english ? "N    Free flight / Star chart" : "N    星図から別の港へ");
@@ -988,7 +1003,7 @@ static bool frame(App *a, const char *path) {
     } else if (walking) {
         yaw = (a->walk.docked ? 3.14159265f : a->g.yaw) + a->walk.yaw + (a->walk.station ? 3.14159265f : 0);
         pitch = (a->walk.docked ? 0 : a->g.pitch) + a->walk.pitch;
-        if (!a->walk.docked) {
+        if (exterior) {
             yaw = deckYaw;
             pitch = deckPitch;
         }
@@ -1017,7 +1032,7 @@ static bool frame(App *a, const char *path) {
                            : live || walking         ? 1 + a->mission + deep
                                                      : 0,
                            a->p.quality * (detailed ? 1 - a->budget_scale : 1), a->p.glow * .25f,
-                           walking ? (a->walk.docked ? 0 : deckBank) : bank,
+                           walking ? (exterior ? deckBank : 0) : bank,
                            live || walking || a->residence ? a->g.focal : 730, detailed,
                            a->walk.station ? -a->walk.x : a->walk.x,
                            a->walk.station ? -15.9f - a->walk.z : a->walk.z,
@@ -1461,6 +1476,7 @@ static bool gallery(App *a) {
             App layout = desk;
             command(&layout, SDLK_F4);
             layout.helm.hand = true;
+            layout.console.layout = true;
             if (!console_grab(&layout, 220, 838, false))
                 return false;
             float track[] = {459, 785, 1037, 1170};
@@ -2613,7 +2629,47 @@ static bool onboard_gallery(void) {
     return a.p.count == 3 && a.p.prizes == 1 && a.p.spares == 5;
 }
 
+static bool moored_gallery(void) {
+    App bay = {.preview = true};
+    load_profile(&bay);
+    bay.p.detailed = 2;
+    bay.p.owned = 31;
+    bay.p.model = 4;
+    bay.p.refit[4] = 3;
+    bay.p.port = 2;
+    bay.p.staff = 7;
+    bay.p.seat[0] = bay.p.seat[1] = bay.p.seat[2] = 2;
+    bay.p.credits = 1864450;
+    bay.p.hud_x[2] = 40;
+    bay.p.hud_y[2] = -200;
+    bay.p.count = 120;
+    for (int i = 0; i < bay.p.count; i++)
+        bay.p.wing[i] = (Wing){.model = i % 5, .active = 1, .chips = 1, .parts = 1};
+    command(&bay, SDLK_F1);
+    bay.time += 1;
+    console_tick(&bay, .5f);
+    bay.console.pointer = true;
+    if (!preflight(&bay) || console_editing(&bay) || !frame(&bay, "umbra-seat.ppm"))
+        return false;
+    DockFrame seated = dock_frame;
+    command(&bay, SDLK_F10);
+    bay.console.latched = bay.console.pointer = false;
+    bay.walk.z = 0;
+    if (!bay.walk.active || !bay.walk.docked || !(bay.console.mask & 4) ||
+        console_editing(&bay) || !frame(&bay, "umbra-deck.ppm"))
+        return false;
+    // Forward-facing deck and helm must share dock orientation, with parallax.
+    for (int i = 0; i < 12; i++)
+        if (i % 4 != 3 && fabsf(seated.row[i] - dock_frame.row[i]) > .001f)
+            return false;
+    if (fabsf(seated.row[11] - dock_frame.row[11]) < 2.9f)
+        return false;
+    bay.console.alt = bay.console.pointer = true;
+    return console_editing(&bay) && frame(&bay, "umbra-layout.ppm");
+}
 static int capture(App *a) {
+    if (!moored_gallery())
+        return 1;
     if (!onboard_gallery())
         return 1;
     if (!command_gallery())
@@ -3153,7 +3209,7 @@ int main(int argc, char **argv) {
                 break;
             case SDL_WINDOWEVENT:
                 if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-                    alt = a.console.latched = false;
+                    alt = a.console.alt = a.console.layout = a.console.latched = false;
                     console_drop(&a);
                     a.grip = 0;
                 }
@@ -3168,16 +3224,16 @@ int main(int argc, char **argv) {
                 }
                 break;
             case SDL_KEYUP:
-                alt = e.key.keysym.mod & KMOD_ALT;
+                a.console.alt = alt = e.key.keysym.mod & KMOD_ALT;
                 if (e.key.keysym.sym >= SDLK_1 && e.key.keysym.sym <= SDLK_4)
                     a.arsenal.held &= ~(1 << (e.key.keysym.sym - SDLK_1));
                 break;
             case SDL_KEYDOWN:
                 if (e.key.repeat)
                     break;
-                alt = e.key.keysym.mod & KMOD_ALT;
+                a.console.alt = alt = e.key.keysym.mod & KMOD_ALT;
                 if (e.key.keysym.sym == SDLK_MINUS && pointer_allowed(&a)) {
-                    a.console.latched = !a.console.latched;
+                    a.console.latched = a.console.layout = !a.console.layout;
                     if (!a.console.latched)
                         console_drop(&a);
                     mx = my = 0;
@@ -3303,7 +3359,9 @@ int main(int argc, char **argv) {
             if (was_menu != (a.crew.open || a.crew.orders) || before != a.page ||
                 was_walking != a.walk.active || was_hand != hand_view(&a) || before_op != a.op) {
                 console_drop(&a);
-                a.console.latched = false;
+                a.console.layout = false;
+                if (!(before == HOME && preflight(&a) && (a.console.mask & 4)))
+                    a.console.latched = false;
                 a.grip = 0;
                 a.mouse_stick = (MouseStick){0};
                 a.arsenal.held = a.arsenal.tapped = 0;
@@ -3316,8 +3374,9 @@ int main(int argc, char **argv) {
             SDL_Delay(80);
             continue;
         }
+        a.console.alt = alt;
         if (!pointer_allowed(&a)) {
-            a.console.latched = false;
+            a.console.layout = a.console.latched = false;
             console_drop(&a);
         } else if (a.console.drag && !(SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK))
             console_drop(&a);

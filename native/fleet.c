@@ -730,6 +730,51 @@ void fleet_start(App *a) {
     for (int i = 0; i < g->unit_count; i++)
         a->attitude[i] = (struct Attitude){.yaw = g->units[i].kind <= 1 ? 3.14159265f : 0, .power = .4f};
 }
+
+// Local berth frame: the centreline points out of the launch aperture.
+// Resolve all offsets once at mooring. Ordinary flight always belongs to
+// the simulation, including the first frame after the catapult releases.
+static Vec holding_point(Vec origin, Vec right, Vec up, Vec forward, float x, float y, float z) {
+    return (Vec){origin.x + x * right.x + y * up.x + z * forward.x,
+                 origin.y + x * right.y + y * up.y + z * forward.y,
+                 origin.z + x * right.z + y * up.z + z * forward.z};
+}
+
+void fleet_hold(App *a) {
+    if (!a->market.moored)
+        return;
+    Vec port = berth_center(a);
+    float yaw = atan2f(-port.x, -port.z), pitch = atan2f(-port.y, hypotf(port.x, port.z));
+    float c = cosf(yaw), s = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+    Vec right = {c, 0, -s}, up = {-s * sp, cp, -c * sp}, forward = {s * cp, sp, c * cp};
+    if (a->p.carrier)
+        a->market.carrier = holding_point(port, right, up, forward, -210, 15, 130);
+
+    // Five staggered rings hold 16 + 20 + 24 + 28 + 32 escorts. Alternate
+    // port/starboard in the same order as Rust's wing ranks, then above
+    // and below the horizon. Even the first two wingmen flank the exit.
+    int tier = 0, capacity = 16, slot = 0;
+    for (int i = 0; i < a->g.unit_count; i++) {
+        Unit *u = &a->g.units[i];
+        if (u->kind != 2 || u->hp <= 0)
+            continue;
+        float angle = (slot / 4 + .5f) * 6.2831853f / capacity;
+        float radius = 178 + 61 * tier;
+        float x = (slot & 1 ? 1 : -1) * radius * cosf(angle);
+        float y = (slot & 2 ? -1 : 1) * radius * sinf(angle);
+        float z = 540 - 35 * tier + 10 * sinf(angle * 4);
+        u->pos = holding_point(port, right, up, forward, x, y, z);
+        u->vel = (Vec){0};
+        u->flash = 0;
+        a->attitude[i] = (struct Attitude){.yaw = yaw, .pitch = pitch, .power = .12f};
+        if (++slot == capacity) {
+            slot = 0;
+            tier++;
+            capacity += 4;
+        }
+    }
+}
+
 void fleet_tick(App *a, Input input, float dt) {
     (void)input;
     const Game *g = &a->g;
@@ -891,8 +936,57 @@ static int batch_test(void) {
     return a.p.count != MAX_WINGS || a.p.credits != saved;
 }
 
+static float separation(Vec p, Vec q) {
+    return hypotf(hypotf(p.x - q.x, p.y - q.y), p.z - q.z);
+}
+
+static int holding_test(void) {
+    App a = {.preview = true};
+    load_profile(&a);
+    a.p.carrier = 1;
+    a.p.count = MAX_WINGS;
+    for (int i = 0; i < MAX_WINGS; i++)
+        a.p.wing[i] = (Wing){.active = 1, .model = i % 5, .chips = 1, .parts = 1};
+    for (int port = 0; port < 3; port++) {
+        a.p.port = port;
+        prepare_berth(&a);
+        Vec center = berth_center(&a);
+        float x[MAX_WINGS], y[MAX_WINGS];
+        a.g.focal = 730;
+        if (a.g.unit_count != MAX_WINGS || separation(a.market.carrier, center) > 260)
+            return 1;
+        for (int i = 0; i < a.g.unit_count; i++) {
+            Unit *u = &a.g.units[i];
+            Vec p = u->pos;
+            float z;
+            if (!project(&a.g, p, &x[i], &y[i], &z))
+                return 1;
+            float lateral = hypotf(x[i] - 800, y[i] - 450) * z / a.g.focal;
+            if (!(z > 380 && z < 560 && lateral >= 175) || market_blocked(p, p) ||
+                separation(a.market.carrier, p) < 180 || separation(u->vel, (Vec){0}) > 0)
+                return 1;
+            for (int j = 0; j < i; j++)
+                if (separation(a.g.units[j].pos, p) < 64 || hypotf(x[i] - x[j], y[i] - y[j]) < 90)
+                    return 1;
+        }
+        // Slots on board AEGIS remain reserved. Other scene actors are untouched.
+        a.g.units[0].hp = 0;
+        a.g.units[1].kind = 1;
+        a.g.units[0].pos = a.g.units[1].pos = center;
+        fleet_hold(&a);
+        if (separation(a.g.units[0].pos, center) || separation(a.g.units[1].pos, center))
+            return 1;
+        a.market.moored = false;
+        a.g.units[2].pos = center;
+        fleet_hold(&a);
+        if (separation(a.g.units[2].pos, center))
+            return 1;
+    }
+    return 0;
+}
+
 int fleet_test(void) {
-    if (roster_test() || doctrine_test() || batch_test())
+    if (roster_test() || doctrine_test() || batch_test() || holding_test())
         return 1;
     App a = {.preview = true, .op = 2, .page = HUB};
     load_profile(&a);

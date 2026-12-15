@@ -67,8 +67,10 @@ static int adjustable(const App *a) {
         return a->console.mask & 4;
     return a->console.mask;
 }
-static bool editing(const App *a) {
-    return (a->console.pointer || (a->free_look && a->helm.hand && !a->grip) || a->console.drag > 3) &&
+// F1 may latch the pointer for navigation without entering layout mode.
+// Keep drawing and hit testing in sync, including drags that outlive Alt.
+bool console_editing(const App *a) {
+    return (a->console.alt || a->console.layout || a->console.drag) &&
            (a->walk.active || a->page == FLIGHT) && !a->op && !a->crew.open &&
            !a->crew.orders && !a->cinematic && adjustable(a);
 }
@@ -97,7 +99,7 @@ static void adjust_panel(App *a, int axis, float x) {
     values[axis][i] = value;
 }
 static bool on_toolbar(const App *a, float x, float y) {
-    return editing(a) && x >= 50 && x < 1550 && y >= 797 && y < 894;
+    return console_editing(a) && x >= 50 && x < 1550 && y >= 797 && y < 894;
 }
 static bool toolbar_grab(App *a, float x, float y) {
     if (!on_toolbar(a, x, y))
@@ -128,7 +130,7 @@ static bool toolbar_grab(App *a, float x, float y) {
     return true;
 }
 void console_toolbar(const App *a) {
-    if (!editing(a))
+    if (!console_editing(a))
         return;
     int i = editing_panel(a);
     const Profile *p = &a->p;
@@ -730,6 +732,21 @@ int console_test(void) {
         a.p.hud_roll[2] = 8;
         console_key(&a, SDLK_F1);
         console_tick(&a, .3f);
+        a.console.latched = true;
+        if (console_editing(&a) || toolbar_grab(&a, 1450, 840))
+            return 1;
+        a.console.alt = true;
+        if (!on_toolbar(&a, 1450, 840))
+            return 1;
+        a.console.alt = false;
+        a.console.layout = true;
+        if (!on_toolbar(&a, 1450, 840))
+            return 1;
+        a.console.layout = false;
+        a.console.drag = 3;
+        if (!console_editing(&a))
+            return 1;
+        a.console.drag = 0;
         for (size_t i = 0; i < SDL_arraysize(picks); ++i)
             if (!wrist_click_test(&a, picks[i].u, picks[i].v, picks[i].key))
                 return 1;

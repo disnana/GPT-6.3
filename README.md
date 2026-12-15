@@ -2,7 +2,13 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.12](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.12) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.13](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.13) ・ [日本語の操作ガイド](native/README.md)
+
+係留中も F10 で離席すると、船内の窓から同じドックと待機中の僚機が見えます。出港口を空けるため、僚機は港外に分散します。
+
+F1 で出港計画を開き、B で目的港を選び、セミコロンキーで自動出港します。配置を変えるときは Alt を押しながら見出しをドラッグします。マイナスキーでも配置調整を切り替えられます。船内マップは手元パネルが右上に重なると移動します。
+
+[操縦席](docs/native-umbra-seat.jpg) ・ [離席後](docs/native-umbra-deck.jpg) ・ [配置調整](docs/native-umbra-layout.jpg)
 
 [母船で僚機を帰投・再発進させる映像（音声付き、13.5秒）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.12/docs/native-aegis.mp4)
 
@@ -70,7 +76,7 @@
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.12 は **SF12** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
+v0.3.13 は **SF12** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 

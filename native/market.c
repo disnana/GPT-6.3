@@ -114,6 +114,13 @@ static void align_bay(App *a, float sign) {
     a->g.pitch = atan2f(sign*p.y, hypotf(p.x,p.z));
     a->g.bank = a->g.roll = 0;
 }
+void berth_pose(App *a) {
+    a->g.pos = berth_center(a);
+    a->market.previous = a->g.pos;
+    a->market.moored = true;
+    align_bay(a, -1);
+    fleet_hold(a);
+}
 void launch_tick(App *a, Input in, float dt) {
     marketState *m = &a->market;
     Game *g = &a->g;
@@ -168,8 +175,7 @@ void berth_tick(App *a, float dt) {
     if (t < 1)
         return;
     m->clamp_time = 0;
-    m->moored = true;
-    align_bay(a,-1);
+    berth_pose(a);
     a->stick = (Vec){0};
     a->pedals = 0;
     a->nav = 0;
@@ -197,6 +203,8 @@ void berth_hud(const App *a) {
     const marketState *m = &a->market;
     float d = dist(a->g.pos, haven[a->mission]);
     if (m->moored || m->outbound > 0) {
+        if (m->moored && (a->console.mask & 4))
+            return;
         const char *status = preflight(a)
             ? (english ? "F1   Plan   /   W   Launch   /   F10   Deck" : "F1   出港計画     W   手動発進     F10   船内")
             : m->moored

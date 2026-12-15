@@ -63,6 +63,8 @@ void interdict_tick(App *, Input, float);
 void interdict_hud(App *);
 int interdict_test(void);
 OPS_API(fleet);
+void fleet_hold(App *);
+void berth_pose(App *);
 OPS_API(career);
 OPS_API(market);
 void auto_key(App *);
