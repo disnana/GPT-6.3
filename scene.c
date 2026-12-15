@@ -4,6 +4,7 @@
 static RenderTexture2D frame, glow[2], shadow;
 static Shader world, sky, post;
 static int shadowReady;
+static bool basic;
 static V last;
 static float running;
 static Vector3 point(V p, float y) { return (Vector3){p.x, y, p.z}; }
@@ -15,7 +16,29 @@ static void integer(Shader sh, const char *key, int v) {
   SetShaderValue(sh, GetShaderLocation(sh, key), &v, SHADER_UNIFORM_INT);
 }
 
+// raylib can return either program 0 (compile failure) or its stock
+// program (link failure). Neither has the custom uniform layout.
+static bool custom(Shader shader) {
+  return IsShaderValid(shader) && shader.id != rlGetShaderIdDefault();
+}
+
 void scene_init(int width, int height) {
+  basic = true;
+  if (safe_mode) {
+    TraceLog(LOG_INFO, "Basic renderer / safe mode");
+    return;
+  }
+  sky = LoadShaderFromMemory(NULL, (const char *)sky_code);
+  world = LoadShaderFromMemory((const char *)vertex, (const char *)material);
+  post = LoadShaderFromMemory(NULL, (const char *)post_code);
+  if (!custom(world) || !custom(sky) || !custom(post)) {
+    TraceLog(LOG_WARNING,
+             "Basic renderer / shader failure (world %u, sky %u, post %u)",
+             world.id, sky.id, post.id);
+    return;
+  }
+  basic = false;
+  TraceLog(LOG_INFO, "Custom renderer ready");
   frame = LoadRenderTexture(width, height);
   SetTextureFilter(frame.texture, TEXTURE_FILTER_BILINEAR);
   for (int i = 0; i < 2; i++) {
@@ -23,11 +46,7 @@ void scene_init(int width, int height) {
     SetTextureFilter(glow[i].texture, TEXTURE_FILTER_BILINEAR);
     SetTextureWrap(glow[i].texture, TEXTURE_WRAP_CLAMP);
   }
-  sky = LoadShaderFromMemory(NULL, (const char *)sky_code);
-  world = LoadShaderFromMemory((const char *)vertex, (const char *)material);
-  post = LoadShaderFromMemory(NULL, (const char *)post_code);
-  if (!safe_mode)
-    shadow.id = rlLoadFramebuffer();
+  shadow.id = rlLoadFramebuffer();
   if (shadow.id) {
     shadow.texture.width = shadow.texture.height = 1536;
     rlEnableFramebuffer(shadow.id);
@@ -43,9 +62,15 @@ void scene_init(int width, int height) {
 }
 
 void scene_close(void) {
-  UnloadShader(post);
-  UnloadShader(world);
-  UnloadShader(sky);
+  if (custom(post))
+    UnloadShader(post);
+  if (custom(world))
+    UnloadShader(world);
+  if (custom(sky))
+    UnloadShader(sky);
+  post = world = sky = (Shader){0};
+  if (basic)
+    return;
   UnloadRenderTexture(frame);
   for (int i = 0; i < 2; i++)
     UnloadRenderTexture(glow[i]);
@@ -212,6 +237,21 @@ V scene_draw(Game *g, float t, int title, Vector2 mouse) {
                 ? 1.f
                 : running * .82f;
   last = g->hero.p;
+  if (basic) {
+    // Direct to the window. No custom programs, auxiliary textures or FBOs.
+    int w = GetScreenWidth(), h = GetScreenHeight();
+    DrawRectangleGradientV(0, 0, w, h, (Color){5, 9, 22, 255},
+                           (Color){44, 38, 68, 255});
+    BeginMode3D(cam);
+    models(g, t, title);
+    if (!title && g->phase == 2)
+      placement(g, aim, t);
+    particles(g, t, title);
+    EndMode3D();
+    if (!title)
+      bars(g, cam, w, h);
+    return aim;
+  }
   if (shadowReady) {
     Camera3D light = {
         {-19, 32, 12}, {0, 0, 0}, {0, 1, 0}, 41, CAMERA_ORTHOGRAPHIC};

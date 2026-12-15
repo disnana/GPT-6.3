@@ -144,7 +144,7 @@ static int menus(float t) {
       return 1;
     label(TextFormat("星晶  %d     /     最高討伐数  %d", shards, best), 112,
           837, 22, gold, -1);
-    label("F11    全画面切替     /     0.2.0", 1547, 840, 18, fog, 1);
+    label("F11    全画面切替     /     0.2.1", 1547, 840, 18, fog, 1);
     break;
   }
   case FORGE: {
@@ -440,14 +440,18 @@ int main(int argc, char **argv) {
     return test();
   if (abi() != sizeof(Game))
     return 2;
-  capture = argc > 1 && !strcmp(argv[1], "--capture");
-  safe_mode = argc > 1 && !strcmp(argv[1], "--safe");
+  for (int arg = 1; arg < argc; arg++) {
+    if (!strcmp(argv[arg], "--capture"))
+      capture = 1;
+    if (!strcmp(argv[arg], "--safe"))
+      safe_mode = true;
+  }
 #ifndef _WIN32
   ChangeDirectory(GetApplicationDirectory());
 #endif
   boot_begin();
   SetTraceLogCallback(boot_log);
-  TraceLog(LOG_INFO, "GODBREAK 0.2.0 / startup / safe %d", safe_mode);
+  TraceLog(LOG_INFO, "GODBREAK 0.2.1 / startup / safe %d", safe_mode);
   if (!capture)
     load();
   if (safe_mode)

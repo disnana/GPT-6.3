@@ -16,7 +16,7 @@ float fleck(vec2 p){
     v+=dot(v,v.yzx+19.19);
     return fract((v.x+v.y)*v.z);
 }
-float noise2(vec2 p){
+float basaltNoise(vec2 p){
     vec2 b=floor(p),s=fract(p);
     s=s*s*(3.-2.*s);
     return mix(mix(fleck(b),fleck(b+vec2(1,0)),s.x),
@@ -53,8 +53,8 @@ void main(){
     // Chiselled basalt: mineral veins below the inlaid brass and edge wear.
     if(pos.y<.002 && N.y>.5 && lumin<.46){
         vec2 q=pos.xz+vec2(pos.z*.4,0.);
-        float grain=noise2(q*3.)+.45*noise2(q*13.)+.2*noise2(q*40.);
-        float vein=abs(sin(q.x*2.+grain*2.+noise2(q*.43)*8.));
+        float grain=basaltNoise(q*3.)+.45*basaltNoise(q*13.)+.2*basaltNoise(q*40.);
+        float vein=abs(sin(q.x*2.+grain*2.+basaltNoise(q*.43)*8.));
         c*=.67+.19*grain+.094*exp(-vein*11.);
         c*=1.-.28*smoothstep(.75,.99,max(abs(mod(pos.x,2.)-1.),abs(mod(pos.z,2.)-1.)));
     }
