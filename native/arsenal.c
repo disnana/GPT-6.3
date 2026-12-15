@@ -70,6 +70,16 @@ static void discharge(App *a) {
     notify(a, "連鎖放電");
 }
 
+void link_toggle(App *a, int slot) {
+    int next = a->p.mask ^ (1 << slot);
+    if (!next) {
+        notify(a, "連動する装備を1つ以上選択");
+        return;
+    }
+    a->p.mask = next;
+    a->p.linked = 1;
+}
+
 void arsenal_key(App *a, SDL_Keycode key) {
     if (a->page != FLIGHT || a->g.status)
         return;
@@ -77,16 +87,20 @@ void arsenal_key(App *a, SDL_Keycode key) {
     if (key >= SDLK_1 && key <= SDLK_4) {
         int slot = key - SDLK_1;
         if (SDL_GetModState() & KMOD_ALT) {
-            int next = a->p.mask ^ (1 << slot);
-            if (!next) {
-                notify(a, "連動する装備を1つ以上選択");
-                return;
-            }
-            a->p.mask = next;
-            a->p.linked = 1;
+            link_toggle(a, slot);
+        } else if (s->direct) {
+            s->held |= 1 << slot;
+            s->tapped |= 1 << slot;
+            return;
         } else
             s->selected = slot;
         audio_event(0);
+    } else if (key == SDLK_0) {
+        s->direct = !s->direct;
+        s->held = s->tapped = 0;
+        notify(a, s->direct ? (english ? "1-4   Direct fire" : "1～4   個別射撃")
+                            : (english ? "1-4   Select slot" : "1～4   装備切替"));
+        audio_event(SOUND_ROCKER);
     } else if (key == SDLK_i) {
         a->p.linked = !a->p.linked;
         notify(a, a->p.linked ? "連動射撃　ALT + 1～4 で装備を変更" : "単独射撃");
@@ -113,20 +127,26 @@ void arsenal_input(App *a, Input *in) {
     in->fire = 0;
 }
 
-static int ready(const App *a, float *heat) {
-    const arsenalState *s = &a->arsenal;
-    int mask = a->p.linked ? a->p.mask : 1 << s->selected;
+float link_heat(const App *a, int mask) {
     int count = 0;
     float total = 0;
-    for (int i = 0; i < 4; i++) {
-        if (s->cooldown[i] > 0)
-            mask &= ~(1 << i);
+    for (int i = 0; i < 4; i++)
         if (mask & (1 << i)) {
             total += cost[i][a->p.module[i]];
             count++;
         }
-    }
-    *heat = a->g.overdrive > 0 ? 0 : total * (1 - .05f * (count - 1));
+    return total * (1 - .05f * (count - 1));
+}
+
+static int ready(const App *a, int direct, bool trigger, float *heat) {
+    const arsenalState *s = &a->arsenal;
+    int mask = direct;
+    if (trigger)
+        mask |= a->p.linked ? a->p.mask : 1 << s->selected;
+    for (int i = 0; i < 4; i++)
+        if (s->cooldown[i] > 0)
+            mask &= ~(1 << i);
+    *heat = a->g.overdrive > 0 ? 0 : link_heat(a, mask);
     return mask;
 }
 
@@ -347,9 +367,13 @@ void arsenal_tick(App *a, Input in, float dt) {
         s->jam = false;
         g->fire_cd = 0;
     }
-    if (s->fire && !s->jam && g->fire_cd <= 0) {
+    // Consume short taps even when keydown and keyup arrive in one frame.
+    int direct = s->held | s->tapped;
+    s->tapped = 0;
+    bool trigger = s->fire && g->fire_cd <= 0;
+    if ((trigger || direct) && !s->jam) {
         float heat;
-        int mask = ready(a, &heat);
+        int mask = ready(a, direct, trigger, &heat);
         if (mask) {
             g->victim = -1;
             g->shot = 1;
@@ -361,7 +385,10 @@ void arsenal_tick(App *a, Input in, float dt) {
             }
             g->heat = fminf(100, g->heat + heat);
             s->jam = g->heat >= 100;
-            g->fire_cd = s->jam ? 1.45f : (g->overdrive > 0 ? .055f : g->counter > 0 ? .070f : .105f);
+            if (s->jam)
+                g->fire_cd = 1.45f;
+            else if (trigger && (mask & (a->p.linked ? a->p.mask : 1 << s->selected)))
+                g->fire_cd = g->overdrive > 0 ? .055f : g->counter > 0 ? .070f : .105f;
         }
     }
     s->fire = false;
@@ -462,12 +489,30 @@ void arsenal_hud(App *a) {
     effects(g, s);
     if (a->console.travel[0] || a->console.travel[1])
         return;
+    if (s->direct) {
+        float x = a->p.view == 1 && a->p.detailed ? 55 : 18;
+        float y = a->p.view == 1 && a->p.detailed ? (wrist_mission_active(a) ? 133 : 592) : 732;
+        box(x, y, 374, 34, 0x031123de);
+        text(x + 12, y + 6, 16, cyan, english ? "0   DIRECT" : "0   個別射撃");
+        for (int i = 0; i < 4; i++) {
+            char id[8];
+            snprintf(id, sizeof id, "%d", i + 1);
+            float left = x + 127 + 60 * i;
+            box(left, y + 5, 50, 24, (s->held & (1 << i)) ? 0x327278ff : 0x163044ff);
+            text(left + 20, y + 6, 16, s->jam ? amber : s->cooldown[i] > 0 ? 0x92a5bbff : white, id);
+            box(left, y + 28, 50 * (1 - s->cooldown[i] / period[i]), 2, tint[i]);
+        }
+    }
     if (a->p.view == 1 && a->p.detailed) {
-        char line[92];
+        char line[92], group[24];
+        int mask = a->p.mask;
+        snprintf(group, sizeof group, english ? "LINK %c%c%c%c" : "連動 %c%c%c%c", mask & 1 ? '1' : '-',
+                 mask & 2 ? '2' : '-', mask & 4 ? '3' : '-', mask & 8 ? '4' : '-');
         snprintf(line, sizeof line,
                  english ? "%s    /    HEAT  %.0f%%    /    ARC  %.0f%%"
                          : "%s    /    熱量  %.0f%%    /    放電  %.0f%%",
-                 module_name(s->selected, a->p.module[s->selected]), g->heat, s->charge);
+                 a->p.linked ? group : module_name(s->selected, a->p.module[s->selected]), g->heat,
+                 s->charge);
         float y = wrist_mission_active(a) ? 96 : 555;
         box(55, y, 374, 37, 0x031123de);
         text(68, y + 7, 17, g->heat > 80 ? amber : cyan, line);
@@ -476,7 +521,7 @@ void arsenal_hud(App *a) {
     char buf[128];
     box(18, 767, 440, 115, 0x031123de);
     float heat;
-    ready(a, &heat);
+    ready(a, s->held, true, &heat);
     snprintf(buf, sizeof buf, "I   %s    /    ALT + 1～4    /    次弾熱  %.0f%%",
              a->p.linked ? "連動" : "単独", g->heat + heat);
     text(28, 774, 16, g->heat + heat >= 100 ? 0xff6955ff : cyan, buf);
@@ -597,8 +642,38 @@ static int linked_test(void) {
     return 0;
 }
 
+static int direct_test(void) {
+    App a = {.preview = true, .page = FLIGHT};
+    arsenal_start(&a);
+    arsenal_key(&a, SDLK_0);
+    a.arsenal.fire = true;
+    arsenal_tick(&a, (Input){0}, .01f);
+    float cd = a.g.fire_cd;
+    arsenal_key(&a, SDLK_3);
+    a.arsenal.held = 0;
+    arsenal_tick(&a, (Input){0}, .01f);
+    if (cd <= 0 || a.g.fire_cd != cd || a.arsenal.cooldown[2] != period[2] || a.arsenal.selected ||
+        a.arsenal.tapped)
+        return 1;
+    arsenal_key(&a, SDLK_0);
+    arsenal_key(&a, SDLK_2);
+    if (a.arsenal.selected != 1 || a.arsenal.held)
+        return 1;
+    arsenal_start(&a);
+    a.g = (Game){0};
+    arsenal_key(&a, SDLK_0);
+    arsenal_key(&a, SDLK_1);
+    arsenal_key(&a, SDLK_2);
+    a.arsenal.fire = true;
+    arsenal_tick(&a, (Input){0}, .01f);
+    if (fabsf(a.g.heat - link_heat(&a, 3)) > .001f)
+        return 1;
+    arsenal_tick(&a, (Input){0}, .12f);
+    return a.arsenal.cooldown[0] != period[0] || a.arsenal.cooldown[1] >= period[1];
+}
+
 int arsenal_test(void) {
-    if (module_test() || linked_test())
+    if (module_test() || linked_test() || direct_test())
         return 1;
     App a = {.page = FLIGHT, .preview = true};
     a.g.unit_count = 6;

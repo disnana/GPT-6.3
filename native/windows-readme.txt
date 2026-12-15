@@ -7,6 +7,8 @@ ZIP 全体を展開して starfall.exe を起動してください。初回起�
 既に開発版で遊んでいる場合は、事前にセーブをバックアップしてください。
 
 矢印と Enter で選択、Esc で戻る。格納庫の Tab で機体サイズを比較。
+母港で E → Tab で装備変更。I で連動射撃を切替。飛行中は Alt + 1～4 で連動枠を指定。
+飛行中に 0 で 1～4 を個別射撃に切替。左クリックとの併用、同時押し、長押しに対応。
 F2 設定 / F3 言語 / F11 全画面 / F10 船内を歩く
 徒歩では WASD で移動、Shift でダッシュ、Ctrl で拡大、E で端末を操作。
 飛行時はマウスで旋回、W/S で加減速、左クリックで射撃、Tab で目標切り替え。
@@ -16,6 +18,8 @@ Backspace → 1 → Enter で戦術・機関を AI に委任できます。
 Extract the entire ZIP before launching starfall.exe. Windows 10/11 x64
 and a Vulkan-capable graphics driver are required. F3 switches to English.
 Use F2 for settings, F6 for cockpit view and F10 for deck exploration.
+E then Tab at home opens loadout. I toggles linked fire. Alt + 1-4 edits the group in flight.
+In flight, 0 toggles direct fire on 1-4. Hold multiple keys alongside the left mouse button.
 Walk with WASD, hold Shift to sprint, Ctrl to zoom and E to interact.
 Back up existing development saves in %APPDATA%\Starfall\Native before playing.
 

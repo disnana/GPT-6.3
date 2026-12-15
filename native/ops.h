@@ -44,6 +44,8 @@ OPS_API(career);
 OPS_API(market);
 OPS_API(battle);
 OPS_API(arsenal);
+float link_heat(const App *a, int mask);
+void link_toggle(App *a, int slot);
 void notify(App *a, const char *s);
 void open_ops(App *a, int op);
 void start_sortie(App *a, int mission);

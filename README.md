@@ -2,6 +2,12 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
+[Windows x64 版 v0.1.0](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.1.0) ・ [日本語の操作ガイド](native/README.md)
+
+母港で **E → Tab** を押すと[12種類の装備](docs/native-modules.jpg)を組み替えられます。**I** で[連動射撃](docs/native-linked.jpg)、飛行中に **0** で[個別射撃](docs/native-direct.jpg)を有効にすると、左クリックで連射しながら **1～4** で別の装備を使えます。
+
+[IRIS](docs/native-iris.jpg) ・ [MOLOCH](docs/native-moloch.jpg) ・ [ZENITH](docs/native-zenith.jpg) ・ [AEGIS](docs/native-aegis.jpg)
+
 [新トレーラーを見る（30秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-trailer.mp4) ・ [ATLAS 船内](docs/native-atlas.jpg) ・ [近接視点](docs/native-heavy.jpg)
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で8 m、ATLAS で20 mです。

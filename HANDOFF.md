@@ -6,9 +6,9 @@
 
 配置は crew.c、crew_menu.c、パッドは crewpads.c。orders.c の指示は crew_ai.h の席別 ID で crew_ai.c に渡す。start_sortie で配置以外を初期化。操縦席の機器は rack.c、grips.c。操縦席は helm.c で座席からの視線を機器に当てる。F1 の小型投影は wrist.c、K の左右パネルは console.c、F12 の独立窓は auxiliary.c。投影とクリック判定の座標系は共通。機器配置を変えたら interior.c、room.c と helm_test を合わせる。飛行時の回避判定は sim.rs の imminent が予告表示と成功判定を兼ねる。C の arsenal_tick と Rust の射撃間隔を同時に確認する。
 
-対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan の51画面を検証する。配布物を作る game ジョブは従来の Godot 版用。
+対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan の61画面を検証する。native-windows は展開した ZIP から起動して確認する。装備は modules.c、連動と個別射撃は arsenal.c、演出は module_fx.c。個別射撃の押下状態は保存しない。配布物を作る game ジョブは従来の Godot 版用。
 
-pilot.cfg は --import-godot で初回のみ変換できる。刷新版は pilot-rework.dat (SF7) に保存し、未作成なら従来版の pilot.dat を読み込む。SF6 からは配置を維持し、操縦席の任務表示を前方 HUD に初期化する。SF4・SF5 の進行を保持し、視野角や描画設定を補う。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
+pilot.cfg は --import-godot で初回のみ変換できる。刷新版は pilot-rework.dat (SF8) に保存し、未作成なら従来版の pilot.dat を読み込む。SF7 からの移行では標準装備を各枠に設定する。SF6 からは配置を維持し、操縦席の任務表示を前方 HUD に初期化する。SF4・SF5 の進行を保持し、視野角や描画設定を補う。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
 
 ## 2026-12-15 JST 更新
 

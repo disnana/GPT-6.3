@@ -944,11 +944,37 @@ static bool gallery(App *a) {
     tap(&sample, 1250, 391, true);
     tap(&sample, 822, 542, true);
     tap(&sample, 820, 681, true);
-    if (sample.p.module[0] != 1 || sample.p.module[1] != 2 || sample.p.module[2] != 1 ||
-        sample.p.module[3] != 1 || !frame(&sample, "modules.ppm"))
+    command(&sample, SDLK_4);
+    if (!sample.p.linked || sample.p.mask != 7)
+        return false;
+    tap(&sample, 275, 673, true);
+    if (sample.p.mask != 15 || sample.p.module[0] != 1 || sample.p.module[1] != 2 ||
+        sample.p.module[2] != 1 || sample.p.module[3] != 1 || !frame(&sample, "modules.ppm"))
         return false;
     command(&sample, SDLK_ESCAPE);
     command(&sample, SDLK_ESCAPE);
+    start_sortie(&sample, 1);
+    command(&sample, SDLK_F6);
+    sample.time += 1;
+    simulate(&sample, (Input){.fire = 1}, 1.f / 60);
+    for (int slot = 0; slot < 4; slot++)
+        if (!sample.arsenal.flash[slot])
+            return false;
+    if (!sample.arsenal.jam || !frame(&sample, "linked.ppm"))
+        return false;
+    command(&sample, SDLK_i);
+    if (sample.p.linked)
+        return false;
+    start_sortie(&sample, 1);
+    command(&sample, SDLK_F6);
+    command(&sample, SDLK_0);
+    sample.time += 3;
+    simulate(&sample, (Input){.fire = 1}, 1.f / 60);
+    command(&sample, SDLK_3);
+    simulate(&sample, (Input){.fire = 1}, 1.f / 60);
+    if (sample.arsenal.selected || !sample.arsenal.flash[0] || !sample.arsenal.flash[2] ||
+        sample.arsenal.flash[1] || sample.arsenal.flash[3] || !frame(&sample, "direct.ppm"))
+        return false;
     for (int s = 1; s < 4; s++) {
         start_sortie(&sample, 1);
         sample.time += 1;
@@ -1312,6 +1338,13 @@ static int trailer(App *a) {
 }
 int main(int argc, char **argv) {
     App a = {0};
+#ifdef _WIN32
+    if (argc == 1) {
+        DWORD ids[2];
+        if (GetConsoleProcessList(ids, 2) == 1)
+            FreeConsole();
+    }
+#endif
     SDL_SetMainReady();
     if (argc == 3 && !strcmp(argv[1], "--import-godot")) {
 #ifdef _WIN32
@@ -1462,6 +1495,10 @@ int main(int argc, char **argv) {
                     back(&a);
                 }
                 break;
+            case SDL_KEYUP:
+                if (e.key.keysym.sym >= SDLK_1 && e.key.keysym.sym <= SDLK_4)
+                    a.arsenal.held &= ~(1 << (e.key.keysym.sym - SDLK_1));
+                break;
             case SDL_KEYDOWN:
                 if (e.key.repeat)
                     break;
@@ -1543,6 +1580,7 @@ int main(int argc, char **argv) {
             }
             if (was_menu != (a.crew.open || a.crew.orders) || before != a.page ||
                 was_walking != a.walk.active || before_op != a.op) {
+                a.arsenal.held = a.arsenal.tapped = 0;
                 mx = my = 0;
             }
         }

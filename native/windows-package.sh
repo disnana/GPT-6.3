@@ -6,7 +6,7 @@ out=Starfall-Windows-x64
 mkdir "$out"
 mkdir "$out/licenses"
 cp starfall.exe Pilot.otf sky.{vert,frag}.spv ui.{vert,frag}.spv "$out/"
-strip --strip-debug "$out/starfall.exe"
+cmp starfall.exe "$out/starfall.exe"
 cp windows-readme.txt "$out/README.txt"
 sed -n '/^Noto Sans CJK JP Bold/,$p' ../NOTICE.txt > "$out/licenses/Noto.txt"
 test -s "$out/licenses/Noto.txt"

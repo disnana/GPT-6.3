@@ -39,6 +39,16 @@ static void equip(App *a) {
     audio_event(SOUND_PANEL);
 }
 void modules_key(App *a, SDL_Keycode key) {
+    if (key == SDLK_i) {
+        a->p.linked ^= 1;
+        audio_event(SOUND_PANEL);
+        return;
+    }
+    if (key >= SDLK_1 && key <= SDLK_4) {
+        link_toggle(a, key - SDLK_1);
+        audio_event(SOUND_PANEL);
+        return;
+    }
     switch (key) {
     case SDLK_UP:
     case SDLK_DOWN:
@@ -63,9 +73,17 @@ void modules_tap(App *a, float x, float y) {
         operations_key(a, SDLK_TAB);
         return;
     }
+    if (x >= 760 && x <= 1516 && y >= 130 && y < 184) {
+        modules_key(a, SDLK_i);
+        return;
+    }
     if (x >= 84 && x < 328 && y >= TOP && y < TOP + 4 * DY) {
         int slot = (int)(y - TOP) / DY;
         if (y < TOP + slot * DY + HEIGHT) {
+            if (x >= 236) {
+                modules_key(a, SDLK_1 + slot);
+                return;
+            }
             a->cursor = slot;
             a->option = a->p.module[slot];
             audio_event(0);
@@ -156,8 +174,17 @@ void modules_draw(App *a) {
     box(0, 0, 1600, 900, 0x030c19a3);
     text(85, 45, 18, ICE, "STARFALL    /    LOADOUT");
     text(84, 78, 44, PAPER, L("装備の組み替え", "Module loadout"));
-    text(86, 148, 19, MUTED,
-         L("各スロットに1つ装着できます。交換は無料です。", "Fit one module per slot. Swaps are free."));
+    text(86, 146, 19, MUTED,
+         L("1～4   連動する枠を選択     /     I   単独・連動の切替",
+           "1–4   Toggle slots     /     I   Single or linked fire"));
+    float heat = link_heat(a, a->p.mask);
+    char label[120];
+    snprintf(label, sizeof label,
+             L("I    連動射撃  %s      /      連動初弾の発熱  +%.1f%%   %s",
+               "I    LINK  %s      /      LINKED HEAT  +%.1f%%   %s"),
+             a->p.linked ? "ON" : "OFF", heat, heat >= 100 ? L("過熱注意", "OVERHEAT") : "");
+    box(760, 130, 756, 54, 0x0b273cfa);
+    text(783, 144, 20, heat >= 100 ? 0xff917bff : ICE, label);
     text(LEFT + 2 * DX + 19, 92, 18, ICE, L("装着済み", "Equipped"));
     disk(LEFT + 2 * DX + 3, 105, 6, ICE);
     text(LEFT + 2 * DX + 218, 92, 18, GOLD, L("選択中", "Selected"));
@@ -171,7 +198,11 @@ void modules_draw(App *a) {
         char id[32];
         snprintf(id, sizeof id, "SLOT    0%d", r + 1);
         text(109, y + 21, 18, hue, id);
-        text(109, y + 58, 30, PAPER, module_name(r, worn));
+        text(109, y + 58, 28, PAPER, module_name(r, worn));
+        bool member = a->p.mask & (1 << r);
+        box(238, y + 18, 76, 92, member && a->p.linked ? 0x16545bff : 0x14283cff);
+        text(254, y + 33, 16, member ? ICE : MUTED, "LINK");
+        text(259, y + 63, 17, member ? ICE : MUTED, member ? "ON" : "OFF");
         for (int v = 0; v < 3; v++) {
             float x = LEFT + v * DX;
             bool chosen = r == a->cursor && v == a->option;
