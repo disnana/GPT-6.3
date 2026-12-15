@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.9
+STARFALL / ARMADA    Windows x64    0.3.10
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。

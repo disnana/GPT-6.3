@@ -2,7 +2,7 @@
 
 ## ネイティブ移植版
 
-v0.3.9 は SF11 の detailed=2 でシネマを選択。0 と 1 は従来通り。draw.c の R8 アトラス上段に凹凸と粗さを配置し、ui.frag で参照。ドック固有の材質は alpha=253、発光は254。room_dock が照明座標を Sky に渡す。--capture の cinema-port、cinema-dock、cinema-ship と pause_view_test を確認。旧版に戻す際は先に detailed=0 または 1 にして保存。
+v0.3.10 は SF11 の detailed=2 でシネマを選択。0 と 1 は従来通り。draw.c の R8 アトラス上段に凹凸と粗さを配置し、ui.frag で参照。ドック固有の材質は alpha=253、発光は254。room_dock が照明座標を Sky に渡す。--capture の cinema-port、cinema-dock、cinema-ship と pause_view_test を確認。旧版に戻す際は先に detailed=0 または 1 にして保存。
 
 v0.3.8 の確認は N → 別の星系 → D で自由航行へ移り、ドッキング口の正面から自動係留。Enter の通常出航とは passage.c の dock_on_arrival で区別する。F8 → F1 → 目的港 → 自動着艦 → 着艦開始でも同じ進入誘導に入る。F10 離席中は係留後も歩行位置を保つ。
 

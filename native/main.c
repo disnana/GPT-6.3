@@ -1060,6 +1060,11 @@ static bool gallery(App *a) {
     }
     command(a, SDLK_F2);
     a->time++;
+    App style = *a;
+    style.row = 2;
+    style.p.detailed = 2;
+    if (!frame(&style, "cinema-settings.ppm"))
+        return false;
     if (!frame(a, "settings.ppm"))
         return false;
     command(a, SDLK_ESCAPE);
@@ -1079,6 +1084,12 @@ static bool gallery(App *a) {
         show.p.detailed = 2;
         if (!frame(&show, "cinema-ship.ppm"))
             return false;
+        // The short Swift has the largest pressure-hull fit multiplier.
+        // Check the shoulder fins against its roof as well as the wide Helios.
+        show.row = 1;
+        if (!frame(&show, "cinema-swift.ppm"))
+            return false;
+        show.row = 4;
         show.p.detailed = 1;
         command(&show, SDLK_h);
         if (!show.walk.yard || !frame(&show, "helios.ppm"))

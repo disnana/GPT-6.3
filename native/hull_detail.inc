@@ -295,6 +295,8 @@ static void exhaust_mesh(Hull *h, float x, float power) {
 }
 
 static void airframe(Hull *h, float power) {
+    // Dimensions here already include the pressure hull fit. Do not apply it twice.
+    h->part = OUTER;
     exhaust_mesh(h, 0, power);
     for (int s = -1; s <= 1; s += 2) {
         float x = s * h->engine_x;

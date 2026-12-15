@@ -6,9 +6,9 @@ Windows x64 と Linux x86-64 向けのオフライン宇宙フライトアクシ
 
 ## Windows x64 版
 
-[配布ページ](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.9) の Starfall-Windows-x64.zip をすべて展開し、starfall.exe を起動します。Windows 10・11 x64 と Vulkan 対応ドライバーが必要です。開発版のセーブは事前にバックアップしてください。
+[配布ページ](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.10) の Starfall-Windows-x64.zip をすべて展開し、starfall.exe を起動します。Windows 10・11 x64 と Vulkan 対応ドライバーが必要です。開発版のセーブは事前にバックアップしてください。
 
-v0.3.9 は **SF11** 形式で保存します。SF10 の改修・パーツ・HUD位置を維持し、各パネルの角度は0°から始まります。旧セーブ（SF9以前）は次回保存時に移行し、機体ごとの改修は全機 MK 1 から始まります。共有装備や発電機の強化は維持されます。
+v0.3.10 は **SF11** 形式で保存します。SF10 の改修・パーツ・HUD位置を維持し、各パネルの角度は0°から始まります。旧セーブ（SF9以前）は次回保存時に移行し、機体ごとの改修は全機 MK 1 から始まります。共有装備や発電機の強化は維持されます。
 
 - **SF9** はHUD配置を保存する版と、それ以前の短い版の両方を読み込めます。補給品と乗員経験値を引き継ぎ、HUD配置の記録がない場合だけ既定の位置から始まります。
 - **SF8** から移行すると、補修材・冷却剤・電力セルは各2個、乗員経験値は0、HUDは既定の位置から始まります。
@@ -60,7 +60,7 @@ v0.3.9 は **SF11** 形式で保存します。SF10 の改修・パーツ・HUD�
 
 ### 宙賊の巡回航路
 
-[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.9/docs/native-wrist-nav.mp4)
+[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.10/docs/native-wrist-nav.mp4)
 
 貨物を運んでいないとき、リングとアンブラの直行航路には宙賊が出現します。超光速で通過すると[干渉の2秒前に警報](../docs/native-jam-warning.jpg)が出ます。そのまま進むと[重装機の干渉で超光速が解除](../docs/native-jam-exit.jpg)され、速度が80 m/s以下に落ちます。警報中に **H** で減速すると、通常航行の回避に切り替えられます。星図の専用航路と **G** の編隊ワープはこの干渉を受けません。
 
