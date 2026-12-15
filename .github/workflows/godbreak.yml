@@ -1,0 +1,87 @@
+name: GODBREAK Windows x64
+
+on:
+  push:
+    branches: [godbreak]
+  pull_request:
+    branches: [godbreak]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      RAY: raylib-5.5_win64_mingw-w64
+      DIST: Godbreak-Windows-x64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            curl
+            unzip
+            zip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-rust
+
+      - name: Fetch and verify raylib 5.5
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output raylib.zip \
+            "https://github.com/raysan5/raylib/releases/download/5.5/$RAY.zip"
+          echo 'fe8feda1b92fc02826e2d19c631d648fd0563b93b144893fe18140e9fe4fb6fd  raylib.zip' | sha256sum -c -
+          unzip -q raylib.zip
+
+      - name: Run simulation tests and link game
+        run: |
+          set -euo pipefail
+          rustc --edition=2021 --test sim.rs -o sim-tests.exe
+          ./sim-tests.exe
+          # Keep native dependencies in sync with the installed Rust standard library.
+          rustc --edition=2021 --crate-type staticlib -C opt-level=3 -C panic=abort \
+            --print native-static-libs --color never sim.rs -o libsim.a 2>&1 | tee rust-build.log
+          read -ra libs <<< "$(sed -n 's/^note: native-static-libs: //p' rust-build.log | tr -d '\r')"
+          test "${#libs[@]}" -gt 0
+          gcc -std=c11 -O2 -static -mwindows -I"$RAY/include" *.c libsim.a \
+            "$RAY/lib/libraylib.a" "${libs[@]}" -lopengl32 -lgdi32 -lwinmm -lm -o Godbreak.exe
+
+      - name: Bundle game and licenses
+        run: |
+          set -euo pipefail
+          mkdir "$DIST"
+          for asset in sky.fs world.vs world.fs post.fs Temple.ttf glyphs.txt README.md LICENSES/*; do test -s "$asset"; done
+          cp Godbreak.exe *.fs *.vs *.ttf glyphs.txt README.md "$DIST/"
+          cp -R LICENSES "$DIST/"
+          cp "$RAY/LICENSE" "$DIST/LICENSES/raylib.txt"
+          zip -qr "$DIST.zip" "$DIST"
+          sha256sum "$DIST.zip" | tee "$DIST.zip.sha256"
+
+      - name: Run packaged game headlessly without the toolchain on PATH
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          Expand-Archive "$env:DIST.zip" -DestinationPath "$env:RUNNER_TEMP/smoke"
+          Set-Location "$env:RUNNER_TEMP/smoke/$env:DIST"
+          $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
+          $game = Start-Process .\Godbreak.exe -ArgumentList '--test' -Wait -NoNewWindow -PassThru
+          if ($game.ExitCode -ne 0) { throw "Game test failed with code $($game.ExitCode)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Godbreak-Windows-x64
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            Godbreak-Windows-x64.zip
+            Godbreak-Windows-x64.zip.sha256

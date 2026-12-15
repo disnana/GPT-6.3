@@ -1,0 +1,57 @@
+#pragma once
+#include <math.h>
+#include <raylib.h>
+#include <raymath.h>
+#include <rlgl.h>
+#include <stdint.h>
+typedef struct {
+  float x, z;
+} V;
+typedef struct {
+  V p;
+  float hp, maxhp, yaw, hit, swing, cd, slow;
+  int kind, tier;
+} Unit;
+typedef struct {
+  V a, b;
+  float radius, life, duration;
+  int kind;
+} Effect;
+typedef struct {
+  Unit hero, god, core, mob[48], tower[10];
+  Effect fx[128];
+  float time, spawn, warn, cd, dash, inv, blast, mana, death, shake, streak,
+      age;
+  int stage, gold, kills, combo, phase, selected, offers[3], relic[12], reroll,
+      picks, level[3], events, rng, slot, denied;
+} Game;
+typedef struct {
+  V move, aim;
+  int attack, spell, dash, ult, build, autoaim;
+} Input;
+void reset(Game *, int seed, int damage, int defense, int supply);
+void action(Game *, int key);
+void simulate(Game *, Input, float);
+int cost(const Game *, V);
+int abi(void);
+void draw_god(Vector3 pos, int stage, float t, float hp, float hit,
+              float attack, float death);
+void draw_unit(Vector3 pos, int type, float yaw, float t, float move,
+               float attack, float hit, int tier);
+void draw_arena(float t, int stage, float core_hp, float core_hit);
+void music_init(void);
+void music_tick(float intensity, float music_volume, float fx_volume);
+void sfx(int id);
+void music_close(void);
+void effects_begin(void);
+void effects_end(void);
+void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
+                 float t);
+void scene_init(int width, int height);
+void scene_close(void);
+V scene_draw(Game *g, float t, int title, Vector2 mouse);
+const char *godname(int stage);
+void hud(Game *g, V aim, int autoaim);
+int draft(Game *g, Vector2 mouse, float t);
+void collection(Game *g);
+void label(const char *s, float x, float y, float size, Color c, int align);

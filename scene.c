@@ -1,0 +1,266 @@
+#include "game.h"
+#include <stddef.h>
+
+static RenderTexture2D frame, glow[2], shadow;
+static Shader world, sky, post;
+static int shadowReady;
+static V last;
+static float running;
+static Vector3 point(V p, float y) { return (Vector3){p.x, y, p.z}; }
+static float hp(const Unit *u) { return u->maxhp > 0 ? u->hp / u->maxhp : 1; }
+static void scalar(Shader sh, const char *key, float v) {
+  SetShaderValue(sh, GetShaderLocation(sh, key), &v, SHADER_UNIFORM_FLOAT);
+}
+static void integer(Shader sh, const char *key, int v) {
+  SetShaderValue(sh, GetShaderLocation(sh, key), &v, SHADER_UNIFORM_INT);
+}
+
+void scene_init(int width, int height) {
+  frame = LoadRenderTexture(width, height);
+  SetTextureFilter(frame.texture, TEXTURE_FILTER_BILINEAR);
+  for (int i = 0; i < 2; i++) {
+    glow[i] = LoadRenderTexture(width / 4, height / 4);
+    SetTextureFilter(glow[i].texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureWrap(glow[i].texture, TEXTURE_WRAP_CLAMP);
+  }
+  sky = LoadShader(NULL, "sky.fs");
+  world = LoadShader("world.vs", "world.fs");
+  post = LoadShader(NULL, "post.fs");
+  shadow.id = rlLoadFramebuffer();
+  if (shadow.id) {
+    shadow.texture.width = shadow.texture.height = 1536;
+    rlEnableFramebuffer(shadow.id);
+    shadow.depth.id = rlLoadTextureDepth(1536, 1536, false);
+    rlFramebufferAttach(shadow.id, shadow.depth.id, RL_ATTACHMENT_DEPTH,
+                        RL_ATTACHMENT_TEXTURE2D, 0);
+    shadowReady = rlFramebufferComplete(shadow.id);
+    rlDisableFramebuffer();
+  }
+  integer(world, "shadows", shadowReady);
+  integer(world, "shadowMap", 6);
+  integer(post, "bloom", 6);
+}
+
+void scene_close(void) {
+  UnloadShader(post);
+  UnloadShader(world);
+  UnloadShader(sky);
+  UnloadRenderTexture(frame);
+  for (int i = 0; i < 2; i++)
+    UnloadRenderTexture(glow[i]);
+  if (shadow.id)
+    rlUnloadFramebuffer(shadow.id);
+  shadow = (RenderTexture2D){0};
+  shadowReady = 0;
+}
+
+// Keep auxiliary samplers across automatic flushes of rlgl's geometry batch.
+static void auxiliary(unsigned texture) {
+  rlActiveTextureSlot(6);
+  if (texture)
+    rlEnableTexture(texture);
+  else
+    rlDisableTexture();
+  rlActiveTextureSlot(0);
+}
+
+static Camera3D camera(Game *g, float t, int title) {
+  if (title) {
+    float x = -4.8f + 1.6f * sinf(t * .19f);
+    return (Camera3D){{x, 6.85f + .38f * sinf(t * .35f), 3.45f},
+                      {-3.25f, 4.85f, -9},
+                      {0, 1, 0},
+                      43.5f,
+                      CAMERA_PERSPECTIVE};
+  }
+  float sx = g->shake * .14f * sinf(t * 61),
+        sy = g->shake * .11f * cosf(t * 79);
+  return (Camera3D){{sx, 29 + sy, 38},
+                    {sx, 2 + sy, -1.8f},
+                    {0, 1, 0},
+                    28.5f,
+                    CAMERA_PERSPECTIVE};
+}
+
+static void models(Game *g, float t, int title) {
+  draw_arena(t, g->stage, hp(&g->core), g->core.hit);
+  if (title) {
+    draw_god((Vector3){0, 0, -9}, 1, t, 1, 0, .3f + .3f * sinf(t * .77f), 0);
+    return;
+  }
+  if (g->god.hp > 0 || g->phase == 3)
+    draw_god(point(g->god.p, 0), g->stage, t, hp(&g->god), g->god.hit,
+             Clamp(g->warn * 2, 0, 1), Clamp(g->death * .65f, 0, 1));
+  for (int i = 0; i < 59; i++) {
+    Unit *u = i < 48 ? &g->mob[i] : i < 58 ? &g->tower[i - 48] : &g->hero;
+    if (u->hp <= 0)
+      continue;
+    float move = i == 58 ? running : (u->slow > 0 ? .32f : 1);
+    draw_unit(point(u->p, 0), u->kind, u->yaw, t + i * .79f, move, u->swing,
+              u->hit, u->tier);
+  }
+}
+
+static void placement(Game *g, V p, float t) {
+  int fee = cost(g, p), tier = 1;
+  for (int i = 0; i < 10; i++) {
+    Unit *u = &g->tower[i];
+    if (u->hp > 0 && hypotf(p.x - u->p.x, p.z - u->p.z) < 1.55f) {
+      tier = u->tier + 1;
+      p = u->p;
+      break;
+    }
+  }
+  Color c = fee < 0 || fee > g->gold ? (Color){255, 67, 70, 255}
+                                     : (Color){43, 247, 232, 255};
+  if (fee >= 0)
+    DrawCircle3D(point(p, .04f), 8 + .7f * tier, (Vector3){1, 0, 0}, 90,
+                 Fade(c, .68f));
+  DrawCircle3D(point(p, .06f), 1, (Vector3){1, 0, 0}, 90, c);
+  for (int i = 0; i < 8; i++) {
+    float a = PI * i / 4 + t * .57f;
+    Vector3 d = {cosf(a), 0, sinf(a)}, q = point(p, .09f);
+    DrawLine3D(Vector3Add(q, Vector3Scale(d, .89f)),
+               Vector3Add(q, Vector3Scale(d, 1.19f)), c);
+  }
+}
+
+static void particles(Game *g, float t, int title) {
+  if (!title && g->phase == 0)
+    for (int i = 0; i < 48; i++) {
+      Unit u = g->mob[i];
+      if (u.hp <= 0 || u.tier != 2)
+        continue;
+      for (int k = 0; k < 3; k++)
+        DrawCircle3D(point(u.p, .08f + k * .08f),
+                     1.23f + .09f * sinf(5 * t + k), (Vector3){1, 0, 0}, 90,
+                     GOLD);
+      DrawLine3D(point(u.p, 1.9f), point(g->god.p, 4), GOLD);
+    }
+  effects_begin();
+  if (!title)
+    for (int i = 0; i < 128; i++) {
+      Effect f = g->fx[i];
+      if (f.life > 0 && f.duration > 0)
+        draw_effect(f.kind, point(f.a, 0), point(f.b, 0), f.radius,
+                    1 - f.life / f.duration, t);
+    }
+  // Slow motes rise into the high vaults. No simulation RNG is consumed.
+  for (int i = 0; i < 230; i++) {
+    float s = i * 1.61803f,
+          u = fmodf(i * .76f + t * (.054f + .025f * sinf(i)), 1.f);
+    float x = 17 * sinf(s) + .55f * sinf(t + s), y = u * 11,
+          z = 12 * cosf(2.39f * i) - 2;
+    float w = (.011f + .008f * cosf(i)) * sinf(u * PI);
+    rlColor4ub(255, 181, 75, (unsigned char)(204 * sinf(u * PI)));
+    rlVertex3f(x - w, y, z);
+    rlVertex3f(x + w, y, z);
+    rlVertex3f(x + w, y + w * 4, z);
+  }
+  effects_end();
+}
+
+static void composite(Texture2D source, int pass, int w, int h) {
+  BeginShaderMode(post);
+  integer(post, "pass", pass);
+  DrawTexturePro(source, (Rectangle){0, 0, source.width, -source.height},
+                 (Rectangle){0, 0, w, h}, (Vector2){0}, 0, WHITE);
+  EndShaderMode();
+}
+
+static void bars(Game *g, Camera3D cam, int w, int h) {
+  for (int i = 0; i < 58; i++) {
+    Unit *u = i < 48 ? &g->mob[i] : &g->tower[i - 48];
+    if (u->hp <= 0)
+      continue;
+    int tower = i >= 48;
+    float lift = tower          ? 3.62f
+                 : u->kind == 1 ? 1.44f
+                 : u->kind == 2 ? 2.22f
+                                : 2.79f;
+    Vector2 p = GetWorldToScreenEx(point(u->p, lift), cam, w, h);
+    int width = (tower ? 42 : 31) * w / 1600, height = 2 + h / 600;
+    int x = (int)p.x - width / 2, y = (int)p.y;
+    Color c = tower         ? (Color){255, 196, 91, 255}
+              : u->slow > 0 ? SKYBLUE
+                            : (Color){253, 69, 107, 255};
+    DrawRectangle(x - 1, y - 1, width + 2, height + 2, (Color){6, 10, 20, 233});
+    DrawRectangle(x, y, (int)ceilf(width * hp(u)), height, c);
+    if (tower)
+      for (int j = 0; j < u->tier; j++)
+        DrawRectangle(x + j * 6, y - 5, 4, 3, c);
+  }
+}
+
+V scene_draw(Game *g, float t, int title, Vector2 mouse) {
+  Camera3D cam = camera(g, t, title);
+  Ray ray = GetScreenToWorldRayEx(mouse, cam, 1600, 900);
+  Vector3 target =
+      Vector3Add(ray.position, Vector3Scale(ray.direction,
+                                            -ray.position.y / ray.direction.y));
+  V aim = {target.x, target.z};
+  running = hypotf(last.x - g->hero.p.x, last.z - g->hero.p.z) > .0001f
+                ? 1.f
+                : running * .82f;
+  last = g->hero.p;
+  if (shadowReady) {
+    Camera3D light = {
+        {-19, 32, 12}, {0, 0, 0}, {0, 1, 0}, 41, CAMERA_ORTHOGRAPHIC};
+    BeginTextureMode(shadow);
+    ClearBackground(WHITE);
+    BeginMode3D(light);
+    Matrix vp = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
+    models(g, t, title);
+    EndMode3D();
+    EndTextureMode();
+    SetShaderValueMatrix(world, GetShaderLocation(world, "lightVP"), vp);
+  }
+  BeginTextureMode(frame);
+  ClearBackground((Color){6, 12, 25, 255});
+  BeginShaderMode(sky);
+  scalar(sky, "time", t);
+  scalar(sky, "stage", g->stage);
+  DrawTexturePro((Texture2D){rlGetTextureIdDefault(), 1, 1, 1,
+                             PIXELFORMAT_UNCOMPRESSED_R8G8B8A8},
+                 (Rectangle){0, 0, 1, 1},
+                 (Rectangle){0, 0, frame.texture.width, frame.texture.height},
+                 (Vector2){0}, 0, WHITE);
+  EndShaderMode();
+  BeginMode3D(cam);
+  BeginShaderMode(world);
+  if (shadowReady)
+    auxiliary(shadow.depth.id);
+  scalar(world, "time", t);
+  const Vector3 flames[] = {{1, .32f, .07f}, {1, .08f, .26f}, {.46f, .16f, 1}};
+  SetShaderValue(world, GetShaderLocation(world, "eye"), &cam.position,
+                 SHADER_UNIFORM_VEC3);
+  SetShaderValue(world, GetShaderLocation(world, "hero"), &g->hero.p,
+                 SHADER_UNIFORM_VEC2);
+  SetShaderValue(world, GetShaderLocation(world, "ember"),
+                 &flames[g->stage > 0 ? (g->stage - 1) % 3 : 0],
+                 SHADER_UNIFORM_VEC3);
+  models(g, t, title);
+  EndShaderMode();
+  auxiliary(0);
+  if (!title && g->phase == 2)
+    placement(g, aim, t);
+  particles(g, t, title);
+  EndMode3D();
+  EndTextureMode();
+  for (int i = 0; i < 3; i++) {
+    RenderTexture2D dst = glow[i % 2];
+    BeginTextureMode(dst);
+    composite(i ? glow[1 - i % 2].texture : frame.texture, i + 1,
+              dst.texture.width, dst.texture.height);
+    EndTextureMode();
+  }
+  int w = GetScreenWidth(), h = GetScreenHeight();
+  auxiliary(glow[0].texture.id);
+  scalar(post, "hit", title ? 0 : g->hero.hit);
+  scalar(post, "flash", title ? 0 : g->shake * g->shake * .64f);
+  composite(frame.texture, 0, w, h);
+  auxiliary(0);
+  if (!title)
+    bars(g, cam, w, h);
+  return aim;
+}

@@ -1,0 +1,462 @@
+#include "game.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+Font font;
+static const Color gold = {248, 207, 132, 255}, fog = {177, 191, 213, 255},
+                   aqua = {98, 236, 226, 255}, navy = {6, 10, 23, 235};
+static Game g;
+enum { TITLE, PLAY, PAUSE, RELICS, FORGE, OPTIONS, GUIDE };
+static int screen, focus, back, capture, saveError;
+static int shards, level[3], music = 6, volume = 7, assist, quality = 1, best;
+static const char *savePath = "godbreak.sav";
+static Vector2 mouse;
+static int click;
+static void save(void) {
+  if (capture)
+    return;
+  FILE *fp = fopen(savePath, "w");
+  if (!fp) {
+    saveError = 1;
+    return;
+  }
+  int n = fprintf(fp, "GB1 %d %d %d %d %d %d %d %d %d\n", shards, level[0],
+                  level[1], level[2], music, volume, assist, quality, best);
+  saveError = fclose(fp) != 0 || n < 0;
+}
+static void load(void) {
+  FILE *fp = fopen(savePath, "r");
+  if (!fp)
+    return;
+  int a[9] = {0};
+  int n = fscanf(fp, "GB1 %d %d %d %d %d %d %d %d %d", a, a + 1, a + 2, a + 3,
+                 a + 4, a + 5, a + 6, a + 7, a + 8);
+  fclose(fp);
+  if (n != 9)
+    return;
+  for (int j = 0; j < 9; j++)
+    if (a[j] < 0 || a[j] > (j == 0 || j == 8 ? 1000000
+                            : j == 7         ? 2
+                            : j == 6         ? 1
+                                             : 10))
+      return;
+  shards = a[0];
+  memcpy(level, a + 1, sizeof level);
+  music = a[4];
+  volume = a[5];
+  assist = a[6];
+  quality = a[7];
+  best = a[8];
+}
+void label(const char *s, float x, float y, float size, Color c, int align) {
+  if (align >= 0)
+    x -= MeasureTextEx(font, s, size, 1).x * (align ? 1 : 0.5f);
+  DrawTextEx(font, s, (Vector2){roundf(x), roundf(y)}, size, 1, c);
+}
+static void goto_screen(int n) {
+  screen = n;
+  focus = 0;
+  sfx(1);
+}
+static void start(void) {
+  reset(&g, GetRandomValue(1, 2000000000), level[0], level[1], level[2]);
+  goto_screen(PLAY);
+}
+static void panel(int top, int h, const char *s) {
+  DrawRectangle(0, 0, 1600, 900, (Color){1, 4, 12, 153});
+  DrawRectangle(413, top, 774, h, navy);
+  DrawRectangleLinesEx((Rectangle){423, top + 10, 754, h - 20}, 1,
+                       Fade(gold, .6f));
+  label(s, 800, top + 38, 41, gold, 0);
+  DrawLine(514, top + 110, 1086, top + 110, Fade(gold, .45f));
+}
+static int choices(int x, int y, int w, int count, const char **names) {
+  int old = focus;
+  if (IsKeyPressed(KEY_UP))
+    focus = (focus + count - 1) % count;
+  if (IsKeyPressed(KEY_DOWN))
+    focus = (focus + 1) % count;
+  int hover = -1;
+  for (int j = 0; j < count; j++)
+    if (CheckCollisionPointRec(mouse, (Rectangle){x, y + j * 70, w, 58}))
+      hover = j;
+  if (hover >= 0 && (click || Vector2Length(GetMouseDelta()) > 0))
+    focus = hover;
+  if (focus != old)
+    sfx(0);
+  for (int j = 0; j < count; j++) {
+    int b = y + j * 70, on = j == focus;
+    DrawRectangle(x, b, w, 58,
+                  on ? (Color){244, 201, 127, 255} : (Color){13, 21, 37, 214});
+    DrawRectangle(x, b, 3, 58, on ? WHITE : Fade(gold, .5f));
+    Color col = on ? navy : WHITE;
+    char digits[16];
+    snprintf(digits, sizeof digits, "%02d", j + 1);
+    label(digits, x + 23, b + 16, 20, on ? navy : gold, -1);
+    label(names[j], x + 80, b + 10, 28, col, -1);
+    if (on)
+      label(">", x + w - 28, b + 10, 28, navy, 1);
+  }
+  return IsKeyPressed(KEY_ENTER) ? focus : click ? hover : -1;
+}
+static void init_scene(void) {
+  int w = (int[]){960, 1600, 2240}[quality];
+  scene_init(w, w * 9 / 16);
+}
+static int menus(float t) {
+  int esc = IsKeyPressed(KEY_ESCAPE);
+  switch (screen) {
+  case TITLE: {
+    DrawRectangleGradientH(0, 0, 1030, 900, (Color){2, 5, 14, 250}, BLANK);
+    for (int j = 0; j < 4; j++) {
+      DrawPolyLinesEx((Vector2){330, 178}, 4, 66 - j * 11, t * 6 + j * 22.5,
+                      1.5f, Fade(gold, .65f));
+    }
+    DrawLine(100, 178, 256, 178, gold);
+    DrawLine(404, 178, 560, 178, gold);
+    label("神  墜  戦  線", 330, 262, 28, gold, 0);
+    label("GODBREAK", 330, 294, 84, WHITE, 0);
+    label("神 を 討 ち 、 星 の 灯 を 守 れ", 330, 393, 20, fog, 0);
+    const char *n[] = {"戦線へ赴く", "星晶の鍛冶場", "戦闘指南", "環境設定",
+                       "終了"};
+    int a = choices(112, 463, 436, 5, n);
+    if (a == 0)
+      start();
+    if (a == 1)
+      goto_screen(FORGE);
+    if (a == 2 || a == 3) {
+      back = TITLE;
+      goto_screen(a == 2 ? GUIDE : OPTIONS);
+    }
+    if (a == 4)
+      return 1;
+    label(TextFormat("星晶  %d     /     最高討伐数  %d", shards, best), 112,
+          837, 22, gold, -1);
+    label("F11    全画面切替     /     0.1.0", 1547, 840, 18, fog, 1);
+    break;
+  }
+  case FORGE: {
+    panel(100, 700, "星晶の鍛冶場");
+    label(
+        TextFormat("所持星晶   %d     /     邪神討伐で入手・永続強化", shards),
+        800, 236, 24, aqua, 0);
+    const char *names[] = {"剣技    威力 +12%", "加護    体力 +20  核 +40",
+                           "備蓄    初期資金 +20"};
+    char rows[3][160];
+    const char *n[4];
+    for (int j = 0; j < 3; j++) {
+      snprintf(rows[j], sizeof rows[j], "%s   Lv.%d   %s", names[j], level[j],
+               level[j] == 10 ? "MAX" : TextFormat("%d晶", level[j] + 1));
+      n[j] = rows[j];
+    }
+    n[3] = "戻る";
+    int a = choices(483, 320, 634, 4, n);
+    if (esc || a == 3)
+      goto_screen(TITLE);
+    else if (a >= 0 && level[a] < 10 && shards > level[a]) {
+      shards -= ++level[a];
+      sfx(15);
+      save();
+    } else if (a >= 0)
+      sfx(0);
+    label("必要な星晶が揃った項目を選ぶと強化できます", 800, 671, 23, fog, 0);
+    break;
+  }
+  case GUIDE: {
+    panel(57, 786, "戦闘指南");
+    const char *guide[] = {"聖晶核と騎士を守りながら、北の邪神を倒せ。",
+                           "遺物は同じ紋章の二種を揃えると共鳴する。",
+                           "塔で進路を塞ぎ、金輪の眷属を倒して結界を破れ。",
+                           "WASD   移動    /    SPACE   赤い予兆から回避",
+                           "左長押し   連撃    /    F   自動照準・連撃",
+                           "右クリック   光槍    /    Q   充填後に星天斬",
+                           "1  陽光・単体    2  氷霜・減速    3  雷鳴・連鎖",
+                           "E   建設・同じ塔を強化    /    TAB   遺物一覧",
+                           "三柱討伐後は、さらに強い邪神に挑める。"};
+    for (int j = 0; j < 9; j++)
+      label(guide[j], 800, 193 + j * 54, 24, j < 3 ? gold : WHITE, 0);
+    if (choices(555, 714, 490, 1, (const char *[]){"戻る"}) == 0 || esc)
+      goto_screen(back);
+    break;
+  }
+  case OPTIONS: {
+    panel(83, 734, "環境設定");
+    const char *n[] = {
+        TextFormat("音楽     %d / 10", music),
+        TextFormat("効果音     %d / 10", volume),
+        TextFormat("描画解像度     %d p", (int[]){540, 900, 1260}[quality]),
+        assist ? "自動連撃    ON" : "自動連撃    OFF", "戻る"};
+    int a = choices(500, 240, 600, 5, n);
+    int dec = IsKeyPressed(KEY_LEFT);
+    if (dec || IsKeyPressed(KEY_RIGHT))
+      a = focus;
+    if (esc || a == 4)
+      goto_screen(back);
+    else if (a >= 0) {
+      if (a == 0)
+        music = (music + (dec ? 10 : 1)) % 11;
+      if (a == 1)
+        volume = (volume + (dec ? 10 : 1)) % 11;
+      if (a == 2) {
+        scene_close();
+        quality = (quality + (dec ? 2 : 1)) % 3;
+        init_scene();
+      }
+      if (a == 3)
+        assist = !assist;
+      sfx(1);
+      save();
+    }
+    label("左右キー または クリックで変更", 800, 648, 23, fog, 0);
+    label("F11    全画面切替", 800, 700, 22, gold, 0);
+    break;
+  }
+  case PAUSE: {
+    panel(113, 674, "一時停止");
+    int a =
+        choices(505, 270, 590, 6,
+                (const char *[]){"戦線に戻る", "遺物一覧", "戦闘指南",
+                                 "環境設定", "最初から再挑戦", "戦線を離脱"});
+    if (a == 0 || esc)
+      goto_screen(PLAY);
+    if (a == 1) {
+      back = PAUSE;
+      goto_screen(RELICS);
+    }
+    if (a == 2 || a == 3) {
+      back = PAUSE;
+      goto_screen(a == 2 ? GUIDE : OPTIONS);
+    }
+    if (a == 4)
+      start();
+    if (a == 5)
+      goto_screen(TITLE);
+    break;
+  }
+  case RELICS:
+    collection(&g);
+    if (esc || IsKeyPressed(KEY_TAB) || click)
+      goto_screen(back);
+    break;
+  }
+  return 0;
+}
+static int test(void) {
+  if (abi() != sizeof(Game))
+    return 2;
+  reset(&g, 42, 0, 0, 0);
+  for (int j = 1; j <= 3; j++) {
+    if (g.phase != 1 || g.stage != j)
+      return 3;
+    while (g.phase == 1)
+      action(&g, 1);
+    simulate(&g, (Input){.build = 1, .aim = {3, -4}}, .016f);
+    if (g.tower[0].hp <= 0)
+      return 4;
+    action(&g, 5);
+    for (int i = 0; i < 3000 && (g.phase == 0 || g.phase == 3); i++)
+      simulate(&g,
+               (Input){.move = {0, g.hero.p.z > -5 ? -1 : 0},
+                       .aim = {0, -9},
+                       .attack = 1,
+                       .spell = 1,
+                       .ult = 1},
+               1.f / 120);
+  }
+  if (g.phase != 5)
+    return 5;
+  puts("GODBREAK_CAMPAIGN_PASS");
+  return 0;
+}
+static void play(V aim, float dt, float t) {
+  if (IsKeyPressed(KEY_ESCAPE) && g.phase < 4) {
+    goto_screen(PAUSE);
+    return;
+  }
+  if (IsKeyPressed(KEY_TAB) && g.phase < 4) {
+    back = PLAY;
+    goto_screen(RELICS);
+    return;
+  }
+  int key = 0;
+  for (int j = 1; j <= 3; j++)
+    if (IsKeyPressed(KEY_ZERO + j))
+      key = j;
+  if (g.phase == 1) {
+    int n = draft(&g, mouse, t);
+    action(&g, IsKeyPressed(KEY_R) ? 4 : n ? n : key);
+  } else if (g.phase >= 4) {
+    int win = g.phase == 5;
+    panel(174, 552,
+          win              ? "三柱討伐   /   夜明け"
+          : g.core.hp <= 0 ? "聖晶核 崩壊"
+                           : "聖騎士 敗北");
+    label(TextFormat("邪神討伐   %d      撃破数   %d      所持星晶   %d",
+                     g.stage - !win, g.kills, shards),
+          800, 321, 24, gold, 0);
+    int a = choices(
+        533, 423, 534, 2,
+        (const char *[]){win ? "無限戦へ進む" : "再挑戦する", "タイトルへ"});
+    if (a == 0) {
+      if (win)
+        action(&g, 6);
+      else
+        start();
+    }
+    if (a == 1 || IsKeyPressed(KEY_ESCAPE))
+      goto_screen(TITLE);
+  } else {
+    if (IsKeyPressed(KEY_F)) {
+      assist = !assist;
+      save();
+    }
+    if (key)
+      action(&g, key);
+    if (IsKeyPressed(KEY_ENTER))
+      action(&g, 5);
+    Input i = {{IsKeyDown(KEY_D) - IsKeyDown(KEY_A),
+                IsKeyDown(KEY_S) - IsKeyDown(KEY_W)},
+               aim,
+               IsMouseButtonDown(0),
+               IsMouseButtonDown(1),
+               IsKeyPressed(KEY_SPACE),
+               IsKeyPressed(KEY_Q),
+               IsKeyPressed(KEY_E),
+               assist};
+    int steps = (int)ceilf(dt * 120);
+    if (steps < 1)
+      steps = 1;
+    for (int j = 0; j < steps; j++) {
+      int prev = g.phase;
+      simulate(&g, i, dt / steps);
+      i.build = i.dash = i.ult = 0;
+      if (prev == 0 && g.phase == 3) {
+        shards += g.stage;
+        if (best < g.stage)
+          best = g.stage;
+        save();
+      }
+    }
+    hud(&g, aim, assist);
+  }
+  for (int j = 0; j < 16; j++)
+    if (g.events & (1 << j))
+      sfx(j);
+  g.events = 0;
+}
+static void showcase(int frame) {
+  if (frame == 1)
+    screen = PLAY;
+  if (frame == 2) {
+    action(&g, 1);
+    action(&g, 2);
+  }
+  if (frame == 3 || frame == 4) {
+    reset(&g, 71, 0, 0, 0);
+    action(&g, 1);
+    action(&g, 2);
+    g.gold = 200;
+    g.stage = frame - 1;
+    g.god.hp = g.god.maxhp = (700 + 350 * g.stage) * powf(1.13f, g.stage - 1);
+    for (int j = 0; j < 3; j++) {
+      action(&g, j + 1);
+      simulate(&g, (Input){.aim = {(j - 1) * 5, 1}, .build = 1}, .01f);
+    }
+    action(&g, 5);
+    for (int j = 0; j < (frame == 4 ? 290 : 206); j++)
+      simulate(&g,
+               (Input){.move = {0, j < 55 ? -1 : 0},
+                       .aim = {0, -9},
+                       .autoaim = 1,
+                       .attack = 1,
+                       .spell = j == 163},
+               1.f / 60);
+  }
+  if (frame == 5)
+    screen = RELICS;
+  if (frame == 6)
+    screen = FORGE;
+}
+int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "--test"))
+    return test();
+  if (abi() != sizeof(Game))
+    return 2;
+  capture = argc > 1 && !strcmp(argv[1], "--capture");
+  ChangeDirectory(GetApplicationDirectory());
+  if (!capture)
+    load();
+  SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+  InitWindow(1280, 720, "GODBREAK  /  神墜戦線");
+  SetWindowMinSize(960, 540);
+  SetExitKey(KEY_NULL);
+  SetTargetFPS(144);
+  char *chars = LoadFileText("glyphs.txt");
+  if (!chars)
+    return 6;
+  int count;
+  int *codes = LoadCodepoints(chars, &count);
+  font = LoadFontEx("Temple.ttf", 56, codes, count);
+  if (font.glyphCount != count)
+    return 7;
+  SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+  UnloadCodepoints(codes);
+  UnloadFileText(chars);
+  init_scene();
+  music_init();
+  reset(&g, 71, 0, 0, 0);
+  float t = 0;
+  int stop = 0;
+  const char *pics[] = {"title.png", "draft.png",      "plan.png", "battle.png",
+                        "night.png", "collection.png", "forge.png"};
+  for (int frame = 0; !stop && !WindowShouldClose(); frame++) {
+    if (capture)
+      showcase(frame);
+    if (IsKeyPressed(KEY_F11))
+      ToggleBorderlessWindowed();
+    if (!capture && !IsWindowFocused() && screen == PLAY && g.phase < 4)
+      goto_screen(PAUSE);
+    float dt = capture ? 0 : fminf(.1f, GetFrameTime());
+    t = capture ? 3.f : t + dt;
+    music_tick(screen == PLAY && g.phase == 0
+                   ? .72f + .28f * (1 - g.god.hp / g.god.maxhp)
+                   : .18f,
+               music * .1f, volume * .1f);
+    float sx = GetScreenWidth() / 1600.f, sy = GetScreenHeight() / 900.f;
+    if (sx <= 0 || sy <= 0)
+      continue;
+    mouse = capture ? (Vector2){1010, 520}
+                    : (Vector2){GetMouseX() / sx, GetMouseY() / sy};
+    click = IsMouseButtonPressed(0);
+    BeginDrawing();
+    ClearBackground(BLACK);
+    V aim = scene_draw(
+        &g, t,
+        screen == TITLE || screen == FORGE ||
+            ((screen == OPTIONS || screen == GUIDE) && back == TITLE),
+        mouse);
+    rlPushMatrix();
+    rlScalef(sx, sy, 1);
+    if (screen == PLAY)
+      play(aim, dt, t);
+    else
+      stop = menus(t);
+    if (saveError)
+      label("保存できません。書き込み権限を確認してください", 800, 5, 20, RED,
+            0);
+    rlPopMatrix();
+    if (capture) {
+      rlDrawRenderBatchActive();
+      TakeScreenshot(pics[frame]);
+      stop = frame == 6;
+    }
+    EndDrawing();
+  }
+  music_close();
+  scene_close();
+  UnloadFont(font);
+  CloseWindow();
+  return 0;
+}
