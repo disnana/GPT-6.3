@@ -315,6 +315,7 @@ static void center_body(Hull *h, float thrust, float t) {
     h->part = OUTER;
     turbine(h, 0, -36, thrust, t);
 }
+static Vec hull_lerp(Vec, Vec, float);
 #include "capital.inc"
 #include "hull_detail.inc"
 

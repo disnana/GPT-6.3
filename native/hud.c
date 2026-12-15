@@ -1,4 +1,4 @@
-#include "star.h"
+#include "app.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -205,7 +205,7 @@ static void plot(const Game *g, int range) {
     middle(x, y + r + 14, 17, CYAN, buf);
 }
 
-static void contact(const Game *g, const Unit *u, bool selected) {
+static void contact(const Game *g, const Unit *u, bool selected, float hull) {
     Vec v = relative(g, u->pos);
     float x, y, z, d = length3(v);
     Color col = color_of(u->kind);
@@ -243,7 +243,7 @@ static void contact(const Game *g, const Unit *u, bool selected) {
                 line(a, b, a, b - j * 11, 2.5f, col);
             }
         if (u->kind <= 1)
-            bar(x - 35, y - r - 12, 70, u->hp, col);
+            bar(x - 35, y - r - 12, 70, hull, col);
         y = y + r + 34 < 765 ? y + r + 9 : y - r - 42;
     }
     if (selected) {
@@ -350,7 +350,11 @@ static void heading(const Game *g) {
     middle(800, 83, 17, g->assist ? GOLD : MUTED, g->assist ? "L   自動操縦中" : "L   自動操縦");
 }
 
-void hud(const Game *g, int view, int range, bool show_mission) {
+void hud(const App *a, int view, int range) {
+    const Game *g = &a->g;
+    bool show_mission = !a->mode && !wrist_mission_active(a);
+    bool boss = (a->mode == 1 || a->mode == 2) && g->target >= 0 && g->target == a->battle.boss &&
+                a->battle.maximum > 0;
     if (view == 1)
         cockpit();
     if (g->hurt > 0) {
@@ -372,12 +376,15 @@ void hud(const Game *g, int view, int range, bool show_mission) {
         if (i == g->target)
             target = u;
         else
-            contact(g, u, false);
+            contact(g, u, false, u->hp);
     }
     if (g->realistic == 1 && view != 4)
         flight_path(g);
+    float health = target ? target->hp : 0;
+    if (boss)
+        health = health * 100 / a->battle.maximum;
     if (target)
-        contact(g, target, true);
+        contact(g, target, true, health);
     sight(g);
     heading(g);
     if (view == 4)
@@ -410,12 +417,14 @@ void hud(const Game *g, int view, int range, bool show_mission) {
     text(1226, 56, 17, c, "TARGET    /    TAB  切替");
     if (target) {
         const char *names[] = {"敵戦闘機", "重戦闘機", "僚機", "救難艇", "母船"};
-        text(1226, 84, 24, PAPER, names[target->kind]);
+        const char *label =
+            boss ? (const char *[]){"IRIS", "MOLOCH", "ZENITH"}[a->battle.type] : names[target->kind];
+        text(1226, 84, 24, PAPER, label);
         Vec d = relative(g, target->pos);
         snprintf(buf, sizeof buf, "%d m", (int)length3(d));
         right(1517, 87, 21, PAPER, buf);
         if (target->kind != 3) {
-            bar(1226, 124, 292, target->hp, c);
+            bar(1226, 124, 292, health, c);
             bar(1226, 135, 292, target->shield, BLUE);
         } else
             text(1226, 121, 17, GOLD, "接近して回収");

@@ -221,6 +221,14 @@ static void tap(App *a, float x, float y, bool press) {
     if (a->op) {
         if (!press)
             return;
+        if (a->op == 4 && a->column) {
+            modules_tap(a, x, y);
+            return;
+        }
+        if (a->op == 4 && x >= 1080 && x <= 1500 && y >= 772 && y < 852) {
+            command(a, SDLK_TAB);
+            return;
+        }
         if (a->op == 9) {
             journal_tap(a, x, y);
             return;
@@ -352,17 +360,28 @@ static bool orbit_frame(const App *live, const char *path) {
     g->yaw -= arc;
     g->pitch =
         live->front_view ? SDL_clamp(-live->g.pitch - .12f, -1.55f, 1.55f) : -.26f + .17f * sinf(t * .52f);
+    bool flyby = live->reel_frame > 1140 && live->reel_frame <= 1260 && live->battle.boss >= 0;
+    if (flyby) {
+        int id = live->battle.boss;
+        float progress = (live->reel_frame - 1140) / 120.f;
+        g->pos = g->units[id].pos;
+        g->yaw = live->attitude[id].yaw - 2.42f + 1.41f * progress;
+        g->pitch = -.36f + .25f * progress;
+        distance = 149 - 26 * progress;
+    }
     g->pos.x -= distance * sinf(g->yaw) * cosf(g->pitch);
     g->pos.y -= distance * sinf(g->pitch);
     g->pos.z -= distance * cosf(g->yaw) * cosf(g->pitch);
     market_field(&camera);
     playfield(&camera);
     float x, y, z;
-    if (!project(g, live->g.pos, &x, &y, &z))
-        return false;
-    ship(x, y, 112 * hull_scale(g->model) * g->focal / z, arc,
-         (live->front_view ? -live->g.pitch : live->g.pitch) - g->pitch, g->roll + live->g.bank,
-         g->model >= 3 ? g->model + 2 : g->model, .8f, g->time);
+    if (!flyby) {
+        if (!project(g, live->g.pos, &x, &y, &z))
+            return false;
+        ship(x, y, 112 * hull_scale(g->model) * g->focal / z, arc,
+             (live->front_view ? -live->g.pitch : live->g.pitch) - g->pitch, g->roll + live->g.bank,
+             g->model >= 3 ? g->model + 2 : g->model, .8f, g->time);
+    }
     if (live->front_view) {
         text(60, 58, 20, 0x7fffffff, english ? "END    /    FRONT CAMERA" : "END    /    機体正面カメラ");
     } else {
@@ -456,11 +475,7 @@ static void flight_view(App *a) {
                        : "F4   視点固定       F10   席を離れる       飛行継続中");
     } else {
         bool overlay = a->console.travel[0] > 0 || a->console.travel[1] > 0;
-        hud(&a->g,
-            overlay ? 4
-            : cabin ? 5
-                    : a->p.view,
-            (int[]){300, 600, 1200, 0}[a->p.range], !a->mode && !wrist_mission_active(a));
+        hud(a, overlay ? 4 : cabin ? 5 : a->p.view, (int[]){300, 600, 1200, 0}[a->p.range]);
         if (!overlay)
             instruments(a);
         else {
@@ -921,6 +936,31 @@ static bool gallery(App *a) {
         if (!frame(&sample, (const char *[]){"iris.ppm", "moloch.ppm", "zenith.ppm", "aegis.ppm"}[i]))
             return false;
     }
+    sample = *a;
+    open_ops(&sample, 4);
+    command(&sample, SDLK_TAB);
+    command(&sample, SDLK_RIGHT);
+    command(&sample, SDLK_RETURN);
+    tap(&sample, 1250, 391, true);
+    tap(&sample, 822, 542, true);
+    tap(&sample, 820, 681, true);
+    if (sample.p.module[0] != 1 || sample.p.module[1] != 2 || sample.p.module[2] != 1 ||
+        sample.p.module[3] != 1 || !frame(&sample, "modules.ppm"))
+        return false;
+    command(&sample, SDLK_ESCAPE);
+    command(&sample, SDLK_ESCAPE);
+    for (int s = 1; s < 4; s++) {
+        start_sortie(&sample, 1);
+        sample.time += 1;
+        command(&sample, SDLK_F5);
+        command(&sample, SDLK_1 + s);
+        simulate(&sample, (Input){.fire = 1}, 1.f / 60);
+        for (int j = 0; j < 6; j++)
+            simulate(&sample, (Input){0}, 1.f / 60);
+        if (!sample.arsenal.flash[s] ||
+            !frame(&sample, (const char *[]){"", "aurora.ppm", "frost.ppm", "eclipse.ppm"}[s]))
+            return false;
+    }
     a->mode = 2;
     a->wave = 1;
     start_sortie(a, 0);
@@ -1184,6 +1224,10 @@ static void reel_tick(App *a, int n) {
         for (int i = 0; i < a->p.count; i++)
             a->p.wing[i] =
                 (Wing){.active = 1, .model = i % 5, .chip = i % 5, .part = i % 4, .chips = 31, .parts = 15};
+        a->p.module[0] = 1;
+        a->p.module[1] = 2;
+        a->p.module[2] = 1;
+        a->p.module[3] = 2;
         a->p.wrist_mission = 1;
         a->p.detailed = a->p.structures = 1;
         a->p.seat[1] = a->p.seat[2] = 1;
@@ -1227,6 +1271,16 @@ static void reel_tick(App *a, int n) {
             if (n == 588)
                 command(a, SDLK_7);
         }
+        if (n == 743)
+            command(a, SDLK_2);
+        if (n == 810)
+            command(a, SDLK_3);
+        if (n == 911)
+            command(a, SDLK_1);
+        if (n == 1310)
+            command(a, SDLK_4);
+        if (n == 1355)
+            command(a, SDLK_1);
         if (n == 835)
             command(a, SDLK_F7);
         if (n == 1390)

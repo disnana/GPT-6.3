@@ -50,6 +50,21 @@ void start_sortie(App *a, int mission) {
     audio_event(2);
 }
 void operations_key(App *a, SDL_Keycode key) {
+    if (a->op == 4) {
+        if (key == SDLK_TAB || (a->column && key == SDLK_ESCAPE)) {
+            a->column = !a->column;
+            a->cursor = 0;
+            a->option = a->p.module[0];
+            if (!a->column)
+                save_profile(a);
+            audio_event(a->column ? SOUND_DEPLOY : SOUND_RETRACT);
+            return;
+        }
+        if (a->column) {
+            modules_key(a, key);
+            return;
+        }
+    }
     if (a->op == 8) {
         if (key == SDLK_ESCAPE) {
             a->passage = 0;
@@ -93,6 +108,10 @@ void operations_key(App *a, SDL_Keycode key) {
     }
 }
 void operation_screen(App *a) {
+    if (a->op == 4 && a->column) {
+        modules_draw(a);
+        return;
+    }
     switch (a->op) {
     case 1:
     case 4:

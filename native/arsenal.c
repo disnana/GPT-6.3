@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 static const float period[] = {.105f, 1.35f, 3.8f, 5.f};
-static const float cost[] = {7.7f, 40, 34, 24};
+static const float cost[4][3] = {{7.7f, 9, 7}, {40, 39, 54}, {34, 29, 46}, {24, 29, 36}};
 static const Color tint[] = {0x69f4efff, 0xffc477ff, 0x9e97ffff, 0x87bdffff};
 static const Color white = 0xe9f8ffff, amber = 0xffca65ff, cyan = 0x68f4eeff;
 static Vec sub(Vec p, Vec q) { return (Vec){p.x - q.x, p.y - q.y, p.z - q.z}; }
@@ -122,7 +122,7 @@ static int ready(const App *a, float *heat) {
         if (s->cooldown[i] > 0)
             mask &= ~(1 << i);
         if (mask & (1 << i)) {
-            total += cost[i];
+            total += cost[i][a->p.module[i]];
             count++;
         }
     }
@@ -152,8 +152,12 @@ static void emit(App *a, int slot) {
     s->cooldown[slot] = period[slot];
     s->flash[slot] = slot == 0 ? .09f : .25f;
     s->beam[slot] = point;
+    int variant = a->p.module[slot];
+    if (slot || variant)
+        audio_module(slot, variant);
     switch (slot) {
     case 0:
+        s->split = false;
         if (target >= 0) {
             Unit *u = &g->units[target];
             float pressure =
@@ -161,10 +165,42 @@ static void emit(App *a, int slot) {
                     ? 1.65f
                     : 1;
             g->victim = target;
-            damage_unit(g, target, 19 * pressure * mult);
+            damage_unit(g, target, (variant == 0 ? 19 : variant == 1 ? 14 : 11) * pressure * mult);
+            if (variant == 2)
+                g->energy = fminf(100, g->energy + 1.6f);
+            if (variant == 1) {
+                int other = -1;
+                float nearest = 145;
+                for (int i = 0; i < g->unit_count; i++) {
+                    if (i == target || !enemy(g, i))
+                        continue;
+                    float d = len(sub(point, g->units[i].pos));
+                    if (d < nearest && !market_blocked(point, g->units[i].pos)) {
+                        other = i;
+                        nearest = d;
+                    }
+                }
+                if (other >= 0) {
+                    s->echo = g->units[other].pos;
+                    s->split = true;
+                    damage_unit(g, other, 11 * mult);
+                }
+            }
         }
         break;
     case 1: {
+        if (variant == 2) {
+            if (target >= 0)
+                damage_unit(g, target, 144 * mult);
+            break;
+        }
+        if (variant == 1) {
+            for (int i = 0; i < g->unit_count; i++)
+                if (enemy(g, i) && len(sub(g->units[i].pos, point)) < 92 &&
+                    !market_blocked(point, g->units[i].pos))
+                    damage_unit(g, i, (target == i ? 68 : 42) * mult);
+            break;
+        }
         Vec ray = norm(sub(point, g->pos));
         for (int i = 0; i < g->unit_count; i++) {
             if (!enemy(g, i))
@@ -183,17 +219,22 @@ static void emit(App *a, int slot) {
         s->well_tick = 0;
         s->well_power = mult;
         break;
-    case 3:
+    case 3: {
+        bool hit = false;
         for (int i = 0; i < g->unit_count; i++) {
             if (!enemy(g, i))
                 continue;
             Vec d = sub(g->units[i].pos, g->pos);
-            if (len(d) < 340 && dot(norm(d), forward) > .83f) {
-                g->stasis[i] = 2.7f;
-                damage_unit(g, i, 24 * mult);
+            if (variant == 1 ? len(d) < 190 : len(d) < 340 && dot(norm(d), forward) > .83f) {
+                hit = true;
+                g->stasis[i] = fmaxf(g->stasis[i], (float[]){2.7f, 1.55f, 1.8f}[variant]);
+                damage_unit(g, i, (variant == 2 ? 12 : 24) * mult);
             }
         }
+        if (hit && variant == 2)
+            g->shield = fminf(100, g->shield + 18);
         break;
+    }
     }
 }
 
@@ -325,20 +366,27 @@ void arsenal_tick(App *a, Input in, float dt) {
     }
     s->fire = false;
     if (s->well_life > 0) {
+        int field = a->p.module[2];
+        bool burst = field == 2 && s->well_life > .35f && s->well_life - dt <= .35f;
+        if (burst)
+            audio_module(2, 2);
         s->well_life = reduce(s->well_life, dt);
         s->well_tick -= dt;
-        for (int i = 0; i < g->unit_count; i++) {
-            if (!enemy(g, i))
-                continue;
-            Unit *u = &g->units[i];
-            Vec d = sub(s->well, u->pos);
-            if (len(d) > 85)
-                continue;
-            if (s->well_tick <= 0)
-                damage_unit(g, i, 12 * s->well_power);
-            if (a->mode != 2 || a->battle.boss != i)
-                u->pos = move(u->pos, norm(d), fminf(len(d), dt * 54));
-        }
+        if (field != 2 || burst)
+            for (int i = 0; i < g->unit_count; i++) {
+                if (!enemy(g, i))
+                    continue;
+                Unit *u = &g->units[i];
+                Vec d = sub(s->well, u->pos);
+                if (len(d) > (float[]){85, 113, 125}[field])
+                    continue;
+                if (burst || s->well_tick <= 0)
+                    damage_unit(g, i, (float[]){12, 6, 128}[field] * s->well_power);
+                if (field == 1)
+                    g->stasis[i] = fmaxf(g->stasis[i], .65f);
+                if (!field && !((a->mode == 1 || a->mode == 2) && a->battle.boss == i))
+                    u->pos = move(u->pos, norm(d), fminf(len(d), dt * 54));
+            }
         if (s->well_tick <= 0)
             s->well_tick += .25f;
     }
@@ -369,22 +417,6 @@ static bool screen(const Game *g, Vec p, float *x, float *y) {
 
 static void effects(const Game *g, const arsenalState *s) {
     float x, y;
-    for (int i = 0; i < 4; i++) {
-        if (i == 0 || s->flash[i] <= 0 || !screen(g, s->beam[i], &x, &y))
-            continue;
-        for (int sign = -1; sign <= 1; sign += 2) {
-            float u = 800 + sign * (100 + i * 33);
-            line(u, 618, x, y, i == 1 ? 10 : 4, (tint[i] & 0xffffff00) | 0x77);
-            line(u, 618, x, y, 1.5f, white);
-        }
-        glow(x, y, 52, tint[i]);
-    }
-    if (s->well_life > 0 && screen(g, s->well, &x, &y)) {
-        float radius = fminf(170, 62050 / fmaxf(1, len(sub(s->well, g->pos))));
-        glow(x, y, radius, 0x967dff65);
-        for (int i = 0; i < 3; i++)
-            ring(x, y, radius * fmodf(s->well_life + i / 3.f, 1), 2, 0xbd95ffae);
-    }
     for (int i = 0; i < 6; i++) {
         Dart m = s->darts[i];
         if (m.target < 0 || !screen(g, m.pos, &x, &y))
@@ -423,18 +455,19 @@ static void effects(const Game *g, const arsenalState *s) {
 }
 
 void arsenal_hud(App *a) {
-    static const char *names[] = {"パルス", "ランス", "ノヴァ", "停滞"};
+
     const arsenalState *s = &a->arsenal;
     const Game *g = &a->g;
+    module_fx(a);
     effects(g, s);
     if (a->console.travel[0] || a->console.travel[1])
         return;
     if (a->p.view == 1 && a->p.detailed) {
         char line[92];
         snprintf(line, sizeof line,
-                 english ? "BANK  %d    /    HEAT  %.0f%%    /    ARC  %.0f%%"
-                         : "装備  %d    /    熱量  %.0f%%    /    放電  %.0f%%",
-                 s->selected + 1, g->heat, s->charge);
+                 english ? "%s    /    HEAT  %.0f%%    /    ARC  %.0f%%"
+                         : "%s    /    熱量  %.0f%%    /    放電  %.0f%%",
+                 module_name(s->selected, a->p.module[s->selected]), g->heat, s->charge);
         float y = wrist_mission_active(a) ? 96 : 555;
         box(55, y, 374, 37, 0x031123de);
         text(68, y + 7, 17, g->heat > 80 ? amber : cyan, line);
@@ -455,8 +488,8 @@ void arsenal_hud(App *a) {
         if (s->cooldown[i] > 0)
             snprintf(buf, sizeof buf, "%d  %.1fs", i + 1, s->cooldown[i]);
         else
-            snprintf(buf, sizeof buf, "%d  %s", i + 1, names[i]);
-        text(x + 7, 808, 16, col, buf);
+            snprintf(buf, sizeof buf, "%d  %s", i + 1, module_name(i, a->p.module[i]));
+        text(x + 7, 808, fminf(16, 88 * 16 / fmaxf(1, measure(16, buf))), col, buf);
         box(x, 837, 102 * (1 - s->cooldown[i] / period[i]), 3, col);
     }
     snprintf(buf, sizeof buf, "R   放電  %.0f%%", s->charge);
@@ -486,7 +519,87 @@ void arsenal_hud(App *a) {
     }
 }
 
+static int module_test(void) {
+    App a = {.preview = true, .page = FLIGHT};
+    for (int i = 0; i < 4; i++)
+        for (int v = 1; v <= 2; v++) {
+            a.g = (Game){.unit_count = 3};
+            a.p.module[i] = v;
+            for (int j = 0; j < 3; j++)
+                a.g.units[j] = (Unit){.pos = {j == 1 ? 50 : 0, 0, j == 2 ? -80 : 90}, .hp = 500};
+            arsenal_start(&a);
+            emit(&a, i);
+            Unit *u = a.g.units;
+            if (i == 0 && (v == 1 ? (!a.arsenal.split || u[1].hp >= 500) : a.g.energy <= 0))
+                return 1;
+            if (i == 1 && (v == 1 ? u[1].hp >= 500 : u[0].hp > 360 || u[1].hp != 500))
+                return 1;
+            if (i == 2) {
+                arsenal_tick(&a, (Input){0}, .1f);
+                if (v == 1 && !a.g.stasis[1])
+                    return 1;
+                if (v == 2) {
+                    if (u[0].hp != 500)
+                        return 1;
+                    for (int t = 0; t < 17; t++)
+                        arsenal_tick(&a, (Input){0}, .1f);
+                    if (u[0].hp != 372 || u[1].hp != 372)
+                        return 1;
+                }
+            }
+            if (i == 3 && (v == 1 ? !a.g.stasis[2] : a.g.shield != 18 || a.g.stasis[2]))
+                return 1;
+        }
+    return 0;
+}
+
+static int linked_test(void) {
+    App a = {.preview = true, .page = FLIGHT};
+    a.p.linked = 1;
+    for (int loadout = 0; loadout < 81; loadout++) {
+        for (int i = 0, n = loadout; i < 4; i++, n /= 3)
+            a.p.module[i] = n % 3;
+        for (int mask = 1; mask <= 15; mask++) {
+            a.g = (Game){0};
+            a.p.mask = mask;
+            arsenal_start(&a);
+            a.arsenal.selected = loadout % 4;
+            Input in = {.fire = 1};
+            arsenal_input(&a, &in);
+            arsenal_tick(&a, in, .01f);
+            float heat = 0;
+            int count = 0;
+            for (int i = 0; i < 4; i++) {
+                bool fired = (mask & (1 << i)) != 0;
+                if (a.arsenal.cooldown[i] != (fired ? period[i] : 0) || (a.arsenal.flash[i] > 0) != fired)
+                    return 1;
+                if (fired) {
+                    heat += cost[i][a.p.module[i]];
+                    count++;
+                }
+            }
+            heat *= (105 - 5 * count) / 100.f;
+            if (fabsf(a.g.heat - fminf(100, heat)) > .001f || a.arsenal.jam != (heat >= 100))
+                return 1;
+            // Once the trigger delay expires only the first slot can repeat.
+            a.g.fire_cd = 0;
+            in.fire = 1;
+            arsenal_input(&a, &in);
+            arsenal_tick(&a, in, .12f);
+            bool repeat = (mask & 1) && heat < 100;
+            if ((a.arsenal.cooldown[0] > 0) != repeat)
+                return 1;
+            for (int i = 1; i < 4; i++)
+                if (a.arsenal.cooldown[i] != ((mask & (1 << i)) ? period[i] - .12f : 0))
+                    return 1;
+        }
+    }
+    return 0;
+}
+
 int arsenal_test(void) {
+    if (module_test() || linked_test())
+        return 1;
     App a = {.page = FLIGHT, .preview = true};
     a.g.unit_count = 6;
     for (int i = 0; i < 6; i++)

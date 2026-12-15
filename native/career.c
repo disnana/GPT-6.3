@@ -304,6 +304,10 @@ void career_draw(App *a) {
         gear_panel(a, a->cursor);
     else
         board(a, a->cursor);
+    if (gear) {
+        box(1080, 772, 420, 80, 0x18415aff);
+        text(1108, 795, 22, GOLD, english ? "TAB    Equip modules" : "TAB    攻撃モジュール");
+    }
     text(106, 798, 21, CYAN,
          gear ? "上下    選択         ENTER    購入して装着         ESC    戻る"
               : "上下    依頼を選択         左右    難易度を変更         ENTER    契約を確定         ESC    "

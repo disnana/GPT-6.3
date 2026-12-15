@@ -112,7 +112,7 @@ void playfield(App *a) {
         stars(g, speed);
     Contact contacts[SDL_arraysize(g->units)];
     int n = 0;
-    float tx = 800, ty = 450;
+
     for (int i = 0; i < g->unit_count; i++) {
         const Unit *u = g->units + i;
         if (u->hp <= 0 && u->flash <= 0)
@@ -129,10 +129,6 @@ void playfield(App *a) {
         if (p.x < -p.w || p.x > 1600 + p.w || p.y < -p.w || p.y > 900 + p.w)
             continue;
         contacts[n++] = p;
-        if (i == g->victim) {
-            tx = p.x;
-            ty = p.y;
-        }
     }
     qsort(contacts, n, sizeof(*contacts), compare_depth);
     bool cockpit = a->p.view == 1 || a->p.view == 3;
@@ -196,14 +192,6 @@ void playfield(App *a) {
     float beam = hull_beam(g->model);
     float scale = (a->p.view == 2 ? 1.30f : 1.f) * (213 + beam * 5.2f) * 112 * hull_scale(g->model) / beam;
     float center_y = a->p.view == 2 ? 593 : 613;
-    if (g->shot > 0) {
-        for (int j = -1; j <= 1; j += 2) {
-            float x = 800 + j * (cockpit ? 492 : scale * .32f),
-                  y = cockpit ? 771 : center_y - j * sinf(g->roll) * scale * .32f;
-            glow(x, y, 66, fade(0x4aeaff00, g->shot));
-            bolt(x, y, tx, ty, g->shot, 0x29eaff00);
-        }
-    }
     if (!cockpit) {
         ship(800, center_y, scale, .06f * g->roll, .32f, g->roll, g->model >= 3 ? g->model + 2 : g->model,
              fminf(speed / 225, 1), g->time);

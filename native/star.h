@@ -90,7 +90,6 @@ int ftl_cost(int drive);
 void hull_damage(Game *g, float damage);
 void damage_unit(Game *g, int index, float amount);
 bool project(const Game *g, Vec p, float *x, float *y, float *depth); // false if behind
-void hud(const Game *g, int view, int range, bool show_mission);      // view 1 cockpit, range meters
 void audio_init(void);
 void audio_update(const Game *game, float volume); // NULL menu
 enum {
@@ -105,6 +104,7 @@ enum {
     SOUND_ROCKER,
     SOUND_COUNTER
 };
+void audio_module(int slot, int variant);
 void audio_event(int event); // 0 hover 1 accept 2 launch 3 victory 4 defeat
 void audio_close(void);
 extern Vertex batch[MAX_VERTS];

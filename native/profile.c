@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 
-// SF2 through SF7 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
+// SF2 through SF8 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
 _Static_assert(sizeof(int) == 4 && sizeof(Wing) == 24 && SDL_BYTEORDER == SDL_LIL_ENDIAN,
                "unsupported profile ABI");
 static uint32_t checksum(const Profile *p, size_t size) {
@@ -16,6 +16,9 @@ static uint32_t checksum(const Profile *p, size_t size) {
     return hash;
 }
 static bool valid(const Profile *p) {
+    for (size_t i = 0; i < SDL_arraysize(p->module); ++i)
+        if ((unsigned)p->module[i] > 2)
+            return false;
     if ((unsigned)p->structures > 1 || (unsigned)p->wrist_mission > 1)
         return false;
     if ((unsigned)p->realistic > 1 || (unsigned)p->detailed > 1 || (unsigned)p->fov > 6 ||
@@ -116,8 +119,9 @@ void load_profile(App *a) {
                       : (ok && !memcmp(magic, "SF4 ", 4)) ? offsetof(Profile, realistic)
                       : (ok && !memcmp(magic, "SF5 ", 4)) ? offsetof(Profile, seat)
                       : (ok && !memcmp(magic, "SF6 ", 4)) ? offsetof(Profile, wrist_mission)
+                      : (ok && !memcmp(magic, "SF7 ", 4)) ? offsetof(Profile, module)
                                                           : sizeof p;
-        ok = ok && (size < sizeof p || !memcmp(magic, "SF7 ", 4)) && fread(&p, size, 1, f) == 1 &&
+        ok = ok && (size < sizeof p || !memcmp(magic, "SF8 ", 4)) && fread(&p, size, 1, f) == 1 &&
              fread(&sum, 4, 1, f) == 1 && checksum(&p, size) == sum && fgetc(f) == EOF;
     }
     fclose(f);
@@ -145,7 +149,7 @@ void save_profile(App *a) {
         return;
     uint32_t sum = checksum(&a->p, sizeof a->p);
     bool ok =
-        fwrite("SF7 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+        fwrite("SF8 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) == 0 && ok && replace_file(tmp, path) == 0)
         a->save_error = false;
 }
@@ -196,7 +200,13 @@ static bool load_fixture(App *a, const char *path, const char *magic, size_t n) 
 bool legacy_profile_test(App *a, const char *path) {
     if (!a->preview || !a->dir)
         return false;
-    // SF6 has crew assignments but no wrist HUD setting.
+    // Exercise the SF8 extension before loading the SF7 prefix.
+    for (size_t i = 0; i < SDL_arraysize(a->p.module); ++i) {
+        a->p.module[i] = 3;
+        if (valid(&a->p))
+            return false;
+        a->p.module[i] = 1 + i % 2;
+    }
     a->p.wrist_mission = 1;
     a->p.staff |= 4;
     a->p.seat[0] = 1;
@@ -209,6 +219,11 @@ bool legacy_profile_test(App *a, const char *path) {
     load_profile(a);
     if (a->save_error || memcmp(&saved, &a->p, sizeof saved))
         return false;
+    if (!load_fixture(a, path, "SF7 ", offsetof(Profile, module)))
+        return false;
+    for (size_t i = 0; i < SDL_arraysize(a->p.module); ++i)
+        if (a->p.module[i] != 0)
+            return false;
     if (!load_fixture(a, path, "SF6 ", offsetof(Profile, wrist_mission)) || a->p.wrist_mission)
         return false;
     if (!load_fixture(a, path, "SF5 ", offsetof(Profile, seat)) || a->p.seat[0] || a->p.seat[1] ||

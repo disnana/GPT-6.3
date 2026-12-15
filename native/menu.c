@@ -225,7 +225,7 @@ void reel_titles(const App *a) {
     char line[90];
     snprintf(line, sizeof line, "SF   /   0%d      %s      %.0f m", a->p.model + 1, models[a->p.model],
              hull_length(a->p.model));
-    spaced(86, 30, 18, 2, ICE, line);
+    spaced(86, 30, 18, 2, ICE, n >= 1140 && n < 1260 ? "FLAGSHIP   /   MOLOCH      142 m" : line);
     right(1510, 843, 19, DIM,
           n < 240    ? "01     /     AEGIS"
           : n < 1260 ? "02     /     AFTERGLOW"

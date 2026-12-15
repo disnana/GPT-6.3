@@ -27,6 +27,7 @@ typedef struct {
     int realistic, detailed, fov, adaptive, preload, structures;
     int seat[3];
     int wrist_mission;
+    int module[4];
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -92,6 +93,7 @@ float hull_length(int model);
 float hull_scale(int model);
 float hull_beam(int model);
 void menu(App *a);
+void hud(const App *, int view, int range);
 void reel_titles(const App *a);
 void choose(App *a, int delta);
 void move_row(App *a, int delta);

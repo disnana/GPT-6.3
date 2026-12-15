@@ -59,8 +59,26 @@ static void collar(Hull *h, float z, float rx, float ry, float depth, int n, Col
             }
         }
         face(h, v(x, y, z - depth), v(u, w, z - depth), v(u, w, z + depth), v(x, y, z + depth), dark, 1);
+        if (h->detail) {
+            int pieces = n == 8 ? 4 : 1;
+            for (int j = 0; j < pieces; j++) {
+                float t = (j + .06f) / pieces, t1 = (j + .94f) / pieces;
+                float ax = x + t * (u - x), ay = y + t * (w - y), bx = x + t1 * (u - x),
+                      by = y + t1 * (w - y);
+                float f = z - depth * .79f, g = z + depth * .79f;
+                face(h, v(ax * 1.025f, ay * 1.025f, f), v(bx * 1.025f, by * 1.025f, f),
+                     v(bx * 1.025f, by * 1.025f, g), v(ax * 1.025f, ay * 1.025f, g), j % 2 ? iron : h->paint,
+                     1);
+                face(h, v(ax, ay, z - depth), v(bx, by, z - depth), v(bx * 1.025f, by * 1.025f, f),
+                     v(ax * 1.025f, ay * 1.025f, f), iron, 0);
+                face(h, v(ax, ay, z + depth), v(bx, by, z + depth), v(bx * 1.025f, by * 1.025f, g),
+                     v(ax * 1.025f, ay * 1.025f, g), iron, 0);
+                face(h, v(ax * 1.029f, ay * 1.029f, z - .3f), v(bx * 1.029f, by * 1.029f, z - .3f),
+                     v(bx * 1.029f, by * 1.029f, z + .3f), v(ax * 1.029f, ay * 1.029f, z + .3f), light, 0);
+            }
+        }
         face(h, v(x * .79f, y * .79f, z - depth), v(u * .79f, w * .79f, z - depth),
-             v(u * .79f, w * .79f, z + depth), v(x * .79f, y * .79f, z + depth), light, 0);
+             v(u * .79f, w * .79f, z + depth), v(x * .79f, y * .79f, z + depth), iron, 0);
     }
 }
 
@@ -104,6 +122,67 @@ static void flight_bay(Hull *h, int s, float x, float y, float end, Color light)
         panel(h, x + i * 1.35f, y + 7.95f, end - 4, .33f, 2.6f, white);
 }
 
+// Raised plating on the tapered flank between two transverse stations.
+// Coordinates u and t follow the hull rather than the view direction.
+typedef struct {
+    Vec a, b; // centres of the two exposed edges
+    float ra, rb;
+    int s;
+} Belt;
+static Vec belt_point(Belt f, float u, float t, float lift) {
+    Vec p = hull_lerp(f.a, f.b, u);
+    p.x += f.s * lift;
+    p.y += t * (f.ra + u * (f.rb - f.ra));
+    return p;
+}
+static void plate_strip(Hull *h, Belt f, float u, float v1, float t, float t1, float lift, Color c) {
+    face(h, belt_point(f, u, t, lift), belt_point(f, v1, t, lift), belt_point(f, v1, t1, lift),
+         belt_point(f, u, t1, lift), c, 0);
+}
+
+static void armour_belt(Hull *h, Belt f, int n, Color light) {
+    if (!h->detail)
+        return;
+    plate_strip(h, f, .02f, .98f, -.73f, .81f, .09f, black);
+    for (int i = 0; i < n; i++) {
+        float u = (i + .06f) / n, v1 = (i + .94f) / n;
+        float lift = i % 3 == 0 ? .8f : .48f;
+        // Canted sill and cap plates with a recessed window strip between.
+        for (int s = -1; s <= 1; s += 2) {
+            float a = s < 0 ? -.68f : .37f, b = s < 0 ? -.04f : .78f;
+            plate_strip(h, f, u, v1, a, b, lift, s < 0 ? dark : (i % 3 ? iron : h->paint));
+            face(h, belt_point(f, u, b, lift), belt_point(f, v1, b, lift), belt_point(f, v1, b + .12f, .08f),
+                 belt_point(f, u, b + .12f, .08f), s < 0 ? iron : 0x97a9baff, 0);
+            face(h, belt_point(f, u, a, lift), belt_point(f, u, b, lift), belt_point(f, u, b, .08f),
+                 belt_point(f, u, a, .08f), black, 0);
+            face(h, belt_point(f, v1, a, lift), belt_point(f, v1, b, lift), belt_point(f, v1, b, .08f),
+                 belt_point(f, v1, a, .08f), dark, 0);
+        }
+        for (int j = 0; j < 3; j++) {
+            float p = u + (.08f + .31f * j) * (v1 - u);
+            plate_strip(h, f, p, p + .17f * (v1 - u), .16f, .26f, .18f, j == 1 ? 0x96c8f4fe : light);
+        }
+        plate_strip(h, f, u + .09f / n, v1 - .09f / n, -.47f, -.29f, lift + .12f, black);
+    }
+}
+
+static void bow_bay(Hull *h, float x, float y, float z, float w, float r, Color light) {
+    if (!h->detail)
+        return;
+    endcap(h, x, y, z + .08f, w, r, 0x192333ff);
+    endcap(h, x, y, z + .19f, w * .86f, r * .76f, 0x070f1aff);
+    block(h, x, y + r * .83f, z + .37f, w, .13f * r, .61f, iron);
+    block(h, x, y - r * .78f, z + .52f, w, .17f * r, .85f, dark);
+    for (int j = -1; j <= 1; j += 2) {
+        block(h, x + j * w * .92f, y, z + .34f, w * .07f, r * .78f, .5f, iron);
+        endcap(h, x + j * w * .76f, y, z + .25f, w * .033f, r * .57f, light);
+    }
+    for (int i = -2; i <= 2; i++)
+        endcap(h, x + i * w * .265f, y + .47f * r, z + .23f, w * .09f, r * .066f, ice);
+    for (int i = 0; i < 3; i++)
+        endcap(h, x, y + (-.41f + .22f * i) * r, z + .23f, .6f * w, r * .046f, dark);
+}
+
 static void flagship_parts(Hull *h, int s, Color light) {
     switch (h->model) {
     case 0: // IRIS: swept outriggers carrying two long prongs.
@@ -111,13 +190,43 @@ static void flagship_parts(Hull *h, int s, Color light) {
         strut(h, v(23 * s, 0, -27), v(16 * s, 0, 60), 7, 7, 2, 3, white);
         strut(h, v(23 * s, 7, -26), v(16 * s, 3, 59), 3, .6f, .8f, .4f, light);
         strut(h, v(39 * s, 0, -40), v(25 * s, 2, 10), 3, 9, 2, 2, dark);
+        armour_belt(h, (Belt){v(42 * s, 0, -40), v(27 * s, 2, 10), 9, 2, s}, 5, light);
+        armour_belt(h, (Belt){v(30 * s, 0, -27), v(18 * s, 0, 60), 7, 3, s}, 8, light);
+        if (h->detail) {
+            for (int i = 0; i < 6; i++) {
+                float t = i / 6.f;
+                float x = (23 - 7 * t) * s, y = 7 - 4 * t, z = -27 + 87 * t;
+                strut(h, v(x, y, z), v(x - 1 * s, y - .56f, z + 12), 5 - 3 * t, .66f, 4.5f - 3 * t, .7f,
+                      i % 3 ? iron : h->paint);
+            }
+            strut(h, v(23 * s, 7.84f, -26), v(16 * s, 3.85f, 59), .38f, .14f, .19f, .1f, light);
+        }
         break;
     case 1: // MOLOCH: stepped side citadels, twin bridges and blunt ram.
         strut(h, v(18 * s, 0, -49), v(21 * s, 0, 31), 13, 11, 14, 10, dark);
-        strut(h, v(20 * s, 1, 30), v(11 * s, -1, 55), 15, 10, 8, 7, h->paint);
+        strut(h, v(20 * s, 1, 30), v(11 * s, -1, 55), 15, 10, 8, 7, dark);
+        armour_belt(h, (Belt){v(35 * s, 1, 30), v(19 * s, -1, 55), 10, 7, s}, 4, light);
+        bow_bay(h, 11 * s, -1, 55, 7, 5, light);
+        if (h->detail) {
+            for (int i = 0; i < 4; i++) {
+                float z = 30 + i * 6, x = (20 - i * 2.16f) * s, y = 11 - 1.2f * i;
+                strut(h, v(x, y, z), v(x - 1.9f * s, y - 1, z + 5.2f), 12 - i * 1.6f, .65f, 10.5f - i * 1.6f,
+                      .56f, i == 1 ? h->paint : iron);
+            }
+        }
         for (int i = 0; i < 5; i++) {
             float z = -39 + 15 * i;
             strut(h, v(23 * s, 1, z - 6), v(23 * s, 0, z + 7), 16, 12, 14, 14, i == 2 ? h->paint : iron);
+            armour_belt(h, (Belt){v(39 * s, 1, z - 6), v(37 * s, 0, z + 7), 12, 14, s}, 1, light);
+            if (h->detail) {
+                strut(h, v(37 * s, 12, z - 6), v(35 * s, 13, z + 7), 2.4f, 1.6f, 2, 1.7f,
+                      i % 2 ? h->paint : iron);
+                strut(h, v(38 * s, -10, z - 6), v(36 * s, -13, z + 7), 1.8f, 2, 1.8f, 2, dark);
+                for (int j = 0; j < 5; j++) {
+                    float u = (j + 1) / 6.f;
+                    block(h, s * (39.6f - 2 * u), -5, z - 6 + 13 * u, .32f, 2.5f, .41f, iron);
+                }
+            }
             panel(h, 23 * s, 14.1f, z - 4, 8, 7, black);
             if (h->detail)
                 for (int j = 0; j < 4; j++)
@@ -127,9 +236,12 @@ static void flagship_parts(Hull *h, int s, Color light) {
         break;
     case 2: // ZENITH: vertical open frame suspended on swept spars.
         strut(h, v(29 * s, 0, -46), v(7 * s, 0, 23), 5, 4, 7, 5, h->paint);
+        armour_belt(h, (Belt){v(34 * s, 0, -46), v(14 * s, 0, 23), 4, 5, s}, 7, light);
         for (int k = -1; k <= 1; k += 2) {
             strut(h, v(6 * s, 7 * k, -34), v(3 * s, 44 * k, 0), 5, 5, 3, 4, iron);
-            strut(h, v(3 * s, 44 * k, 0), v(6 * s, 5 * k, 36), 3, 4, 4, 3, h->paint);
+            strut(h, v(3 * s, 44 * k, 0), v(6 * s, 5 * k, 36), 3, 4, 4, 3, iron);
+            armour_belt(h, (Belt){v(6 * s, 44 * k, 0), v(10 * s, 5 * k, 36), 4, 3, s}, 4, light);
+            armour_belt(h, (Belt){v(11 * s, 7 * k, -34), v(6 * s, 44 * k, 0), 5, 4, s}, 4, light);
         }
         break;
     default: // AEGIS: twin open flight decks linked by an armoured keel.
@@ -176,10 +288,13 @@ void capital_ship(float x, float y, float span, float yaw, float pitch, float ro
     SHELL((&h), 0, keel);
     for (int s = -1; s <= 1; s += 2) {
         flagship_parts(&h, s, light);
+        armour_belt(&h, (Belt){v(13 * s, 0, 14), v(6 * s, 0, nose), 3.69f, 2.05f, s}, type == 0 ? 2 : 6,
+                    light);
         capital_drive(&h, 8 * s, 0, light, thrust, time);
         if (type == 1 || type == 3)
             capital_drive(&h, (type == 1 ? 20 : 24) * s, 0, light, thrust, time);
     }
+    bow_bay(&h, 0, 0, nose, 5, 2.8f, light);
     if (type != 1)
         bridge_stack(&h, 0, -17, light);
     if (type == 0)
