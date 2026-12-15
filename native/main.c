@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-_Static_assert(sizeof(Game) == 25656 && sizeof(Input) == 44, "C/Rust ABI mismatch");
+_Static_assert(sizeof(Game) == 25668 && sizeof(Input) == 44, "C/Rust ABI mismatch");
 static const SDL_Keycode commands[] = {0,      SDLK_TAB,    SDLK_l, SDLK_t,      SDLK_h,
                                        SDLK_y, SDLK_g,      SDLK_j, SDLK_c,      SDLK_v,
                                        SDLK_m, SDLK_ESCAPE, SDLK_f, SDLK_LSHIFT, SDLK_SPACE};
@@ -30,6 +30,10 @@ static void command(App *a, SDL_Keycode key) {
         a->p.language ^= 1;
         english = a->p.language;
         save_profile(a);
+        return;
+    }
+    if (a->port_ui) {
+        port_key(a, key);
         return;
     }
     if (a->aboard) {
@@ -603,7 +607,7 @@ static bool hand_view(const App *a) {
     return !a->walk.active && a->free_look && a->p.view == 1;
 }
 static bool pointer_allowed(const App *a) {
-    if (a->aboard || a->page == HANGAR || a->crew.open || a->crew.orders || a->op || a->cinematic)
+    if (a->port_ui || a->aboard || a->page == HANGAR || a->crew.open || a->crew.orders || a->op || a->cinematic)
         return false;
     if (a->walk.active)
         return (a->console.mask & 4) || (a->page == FLIGHT && !a->walk.station &&
@@ -611,7 +615,18 @@ static bool pointer_allowed(const App *a) {
     return a->page == FLIGHT && (hand_view(a) || (!a->free_look && a->console.mask));
 }
 static bool pointer_active(const App *a, bool alt) {
-    return pointer_allowed(a) && (alt || a->console.latched || a->console.drag);
+    return pointer_allowed(a) && (alt || a->console.layout || a->console.latched || a->console.drag);
+}
+
+// Layout temporarily releases the pointer without changing its prior latch.
+static void pointer_toggle(App *a, bool layout) {
+    console_drop(a);
+    if (layout)
+        a->console.layout = !a->console.layout;
+    else {
+        a->console.layout = false;
+        a->console.latched = !a->console.latched;
+    }
 }
 
 static Input sample(App *a, float mx, float my, float dt) {
@@ -946,30 +961,32 @@ static bool frame(App *a, const char *path) {
                 module_fx(&window);
         }
         draw_room(a);
-        console_deck(a);
-        walk_hud(a);
-        life_hud(a);
-        if (a->market.outbound > 0)
-            berth_hud(a);
-        if (preflight(a) && !(a->console.mask & 4)) {
-            box(46, 395, 368, 36, 0x021322df);
-            text(65, 401, 17, 0x79ffffff, english ? "F1   Departure plan" : "F1   出港計画・自動出港");
-        } else if (a->walk.docked && a->cruising && !preflight(a)) {
-            box(46, 395, 368, 36, 0x021322df);
-            text(65, 401, 17, 0x79ffffff,
-                 english ? "N    Free flight / Star chart" : "N    星図から別の港へ");
+        if (!a->port_ui) {
+            console_deck(a);
+            walk_hud(a);
+            life_hud(a);
+            if (a->market.outbound > 0)
+                berth_hud(a);
+            if (preflight(a) && !(a->console.mask & 4)) {
+                box(46, 395, 368, 36, 0x021322df);
+                text(65, 401, 17, 0x79ffffff, english ? "F1   Departure plan" : "F1   出港計画・自動出港");
+            } else if (a->walk.docked && a->cruising && !preflight(a)) {
+                box(46, 395, 368, 36, 0x021322df);
+                text(65, 401, 17, 0x79ffffff,
+                     english ? "N    Free flight / Star chart" : "N    星図から別の港へ");
+            }
+            if (a->walk.station) {
+                bazaar_hud(a);
+                yard_hint(a);
+            }
+            if (!a->walk.docked) {
+                engineering_hud(a);
+                auto_hud(a);
+                if (a->cruising)
+                    interdict_hud(a);
+            }
+            social_hud(a);
         }
-        if (a->walk.station) {
-            bazaar_hud(a);
-            yard_hint(a);
-        }
-        if (!a->walk.docked) {
-            engineering_hud(a);
-            auto_hud(a);
-            if (a->cruising)
-                interdict_hud(a);
-        }
-        social_hud(a);
     } else if (live)
         flight_view(a);
     else if (a->parts_open)
@@ -978,7 +995,7 @@ static bool frame(App *a, const char *path) {
         menu(a);
     // A wrist display travels through the airlock with the wearer. Draw
     // after the room depth pass, including station and drydock views.
-    if (walking && !a->aboard && a->page != HANGAR && !a->crew.open && !a->crew.orders && a->console.travel[2] > 0)
+    if (walking && !a->port_ui && !a->aboard && a->page != HANGAR && !a->crew.open && !a->crew.orders && a->console.travel[2] > 0)
         wrist_draw(a);
     if ((live || (walking && !a->walk.docked && !a->crew.open)) && a->crew.orders)
         orders_draw(a);
@@ -988,7 +1005,9 @@ static bool frame(App *a, const char *path) {
         box(777 - w / 2, top, w + 46, 46, 0x021024ed);
         text(800 - w / 2, top + 11, 22, 0xffc176ff, a->notice);
     }
-    if ((walking && !a->aboard) || preflight(a) || (live && !a->market.moored && !a->market.outbound && !a->market.clamp_time))
+    if (a->port_ui)
+        port_draw(a);
+    else if ((walking && !a->aboard) || preflight(a) || (live && !a->market.moored && !a->market.outbound && !a->market.clamp_time))
         console_toolbar(a);
     float fade = 1 - (a->time - a->entered) * 5;
     if (fade > 0)
@@ -2664,10 +2683,83 @@ static bool moored_gallery(void) {
             return false;
     if (fabsf(seated.row[11] - dock_frame.row[11]) < 2.9f)
         return false;
-    bay.console.alt = bay.console.pointer = true;
-    return console_editing(&bay) && frame(&bay, "umbra-layout.ppm");
+    if (!pointer_active(&bay, true) || console_editing(&bay))
+        return false;
+    pointer_toggle(&bay, false);
+    bay.console.pointer = pointer_active(&bay, false);
+    if (!bay.console.pointer || console_editing(&bay) || !frame(&bay, "umbra-pointer.ppm"))
+        return false;
+    pointer_toggle(&bay, true);
+    if (!console_editing(&bay) || !frame(&bay, "umbra-layout.ppm"))
+        return false;
+    pointer_toggle(&bay, true);
+    return !console_editing(&bay) && pointer_active(&bay, false);
+}
+static bool services_gallery(void) {
+    App a = {.preview = true};
+    load_profile(&a);
+    a.p.port = 0;
+    a.p.detailed = 2;
+    a.p.spares = 14;
+    a.p.prizes = 4;
+    a.p.credits = 85000;
+    a.p.deliveries = 5;
+    a.p.stock[0] = a.p.stock[1] = a.p.stock[2] = 2;
+    command(&a, SDLK_p);
+    a.time += 1;
+    if (!a.walk.station || !a.walk.active)
+        return false;
+    a.walk.x = -10.9f;
+    a.walk.z = 26;
+    a.walk.yaw = -1.5707963f;
+    if (!frame(&a, "courier-desk.ppm"))
+        return false;
+    command(&a, SDLK_e);
+    if (a.port_ui != 1 || !frame(&a, "courier.ppm"))
+        return false;
+    port_click(&a, 920, 680);
+    if (a.p.parcel_to != 2)
+        return false;
+    command(&a, SDLK_ESCAPE);
+    a.page = FLIGHT;
+    a.mission = 1;
+    a.market.moored = true;
+    a.cruising = true;
+    command(&a, SDLK_e);
+    if (a.port_ui != 1 || !frame(&a, "parcel.ppm"))
+        return false;
+    command(&a, SDLK_RETURN);
+    if (a.p.parcel_to || a.p.deliveries != 6 || a.p.credits <= 85000)
+        return false;
+    command(&a, SDLK_ESCAPE);
+    a.walk.x = 10.9f;
+    a.walk.yaw *= -1;
+    a.p.port_tier[1] = 1;
+    if (!frame(&a, "exchange-desk.ppm"))
+        return false;
+    command(&a, SDLK_e);
+    command(&a, SDLK_7);
+    if (a.port_ui != 2 || !frame(&a, "exchange.ppm"))
+        return false;
+    port_click(&a, 1200, 642);
+    if (a.p.port_tier[1] != 2 || a.p.spares != 2)
+        return false;
+    command(&a, SDLK_ESCAPE);
+    a.walk.z = 37;
+    if (!frame(&a, "race-desk.ppm"))
+        return false;
+    command(&a, SDLK_e);
+    command(&a, SDLK_SPACE);
+    command(&a, SDLK_d);
+    port_race_tick(&a, 1.24f);
+    if (a.port_ui != 3 || !frame(&a, "port-race.ppm"))
+        return false;
+    command(&a, SDLK_ESCAPE);
+    return !a.port_ui && a.walk.station && a.walk.active && a.market.moored;
 }
 static int capture(App *a) {
+    if (!services_gallery())
+        return 1;
     if (!moored_gallery())
         return 1;
     if (!onboard_gallery())
@@ -2778,6 +2870,9 @@ static int test(App *a) {
         fprintf(stderr, #name " failed\n");                                                                  \
         return 1;                                                                                            \
     }
+    CHECK(dispatch)
+    CHECK(port_parts)
+    CHECK(port_race)
     CHECK(life)
     CHECK(carrier)
     CHECK(engineering)
@@ -3209,7 +3304,7 @@ int main(int argc, char **argv) {
                 break;
             case SDL_WINDOWEVENT:
                 if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-                    alt = a.console.alt = a.console.layout = a.console.latched = false;
+                    alt = a.console.layout = a.console.latched = false;
                     console_drop(&a);
                     a.grip = 0;
                 }
@@ -3224,18 +3319,16 @@ int main(int argc, char **argv) {
                 }
                 break;
             case SDL_KEYUP:
-                a.console.alt = alt = e.key.keysym.mod & KMOD_ALT;
+                alt = e.key.keysym.mod & KMOD_ALT;
                 if (e.key.keysym.sym >= SDLK_1 && e.key.keysym.sym <= SDLK_4)
                     a.arsenal.held &= ~(1 << (e.key.keysym.sym - SDLK_1));
                 break;
             case SDL_KEYDOWN:
                 if (e.key.repeat)
                     break;
-                a.console.alt = alt = e.key.keysym.mod & KMOD_ALT;
+                alt = e.key.keysym.mod & KMOD_ALT;
                 if (e.key.keysym.sym == SDLK_MINUS && pointer_allowed(&a)) {
-                    a.console.latched = a.console.layout = !a.console.layout;
-                    if (!a.console.latched)
-                        console_drop(&a);
+                    pointer_toggle(&a, (e.key.keysym.mod & KMOD_SHIFT) != 0);
                     mx = my = 0;
                 } else if (e.key.keysym.sym == SDLK_F11)
                     SDL_SetWindowFullscreen(w, (SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN)
@@ -3245,7 +3338,7 @@ int main(int argc, char **argv) {
                     command(&a, e.key.keysym.sym);
                 break;
             case SDL_MOUSEWHEEL:
-                if (a.crew.open || a.crew.orders) {
+                if (a.port_ui || a.crew.open || a.crew.orders) {
                     command(&a, a.crew.orders ? (e.wheel.y > 0 ? SDLK_LEFT : SDLK_RIGHT)
                                               : (e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN));
                     break;
@@ -3258,6 +3351,8 @@ int main(int argc, char **argv) {
                     command(&a, e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
                 break;
             case SDL_MOUSEMOTION:
+                if (a.port_ui)
+                    break;
                 if (a.crew.orders) {
                     orders_mouse(&a, (e.motion.x - ox) / scale, (e.motion.y - oy) / scale, false);
                     break;
@@ -3296,6 +3391,11 @@ int main(int argc, char **argv) {
                 }
                 break;
             case SDL_MOUSEBUTTONDOWN:
+                if (a.port_ui) {
+                    if (e.button.button == SDL_BUTTON_LEFT)
+                        port_click(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale);
+                    break;
+                }
                 if (a.residence) {
                     if (e.button.button == SDL_BUTTON_LEFT)
                         residence_key(&a, SDLK_e);
@@ -3374,7 +3474,6 @@ int main(int argc, char **argv) {
             SDL_Delay(80);
             continue;
         }
-        a.console.alt = alt;
         if (!pointer_allowed(&a)) {
             a.console.layout = a.console.latched = false;
             console_drop(&a);
@@ -3390,7 +3489,11 @@ int main(int argc, char **argv) {
             a.eclipse_charge = 0;
             a.eclipse_held = false;
         }
-        if (a.residence) {
+        if (a.port_ui) {
+            mx = my = 0;
+            if (a.port_ui == 3)
+                port_race_tick(&a, dt);
+        } else if (a.residence) {
             const Uint8 *k = SDL_GetKeyboardState(NULL);
             a.walk.sprint = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
             residence_step(&a, mx, my, k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
@@ -3416,7 +3519,7 @@ int main(int argc, char **argv) {
                 a.crew.orders = false;
         }
         bool lock = (a.page == FLIGHT || a.walk.active || a.residence) && !a.crew.open && !a.crew.orders && !a.op &&
-                    !a.console.pointer;
+                    !a.port_ui && !a.console.pointer;
         if (lock != (bool)SDL_GetRelativeMouseMode())
             SDL_SetRelativeMouseMode(lock ? SDL_TRUE : SDL_FALSE);
         audio_mix(a.p.music * .1f, a.p.effects * .1f);

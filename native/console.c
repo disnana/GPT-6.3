@@ -68,9 +68,9 @@ static int adjustable(const App *a) {
     return a->console.mask;
 }
 // F1 may latch the pointer for navigation without entering layout mode.
-// Keep drawing and hit testing in sync, including drags that outlive Alt.
+// Only an explicit layout toggle enables both toolbar drawing and picking.
 bool console_editing(const App *a) {
-    return (a->console.alt || a->console.layout || a->console.drag) &&
+    return a->console.layout &&
            (a->walk.active || a->page == FLIGHT) && !a->op && !a->crew.open &&
            !a->crew.orders && !a->cinematic && adjustable(a);
 }
@@ -183,8 +183,10 @@ bool console_key(App *a, SDL_Keycode k) {
         notify(a, L("パネルを初期位置に戻しました", "Panel positions reset"));
         return true;
     }
-    if (k == SDLK_F1)
+    if (k == SDLK_F1) {
+        c->layout = false;
         next ^= 4;
+    }
     else if (k >= SDLK_5 && k <= SDLK_8 && ((next & 4) || a->p.seat[2] == 3)) {
         a->g.priority = k - SDLK_5;
         c->pressed = 9 + a->g.priority;
@@ -735,16 +737,16 @@ int console_test(void) {
         a.console.latched = true;
         if (console_editing(&a) || toolbar_grab(&a, 1450, 840))
             return 1;
-        a.console.alt = true;
-        if (!on_toolbar(&a, 1450, 840))
+        a.console.pointer = true;
+        if (on_toolbar(&a, 1450, 840))
             return 1;
-        a.console.alt = false;
+        a.console.pointer = false;
         a.console.layout = true;
         if (!on_toolbar(&a, 1450, 840))
             return 1;
         a.console.layout = false;
         a.console.drag = 3;
-        if (!console_editing(&a))
+        if (console_editing(&a))
             return 1;
         a.console.drag = 0;
         for (size_t i = 0; i < SDL_arraysize(picks); ++i)

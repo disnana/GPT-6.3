@@ -23,6 +23,8 @@ static const Console consoles[] = {
     {-7.4f, 5, 1, "ギルド", "Guild"},   {7.4f, -3, 2, "格納庫", "Fleet"},   {7.4f, 5, 6, "居住区", "Crew"},
     {-12.9f, 31, 9, "航海日誌", "Logbook"}, {12.9f, 31, 7, "星図", "Chart"},
     {0, 43, 10, "信号観測", "Signals"},
+    {-12.9f, 26, 11, "港運局", "Courier"}, {12.9f, 26, 12, "部品市場", "Parts"},
+    {12.9f, 37, 13, "軌道レース", "Race"},
 };
 
 static float console_z(const Console *c, float extra) { return c->z - (c == &consoles[3] ? extra : 0); }
@@ -262,7 +264,13 @@ void walk_key(App *a, SDL_Keycode key) {
             w->pitch = 0;
         }
     } else if (w->station && c->z > 20) {
-        if (c->op == 10) {
+        if (c->op >= 11) {
+            a->port_ui = c->op - 10;
+            a->port_row = 0;
+            a->notice_until = 0;
+            if (a->port_ui == 3)
+                port_race_open(a);
+        } else if (c->op == 10) {
             open_ops(a, 10);
             observatory_open(a);
         } else if (c->op == 7 && a->page == FLIGHT && !a->cruising)
@@ -406,6 +414,16 @@ void walk_hud(App *a) {
          : a->copilot.mode == 1 ? L("航行中   /   AI操縦   INS 切替", "In flight   /   INS   AI mode")
          : a->copilot.mode == 2 ? L("航行中   /   AI射撃のみ", "In flight   /   Fire only")
                                 : L("航行中   /   戦闘AI 解除", "In flight   /   AI off"));
+    if (w->station && !map_obstructed(a)) {
+        box(46, 128, 368, 75, INK);
+        text(65, 137, 16, AQUA, w->z < 23.5f ? L("連絡橋の先   /   展望デッキ", "Across the skywalk")
+                                            : L("左   港運局     右   市場・レース", "Left: courier   Right: parts & race"));
+        if (a->p.parcel_to) {
+            snprintf(label, sizeof label, L("配送先   %s   /   港運局", "Parcel   /   %s courier"), ports[a->p.parcel_to - 1]);
+            text(65, 169, 16, GOLD, label);
+        } else
+            text(65, 169, 16, DIM, L("配送契約   /   恒久改修   /   軌道レース", "Courier   /   Refits   /   Racing"));
+    }
     ring(800, 450, c ? 7 : 5, 1.5f, c ? GOLD : WHITE);
     disk(800, 450, 1.5f, WHITE);
     if (c) {

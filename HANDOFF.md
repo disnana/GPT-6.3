@@ -2,6 +2,8 @@
 
 ## ネイティブ移植版
 
+v0.3.14 は SF13。port_ui は歩行を維持したまま端末に入力を限定。港運局、部品市場、軌道レースを services_gallery で検証。port_tier は simulate から Rust へ同期。Alt とマイナス単独はポインター専用、Shift＋マイナスで配置調整。
+
 v0.3.13 は SF12 継続。係留時は berth_pose で位置・姿勢・僚機の待機隊形を確定。HOME からの船内散策では描画用コピーだけに適用。moored_gallery でアンブラの F1 → F10 のドック姿勢・視差と配置調整を検査。ポインターの自動表示と console_editing は別。
 
 v0.3.12 は SF12。Profile の末尾に家具配置・格納庫・拿捕船体・予備部品を追加。SF11 は offsetof(Profile, furniture) まで読み込む。life.c の食事・仮眠・娯楽と crew_ai.c の当直はゲーム内時間を使う。carrier.c は母船格納庫。格納中の僚機は同じスロットのまま hangar_hp に耐久を退避し、帰投・発進は退室後も ops.c で進行。F1 通信は wrist.c、拿捕と復元は recovery.c。main.c の onboard_gallery で一連の操作を確認。CI は Windows・Linux で150場面。
@@ -48,7 +50,7 @@ ui.frag は機体外装の金属、塗装、ガラスの反射を描き分ける
 
 sim.rs の電力収支には射撃の有効時間、熱量65超の冷却負荷、防壁の実回復量を使う。射撃は0.1秒のうちシミュレーション刻みに含まれる時間だけ積算し、30〜240 Hz のテストを維持する。最高難易度 ECLIPSE は重装機の防壁が3.5秒後から毎秒12、最大45まで回復する。敵の速度・横移動・射撃間隔の追加補正は母船防衛線を除く。
 
-pilot.cfg は --import-godot で初回のみ変換できる。刷新版は pilot-rework.dat (SF11) に保存し、未作成なら従来版の pilot.dat を読み込む。SF11 は hud_yaw、hud_pitch、hud_roll、hud_orbit を末尾に追加。SF10 は Profile 末尾に機種別の refit[5] と parts[5][3] を追加。SF9 は HUD 配置ありの長さ（refit の直前）と初期の短い長さ（hud_x の直前）の両方を受け入れ、それぞれの長さでチェックサムを検証する。旧版からの改修値は0（MK 1）、短い SF9 の HUD オフセットも0で初期化する。SF8 からは既存の進行を保持し、stock を各2、experience を各0で初期化する。SF7 からの移行では標準装備を各枠に設定する。SF6 からは配置を維持し、操縦席の任務表示を前方 HUD に初期化する。SF4・SF5 の進行を保持し、視野角や描画設定を補う。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
+pilot.cfg は --import-godot で初回のみ変換できる。刷新版は pilot-rework.dat (SF13) に保存し、未作成なら従来版の pilot.dat を読み込む。SF11 は hud_yaw、hud_pitch、hud_roll、hud_orbit を末尾に追加。SF10 は Profile 末尾に機種別の refit[5] と parts[5][3] を追加。SF9 は HUD 配置ありの長さ（refit の直前）と初期の短い長さ（hud_x の直前）の両方を受け入れ、それぞれの長さでチェックサムを検証する。旧版からの改修値は0（MK 1）、短い SF9 の HUD オフセットも0で初期化する。SF8 からは既存の進行を保持し、stock を各2、experience を各0で初期化する。SF7 からの移行では標準装備を各枠に設定する。SF6 からは配置を維持し、操縦席の任務表示を前方 HUD に初期化する。SF4・SF5 の進行を保持し、視野角や描画設定を補う。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
 
 ## 2026-12-15 JST 更新
 

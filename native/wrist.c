@@ -215,13 +215,23 @@ static void navigation_leaf(const App *a) {
             box(x, y, 4, 42, AMBER);
         }
         field(61, y + 5, 23, 162, accent || hover ? WHITE : muted, ports[i][english]);
+        if (a->p.parcel_to == i + 1) {
+            box(25, y + 10, 9, 16, AMBER);
+            if (plan && i == origin) {
+                field(226, y + 9, 17, 62, AMBER, L("納品", "Claim"));
+                field(345, y + 6, 21, 86, muted, L("係留中", "Moored"));
+                continue;
+            }
+        }
         if (plan && i == origin) {
             disk(39, cy, 4, CYAN);
             field(226, y + 9, 17, 62, CYAN, L("出港地", "Origin"));
             field(345, y + 6, 21, 86, muted, L("係留中", "Moored"));
             continue;
         }
-        if (i == origin)
+        if (a->p.parcel_to == i + 1)
+            field(226, y + 9, 17, 62, AMBER, L("配送先", "Parcel"));
+        else if (i == origin)
             field(226, y + 9, 17, 62, CYAN, L("現在地", "Local"));
         else if (i > 0 && !a->p.freight && !a->market.cargo)
             field(226, y + 9, 17, 62, i == 1 ? AMBER : 0xff917aff,

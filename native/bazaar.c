@@ -183,6 +183,7 @@ static void deck_stations(const App *a) {
 }
 
 void bazaar_room(const App *a) {
+    port_art(a);
     deck_stations(a);
     canteen(a->time);
     for (int i = 0; i < (a->p.structures ? 4 : 2); ++i)

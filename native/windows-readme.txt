@@ -1,8 +1,16 @@
-STARFALL / ARMADA    Windows x64    0.3.13
+STARFALL / ARMADA    Windows x64    0.3.14
+
+ステーションの展望デッキ
+
+母港で P を押すか、係留後にエアロックから下船し、中央の連絡橋を渡ってください。窓口に近づいて正面を向き、E で利用、Esc でその場に戻ります。
+
+- 左の港運局で 1 / 2 から配送先を選び、Enter で受注。F1 に配送先が表示されます。目的港の港運局で Enter を押して納品すると、累計 2・5・10 件で以後の報酬が 10・25・50% 上がります。通常の交易貨物と同時に運べます。X を2回押すと契約を取り消せます。
+- 右の部品市場では拿捕艦を解体し、部品を売買するほか、補給品を製造できます。7 → Enter で部品と CR を使い、メリディアンでは防壁再生、リングでは加速回復、アンブラでは発電効率を各3段階、最大30%まで恒久強化できます。
+- 右奥の軌道レースは Space で開始。A / D でレーンを移り、輪の手前で Space を押して加速します。15個中10個以上通過すると賞金を獲得。自己記録は港ごとに保存されます。
 
 係留中も F10 で離席すると、船内の窓から同じドックと待機中の僚機が見えます。出港口を空けるため、僚機は港外に分散します。
 
-F1 で出港計画を開き、B で目的港を選び、セミコロンキーで自動出港します。配置を変えるときは Alt を押しながら見出しをドラッグします。マイナスキーでも配置調整を切り替えられます。船内マップは手元パネルが右上に重なると移動します。
+F1 で出港計画を開き、B で目的港を選び、セミコロンキーで自動出港します。配置を変えるときは Alt を押しながら見出しをドラッグします。Alt とマイナス単独では調整バーは出ません。角度調整は Shift＋マイナスで開閉します。船内マップは手元パネルが右上に重なると移動します。
 
 船内生活と母船格納庫
 
@@ -15,7 +23,7 @@ F1 で出港計画を開き、B で目的港を選び、セミコロンキーで
 - T で乗員を選択し、Y で個別の雑談、U で交代当直を開始・解除。45秒ごとに交代し、イロはダッシュ、ノアは放熱、エナは僚機への指示を支援します。
 - 母港 D → H で購入した自宅へ。F で家具編集、Tab で対象選択、矢印で移動、R で回転、Enter で保存。J → Enter で3,200 CRの専用格納庫を増築。左右で所有機を見比べ、E で搭乗機を選べます。出撃中は見学のみです。
 
-Windows 10 / 11 x64、Vulkan 対応。ZIP をすべて展開し starfall.exe を起動してください。SF11以前のセーブは次回保存時に SF12 へ移行します。旧版では SF12 を読み込めないため、更新前に pilot-rework.dat をバックアップしてください。
+Windows 10 / 11 x64、Vulkan 対応。ZIP をすべて展開し starfall.exe を起動してください。SF12以前のセーブは次回保存時に SF13 へ移行します。旧版では SF13 を読み込めないため、更新前に pilot-rework.dat をバックアップしてください。
 
 
 海辺の家と出港準備
@@ -43,7 +51,7 @@ ZIP 全体を展開して starfall.exe を起動してください。初回起�
 自由航行中は F10 で歩きながら F1 の「超光速」で充填、取消、減速ができます。
 母港で E → Tab で装備変更。I で連動射撃を切替。飛行中は Alt + 1～4 で連動枠を指定。
 飛行中に 0 で 1～4 を個別射撃に切替。左クリックとの併用、同時押し、長押しに対応。
-SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく次回保存時に SF12 に移行します。
+SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく次回保存時に SF13 に移行します。
 機体改修は各機 MK 1 から開始。格納庫で搭乗機を選び、「搭乗機改修」で Enter を押して内容を確認。
 再度 Enter で確定、Esc で取消。各段階で攻撃力 +12% と機種別の効果が加わり、最大 MK 4 です。
 射撃・高熱時の冷却・防壁の自然回復で電力を消費します。電力が0でも基本操縦と通常射撃は可能です。
@@ -79,7 +87,7 @@ F2 設定 / F3 言語 / F11 全画面 / F10 船内を歩く
 飛行時はマウスで旋回、W/S で加減速、左クリックで射撃、Tab で目標切り替え。
 ホイールを押し込んでドラッグすると旋回を維持。離すと中立。複数目標のロックは N 長押しに変更。真上・真下を越えて宙返りできます。
 F6 → F4 で下を向き、右の操縦桿や左の推力レバーを左ドラッグ。ペダルを長押しでロール。
-F6 → F4 で K または F1 を開き、マイナスキーで下の調整バーを表示。左・右・手元を選んで3軸の角度と座席周りの位置を調整。
+F6 → F4 で K または F1 を開き、Shift＋マイナスで下の調整バーを表示。左・右・手元を選んで3軸の角度と座席周りの位置を調整。
 Alt + タイトルバーを左ドラッグで索敵・動力・F1パネルを移動、自動保存。Alt + 上端ダブルクリックで1枚、Delete で全体の配置を初期化。
 星蝕は敵を選択して / を2秒間長押しし、離して解放。60 EN 消費。充填中と解放後4秒間は発電停止。
 F5 追尾 / F6 操縦席 / F4 見回し / F1 手元 / K 計器 / 9 乗員指示
@@ -91,7 +99,7 @@ Hangar H opens 3D inspection. Left/Right changes the ship, Space runs a launch t
 From home press P and walk straight across the skywalk. E at the far desk, A/D to tune, Space to record.
 In free flight the F1 wrist display lets you engage, cancel and brake FTL while walking.
 Use Esc to go back. Right-click no longer goes back.
-SF8 and both SF9 formats (with or without HUD offsets) as well as SF10 and SF11 upgrade to SF12 on the next save.
+SF8 and both SF9 formats (with or without HUD offsets) as well as SF10 through SF12 upgrade to SF13 on the next save.
 Each hull starts at MK 1. Select your ship in the hangar, then choose Hull refit.
 Enter reviews the cost and Enter again installs the refit. Esc cancels.
 Each step adds 12% base damage and a hull-specific bonus, up to MK 4.
@@ -123,7 +131,7 @@ During flight, walk to the port reactor and press G to boost power. Use 1 for a 
 Insert cycles full combat AI, fire only and off. Press 9 for clickable AI and docking controls.
 Hold the middle mouse button and drag to sustain turns. Release to center. Hold N for multi-lock. Vertical loops are unrestricted.
 F6 then F4, look down and left-drag the stick or throttle. Hold either pedal to roll.
-Use F6 then F4, open K or F1 and press Minus. Select Left, Right or Wrist and drag the yaw, pitch, roll or orbit slider.
+Use F6 then F4, open K or F1 and press Shift + Minus. Select Left, Right or Wrist and drag the yaw, pitch, roll or orbit slider.
 Alt + drag the HUD headers to reposition the left, right and F1 panels. Alt + double-click a header to reset it, or Delete to reset all.
 Select a hostile, hold / for two seconds and release for Starfall. Costs 60 EN. Generation stops during charge and for four seconds afterward.
 Select Cinematic in F2 settings. Switch back to Realistic 3D or Classic before downgrading.
@@ -143,3 +151,5 @@ Hangar C opens components for the active hull. Select a slot with Up/Down, choos
 入港は正面から W 長押し。横滑りの補正は係留前に W を離すと解除できます。
 Home E then Tab opens all 16 modules. Link Brand and Echo to consume slow for extra damage.
 Hold W facing the ring to ease drift. Release W before capture to cancel assistance.
+
+Station: press P at home or disembark, then cross the skywalk. Use E at the courier desk on the left, parts exchange on the right or race cabinet further ahead. Esc returns to the deck. Shift + Minus toggles layout tools.

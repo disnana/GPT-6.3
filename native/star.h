@@ -78,6 +78,7 @@ typedef struct {
     int drive, realistic;
     float focal, counter;
     uint8_t wreck[256]; // one-shot salvage event per unit, consumed before slots are reused
+    int port_tier[3];
 } Game; // hp,shield,energy,boost,heat 0..100, shot/hurt fraction 0..1. status 0 live 1 win 2 lost. forward +Z
         // right +X up +Y
 typedef struct {

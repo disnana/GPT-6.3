@@ -102,6 +102,7 @@ pub struct Game {
     focal: f32,
     counter: f32,
     wreck: [u8; 256],
+    port_tier: [i32; 3],
 }
 
 #[repr(C)]
@@ -528,7 +529,7 @@ impl Game {
             self.boost = (self.boost - 36. * dt).max(0.);
         } else if input.boost == 0 {
             let refill = [20., 33., 11., 20.][self.priority as usize];
-            self.boost = (self.boost + refill * dt * (1. + 0.25 * self.gear[3] as f32)).min(100.);
+            self.boost = (self.boost + refill * dt * self.port_factor(1) * (1. + 0.25 * self.gear[3] as f32)).min(100.);
         }
         self.vel = if pivoting {
             self.vel
@@ -998,6 +999,10 @@ impl Game {
         }
     }
 
+    fn port_factor(&self, port: usize) -> f32 {
+        1. + self.port_tier[port] as f32 * 0.1
+    }
+
     fn tick(&mut self, input: Input, dt: f32) {
         self.time += dt;
         for cooldown in [
@@ -1052,7 +1057,7 @@ impl Game {
         self.heat = (self.heat - cooling * dt * (1. + self.gear[1] as f32 * 0.2)).max(0.);
         let previous_shield = self.shield;
         if self.quiet == 0. {
-            self.shield = (self.shield + dt * [7., 3.5, 7., 12.][priority]).min(100.);
+            self.shield = (self.shield + dt * self.port_factor(0) * [7., 3.5, 7., 12.][priority]).min(100.);
         }
         if self.cold == 0 {
             self.contact = self.pos;
@@ -1064,7 +1069,7 @@ impl Game {
         let load = 9. * pulse + dt * pumps + (self.shield - previous_shield) * 0.35;
         let generation = if self.hyper == 0. && self.cold == 0 && self.recharge_delay == 0. {
             let rate = 5. + self.reactor as f32 * 2.;
-            rate * dt
+            rate * dt * self.port_factor(2)
                 * if input.boost != 0 || self.heat > 70. {
                     0.4
                 } else {
@@ -1497,8 +1502,28 @@ mod tests {
     }
 
     #[test]
+    fn port_upgrades() {
+        for port in 0..3 {
+            let mut g = new_game(0, 1);
+            g.shield = if port == 0 { 0. } else { 100. };
+            g.boost = 0.;
+            g.energy = 0.;
+            let mut upgraded = new_game(0, 1);
+            upgraded.shield = g.shield;
+            upgraded.boost = g.boost;
+            upgraded.energy = g.energy;
+            upgraded.port_tier[port] = 3;
+            g.tick(Input::default(), 0.05);
+            upgraded.tick(Input::default(), 0.05);
+            let value = |s: &Game| [s.shield, s.boost, s.energy][port];
+            assert!(value(&g) > 0.);
+            assert!((value(&upgraded) - value(&g) * 1.3).abs() < 0.001);
+        }
+    }
+
+    #[test]
     fn layout_projection_and_warp() {
-        assert_eq!(std::mem::size_of::<Game>(), 25656);
+        assert_eq!(std::mem::size_of::<Game>(), 25668);
         assert_eq!(std::mem::size_of::<Input>(), 44);
         let mut g = new_game(0, 1);
         g.yaw = 1.2;

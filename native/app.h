@@ -61,6 +61,7 @@ typedef struct {
     int hud_yaw[3], hud_pitch[3], hud_roll[3]; // SF11: panel angles in degrees.
     int hud_orbit[3]; // Horizontal position around the seat, in degrees.
     int furniture, annex, prizes, spares; // SF12: home layout and captured hulls.
+    int parcel_from, parcel_to, deliveries, race_best[3], port_tier[3]; // SF13
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -72,13 +73,17 @@ typedef struct {
     float travel[3], spring;
     int drag, front;
     float grab_u, grab_v;
-    bool layout, alt;
+    bool layout;
     bool pointer, latched, wrist_auto, wrist_manual, operations, recovery, link;
 } ConsoleState;
 typedef struct {
     float dx, dy, turn, lift;
     bool active;
 } MouseStick;
+typedef struct {
+    int state, lane, gate, score, combo, hits, payout, best;
+    float pos, time;
+} PortRace;
 typedef struct {
     enum Page page;
     Profile p;
@@ -96,6 +101,8 @@ typedef struct {
     } helm;
     Observatory observatory;
     Walk walk, before_inspection;
+    int port_ui, port_row;
+    PortRace race;
     Walk home_pose, carrier_pose;
     int home_draft;
     bool aboard, capture_mode;

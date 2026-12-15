@@ -196,6 +196,7 @@ void operation_screen(App *a) {
 }
 void simulate(App *a, Input in, float dt) {
     Game *g = &a->g;
+    memcpy(g->port_tier, a->p.port_tier, sizeof g->port_tier);
     if (a->wake.left > 0) {
         float duration = a->wake.kind == WAKE_JUMP ? .38f : a->wake.kind == WAKE_FORCED ? .54f : .86f;
         a->wake.left = fmaxf(0, a->wake.left - dt / duration);
