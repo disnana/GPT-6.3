@@ -108,7 +108,82 @@ static void commuter(const App *a, int id) {
     }
 }
 
+// Local +Z faces the visitor. All three desks fit a one-metre-deep
+// equipment strip; even the observation screen stays below the glass.
+static void deck_stations(const App *a) {
+    for (int side = -1; side <= 1; ++side) {
+        float yaw = side ? -side * TAU * .25f : TAU * .5f;
+        Vec pos = {side * 13.14f, 0, side ? 31 : 43.24f};
+        Mount desk = basis_at(pos, yaw, 0, 0);
+        Color lamp = side < 0 ? HONEY : side ? 0xbb92fffeu : CYAN;
+        const char *title = side < 0 ? L("航海日誌", "SHIP LOG")
+                            : side   ? L("星図", "STAR MAP")
+                                     : L("信号観測", "SIGNAL SCAN");
+        mount_box(desk, 0, .075f, 0, 2.32f, .15f, .84f, SHADOW);
+        mount_box(desk, 0, .459f, -.07f, 1.91f, .62f, .61f, STEEL);
+        mount_box(desk, 0, .791f, 0, 2.42f, .12f, 1.02f, BONE);
+        mount_box(desk, 0, .872f, 0, 2.46f, .053f, 1.06f, SHADOW);
+        mount_box(desk, 0, .71f, .371f, 2.29f, .043f, .115f, lamp);
+        for (int s = -1; s <= 1; s += 2) {
+            mount_box(desk, s * 1.013f, .45f, 0, .164f, .61f, .76f, BONE);
+            mount_box(desk, s * 1.013f, .46f, .388f, .055f, .39f, .021f, lamp);
+            mount_box(desk, s * .659f, .987f, -.17f, .116f, .228f, .275f, STEEL);
+        }
+        Mount face = basis_at(mounted(desk, 0, 1.111f, -.125f), yaw, .646f, 0);
+        mount_box(face, 0, 0, 0, 1.56f, .623f, .112f, STEEL);
+        mount_box(face, 0, 0, .058f, 1.492f, .557f, .02f, SHADOW);
+        mount_box(face, 0, .088f, .071f, 1.37f, .008f, .006f, lamp);
+        Vec sign = mounted(face, 0, .183f, .087f);
+        room_sign(sign.x, sign.y, sign.z, title, lamp);
+        float dx = a->walk.x - pos.x, dz = a->walk.z - pos.z;
+        if (dx * dx + dz * dz > 225)
+            continue;
+
+        // Animated displays use the monitor's tilted frame, so the marks
+        // stay on the glass when viewed obliquely from the promenade.
+        float t = a->time + 2 * side;
+        if (!side) {
+            for (int j = -9; j <= 9; ++j) {
+                float h =
+                    .037f + .12f * fabsf(sinf(t * 2.4f + j * .41f)) + .097f * fmaxf(0, cosf(j * .58f - t));
+                mount_box(face, j * .07f, -.223f + .5f * h, .074f, .043f, h, .009f, h > .216f ? HONEY : CYAN);
+            }
+        } else if (side < 0) {
+            for (int i = 0; i < 4; ++i) {
+                float y = .026f - i * .073f, w = .81f - .102f * (i % 3);
+                mount_box(face, .615f, y, .074f, .034f, .034f, .008f, HONEY);
+                mount_box(face, .534f - w * .5f, y, .074f, w, .018f, .008f, BONE);
+                mount_box(face, -.527f, y, .074f, .18f, .019f, .008f, CYAN);
+            }
+        } else {
+            mount_box(face, 0, -.093f, .083f, .062f, .062f, .028f, HONEY);
+            for (int i = 0; i < 3; ++i) {
+                float radius = .239f + .184f * i, angle = t * (.54f - i * .134f) + i * 2;
+                for (int s = -1; s <= 1; s += 2)
+                    mount_box(face, radius * s, -.093f, .076f, .011f, .079f, .008f, STEEL);
+                mount_box(face, radius * cosf(angle), -.093f + .2f * radius * sinf(angle), .084f, .037f,
+                          .037f, .025f, i ? lamp : CYAN);
+            }
+        }
+        // Tactile keys, a tuning wheel and a swivelling service unit.
+        for (int j = -4; j <= 4; ++j)
+            mount_box(desk, .143f * j, .917f, .391f, .107f, .036f, .095f, j == 0 ? lamp : STEEL);
+        mount_box(desk, -.953f, .952f, .245f, .249f, .128f, .238f, STEEL);
+        Mount dial = basis_at(mounted(desk, -.953f, 1.051f, .245f), yaw + .54f * sinf(t), 0, 0);
+        mount_box(dial, 0, 0, 0, .187f, .085f, .187f, BONE);
+        mount_box(dial, 0, .045f, .051f, .021f, .008f, .075f, lamp);
+        mount_box(desk, .984f, .986f, 0, .243f, .177f, .237f, STEEL);
+        mount_box(desk, .984f, 1.113f, 0, .101f, .139f, .109f, SHADOW);
+        Mount bot = basis_at(mounted(desk, .984f, 1.229f, 0), yaw - .23f + .31f * sinf(t), .1f, 0);
+        mount_box(bot, 0, 0, 0, .331f, .236f, .254f, BONE);
+        mount_box(bot, 0, 0, .129f, .289f, .154f, .027f, SHADOW);
+        for (int s = -1; s <= 1; s += 2)
+            mount_box(bot, s * .068f, .01f, .149f, .034f, cosf(t * 1.47f) > .99f ? .01f : .072f, .012f, lamp);
+    }
+}
+
 void bazaar_room(const App *a) {
+    deck_stations(a);
     canteen(a->time);
     for (int i = 0; i < (a->p.structures ? 4 : 2); ++i)
         commuter(a, i);
@@ -172,7 +247,7 @@ void bazaar_hud(App *a) {
     const Profile *p = &a->p;
     if (!nearby(a)) {
         // Add one marker in the free upper-left area of the station map.
-        if (a->walk.station && a->walk.active && !a->op) {
+        if (a->walk.station && a->walk.active && !a->op && a->walk.z <= 10.45f) {
             disk(1381, 75, 3.5f, HONEY);
             text(1331, 63, 14, HONEY, L("食堂", "Diner"));
         }

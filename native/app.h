@@ -10,6 +10,14 @@
 #include "voyage.h"
 #include "radio_state.h"
 #include "star.h"
+typedef struct {
+    bool active, complete;
+    unsigned claimed;
+    int stage, band;
+    float elapsed, flash;
+    int payout;
+} Observatory;
+
 enum Page { HOME, CONTRACT, HANGAR, OPTIONS, GUIDE, FLIGHT, PAUSE, REPORT, HUB };
 typedef struct {
     bool valid, docked;
@@ -78,7 +86,9 @@ typedef struct {
         int pressed;
         bool hand;
     } helm;
-    Walk walk;
+    Observatory observatory;
+    Walk walk, before_inspection;
+    int inspection_model;
     DeckPose deck_pose;
     AutoState copilot;
     float generator, overload, chat_until;

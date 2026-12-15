@@ -2,9 +2,17 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.6](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.6) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.7](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.7) ・ [日本語の操作ガイド](native/README.md)
 
-[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.6/docs/native-wrist-nav.mp4)
+[展望デッキ、整備ドック、船窓からの超光速航行（20秒、音声付き）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.7/docs/native-tour.mp4)
+
+![連絡橋から展望デッキへ](docs/native-skywalk.jpg)
+
+- **母港 → P → W** で[展望デッキ](docs/native-panorama.jpg)へ。正面の端末に近づいて **E** で[信号観測](docs/native-observatory.jpg)。左に航海日誌、右に星図があります。
+- **格納庫 → H** で[展示機の周りを歩けます](docs/native-helios.jpg)。左右キーで機体を変更し、Space で発進・係留テスト。未購入機も見学できます。
+- **自由航行 → F10 → F1** で航路を選び、手元の「超光速」を押すと[船内からハイパードライブを起動](docs/native-hyperspace.jpg)できます。
+
+[船内で航路を設定し、AIが宙賊を迎撃する様子（16秒、音声付き、移動の一部を省略）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.7/docs/native-wrist-nav.mp4)
 
 自由航行のリングとアンブラを結ぶ航路には[宙賊](docs/native-pirate-contact.jpg)が出現します。警報中に回避するか、AIに迎撃を任せて船内から見守れます。
 
@@ -43,7 +51,7 @@
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.6 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
+v0.3.7 は **SF11** に保存します。SF10 の機体改修・パーツ・HUD位置は引き継ぎます。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。SF9以前の機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 

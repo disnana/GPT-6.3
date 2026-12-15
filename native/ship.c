@@ -544,7 +544,6 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
           float time) {
     build_ship(false, x, y, span, yaw, pitch, roll, model, thrust, time);
 }
-void yard_ship(const App *a, float height, float z) {
-    int model = a->p.model;
+void yard_ship(const App *a, int model, float height, float z) {
     build_ship(true, z, height, 448, 0, .2f, 0, model >= 3 ? model + 2 : model, 0, a->time);
 }

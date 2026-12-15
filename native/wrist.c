@@ -39,8 +39,12 @@ static const struct {
     int x, y, width, height;
     SDL_Keycode key;
 } nav_buttons[] = {{16, -213, 428, 42, SDLK_F13}, {16, -167, 428, 42, SDLK_F14},
-                   {16, -121, 428, 42, SDLK_F15}, {16, -69, 208, 50, SDLK_F16},
-                   {236, -69, 208, 50, SDLK_SEMICOLON}};
+                   {16, -121, 428, 42, SDLK_F15}, {16, -73, 132, 56, SDLK_F16},
+                   {312, -73, 132, 56, SDLK_SEMICOLON}, {154, -73, 152, 56, SDLK_h}};
+
+static bool drive_locked(const App *a) {
+    return a->market.approach || a->market.clamp_time > 0;
+}
 
 SDL_Keycode wrist_nav_hit(const App *a, float u, float v) {
     if (!wrist_navigation(a))
@@ -48,8 +52,57 @@ SDL_Keycode wrist_nav_hit(const App *a, float u, float v) {
     for (size_t i = 0; i < SDL_arraysize(nav_buttons); ++i)
         if (u >= nav_buttons[i].x && u < nav_buttons[i].x + nav_buttons[i].width &&
             v >= nav_buttons[i].y && v < nav_buttons[i].y + nav_buttons[i].height)
-            return nav_buttons[i].key;
+            return nav_buttons[i].key == SDLK_h && drive_locked(a) ? 0 : nav_buttons[i].key;
     return 0;
+}
+
+// The drive key remains live during charge and burn for cancellation and
+// braking. Other readiness failures go to ftl_key for its full explanation.
+static void drive_button(const App *a, float x, float y, float w, bool hover) {
+    const Game *g = &a->g;
+    bool locked = drive_locked(a);
+    int cost = ftl_cost(g->drive);
+    const char *title = L("超光速", "FTL");
+    char detail[40];
+    Color ink = CYAN;
+    float bar = 1;
+    if (locked) {
+        title = L("着艦中", "Docking");
+        snprintf(detail, sizeof detail, "FTL OFF");
+        ink = 0x98abbfff;
+    } else if (a->nav && a->spool > 0 && a->spool < .02f) {
+        title = L("針路調整", "Aligning");
+        snprintf(detail, sizeof detail, "%s", L("解除", "Cancel"));
+        ink = AMBER;
+    } else if (g->hyper > 0 || a->spool > 0) {
+        bool burn = g->hyper > 0;
+        title = burn ? L("航行中", "In FTL") : L("充填中", "Charging");
+        snprintf(detail, sizeof detail, "%s %.1fs", burn ? L("減速", "Brake") : L("解除", "Cancel"),
+                 burn ? g->hyper : a->spool);
+        ink = AMBER;
+        if (!burn)
+            bar = 1 - a->spool / (a->p.estate == 3 ? .4f : .7f);
+    } else if (g->warp_cd > 7 || g->drive_cd > 0) {
+        bool anchor = g->warp_cd > 7;
+        title = anchor ? L("帰還待ち", "Anchor") : L("冷却中", "Cooling");
+        snprintf(detail, sizeof detail, "%.1f s", anchor ? g->warp_cd - 7 : g->drive_cd);
+        ink = 0xa6c8ffff;
+    } else if (g->energy < cost) {
+        title = L("電力不足", "Low EN");
+        snprintf(detail, sizeof detail, "%d / %d EN", (int)g->energy, cost);
+        bar = g->energy / cost;
+        ink = 0xff9c83ff;
+    } else
+        snprintf(detail, sizeof detail, "%d EN", cost);
+
+    box(x, y, w, 56, hover && !locked ? 0x246884ff : 0x12324bf2);
+    box(x + 7, y + 11, 32, 32, ink);
+    text(x + 23 - measure(21, "H") * .5f, y + 13, 21, 0x071626ff, "H");
+    label(x + 95, y + 1, 20, ink, title);
+    label(x + 95, y + 26, 17, WHITE, detail);
+    box(x, y + 53, w, 3, 0x244558ff);
+    if (!locked)
+        box(x, y + 53, w * SDL_clamp(bar, 0, 1), 3, ink);
 }
 
 static void navigation_leaf(const App *a) {
@@ -82,6 +135,10 @@ static void navigation_leaf(const App *a) {
     for (int i = 0; i < (int)SDL_arraysize(nav_buttons); ++i) {
         float x = nav_buttons[i].x, y = nav_buttons[i].y, w = nav_buttons[i].width;
         bool hover = a->console.hover == 17 + i;
+        if (nav_buttons[i].key == SDLK_h) {
+            drive_button(a, x, y, w, hover);
+            continue;
+        }
         bool accent = i < 3 ? i == selected : i == 4 && running;
         Color ink = accent ? AMBER : hover ? WHITE : CYAN;
         box(x, y, w, nav_buttons[i].height, hover ? 0x326285ee : accent ? 0x90572480 : 0x123450da);
@@ -94,8 +151,8 @@ static void navigation_leaf(const App *a) {
                                                 : L("航行開始", "Engage");
             if (i == 4 && selected < 0 && !running)
                 ink = muted;
-            box(x, y + 48, w, 2, ink);
-            label(x + w / 2, y + 9, 22, ink, i == 3 ? mode : action);
+            box(x, y + 53, w, 3, ink);
+            label(x + w / 2, y + 13, 20, ink, i == 3 ? mode : action);
             continue;
         }
         float cy = y + 21;

@@ -1,7 +1,10 @@
 #version 450
 layout(location=0) in vec2 uv;
 layout(location=0) out vec4 outColor;
-layout(push_constant) uniform Sky { float time,yaw,pitch,scene,quality,glow,bank,focal,realistic; } pc;
+layout(push_constant) uniform Sky {
+    float time,yaw,pitch,scene,quality,glow,bank,focal,realistic;
+    float eyeX,eyeZ,headYaw,headPitch,driveYaw,drivePitch,drive,motion;
+} pc;
 
 // Uniform for the entire frame. Every optional layer first fades from zero;
 // work can then be skipped at zero weight without a brightness discontinuity.
@@ -291,7 +294,7 @@ vec3 moon(vec2 p) {
            vec3(.07,.14,.22)*exp(-n.z*7.);
 }
 
-void main() {
+vec3 background(out vec3 ray,out float pixel) {
     medium=smoothstep(0.,1.,pc.quality);
     high=smoothstep(1.,2.,pc.quality);
     detail=smoothstep(1.35,2.,pc.quality);
@@ -300,8 +303,8 @@ void main() {
     bool natural=pc.realistic>.5;
     bool ringed=natural && pc.scene>1.5 && pc.scene<2.5;
     bool eclipsed=natural && pc.scene>2.5;
-    vec3 ray=normalize(vec3(screen.x,-screen.y,pc.focal));
-    float pixel=length(dFdy(ray));
+    ray=normalize(vec3(screen.x,-screen.y,pc.focal));
+    pixel=length(dFdy(ray));
     if(!menu) {
         float c=cos(pc.bank),s=sin(pc.bank);
         ray.xy=mat2(c,s,-s,c)*ray.xy;
@@ -315,10 +318,7 @@ void main() {
     // bodies in the shared deep-space region on both sides of a zone change.
     float travel=menu?0.:clamp(fract(pc.scene)*2.5,0.,1.);
     float fade=smoothstep(.64,.995,travel);
-    if(fade>=1.) {
-        outColor=vec4(galaxy(ray,pixel),1.);
-        return;
-    }
+    if(fade>=1.) return galaxy(ray,pixel);
     float scale=(1.-.94*travel)/(1.+3.*travel);
     vec2 p=screen+vec2(800.,450.);
     vec2 world=(p-vec2(1710.,1130.))/1130.;
@@ -406,5 +406,75 @@ void main() {
         col+=vec3(.57,.82,1.)*pc.glow*exp(-abs(light.y)*560.-dist*8.);
     }
     if(menu) col*=.22+.78*smoothstep(.12,.51,uv.x);
-    outColor=vec4(mix(col,stars,fade),1.);
+    return mix(col,stars,fade);
+}
+
+// Photon trails on a cylinder. Wrap lane IDs at the angular seam and filter
+// the width in pixel space to avoid sparkle near the vanishing points.
+vec3 slipstream(vec2 coord,float lanes,float footprint,float thrust) {
+    vec2 cell=vec2(coord.x*lanes,coord.y);
+    vec3 seed=hash(vec2(mod(floor(cell.x),lanes),floor(cell.y)));
+    vec2 delta=fract(cell)-vec2(.18+.64*seed.x,.22+.35*seed.y);
+    float width=.019+.028*seed.z;
+    float filterWidth=footprint*lanes*.159155;
+    float variance=width*width+filterWidth*filterWidth*.33;
+    float across=delta.x*delta.x/variance;
+    float len=delta.y<0.?.017:.025+(.13+.18*seed.x)*thrust;
+    float along=delta.y/len;
+    float d=across+along*along;
+    float intensity=smoothstep(.4,.97,seed.z)*width*inversesqrt(variance);
+    vec3 tint=mix(vec3(.26,.47,1.),vec3(.48,1.,.98),seed.y);
+    float core=exp(-d);
+    return intensity*(core*(tint+.57*exp(-abs(delta.y)*40.))+.24*pc.glow*tint*exp(-.15*d));
+}
+
+vec3 hyperspace(vec3 sky,vec3 ray,float pixel) {
+    // Undo the ship heading, retaining the viewer's independent look and roll.
+    // Along a side window the particles pass laterally; astern they converge.
+    float c=cos(pc.driveYaw),s=sin(pc.driveYaw);
+    ray.xz=mat2(c,s,-s,c)*ray.xz;
+    c=cos(pc.drivePitch); s=sin(pc.drivePitch);
+    ray.yz=mat2(c,s,-s,c)*ray.yz;
+    float radial=length(ray.xy);
+    if(radial<.024) return sky;
+    vec2 spoke=ray.xy/radial;
+    float angle=atan(spoke.y,spoke.x)*.159154943;
+    float axial=ray.z/radial;
+    bool charging=pc.drive<=1.;
+    float power=charging?smoothstep(0.,1.,pc.drive):smoothstep(1.,1.22,pc.drive);
+    float motion=clamp(pc.motion*2.,0.,1.);
+    float clock=pc.time*motion;
+    float weight=power*smoothstep(.024,.26,radial)*(.35+.65*motion);
+
+    // A slower, braided sheath behind the sharper near particles. The two
+    // bands share the same world-space direction, even during a head turn.
+    float z=axial+clock*2.;
+    float a=field(spoke*5.+vec2(.13*z,.045*z));
+    float b=field(spoke*14.+vec2(a,.022*z));
+    float ridge=abs(a+.23*b-.64);
+    vec3 tint=mix(vec3(.27,.115,.84),vec3(.025,.69,.96),a);
+    float veil=.035+.22*exp(-9.*ridge)+.27*exp(-60.*ridge);
+    if(medium>0.) veil+=medium*.18*field(spoke*72.+vec2(.1*z,b))*b;
+    float thrust=power*motion;
+    vec3 jets=slipstream(vec2(angle,axial*.51+clock*2.),196.,pixel/radial,thrust);
+    if(medium>0.)
+        jets+=medium*.74*slipstream(vec2(angle,axial*.33+clock*.79),337.,pixel/radial,thrust);
+    vec3 shine=tint*veil*(.5+.65*power)+jets;
+    // During charge a violet caustic contracts towards the flight axis.
+    // Match the travel colours at ignition, without a full-screen flash.
+    if(charging) {
+        float rim=(radial-.12-.77*(1.-power)-.035*(b-.5));
+        float arc=exp(-abs(rim)*72.)+.35*exp(-abs(rim)*13.);
+        shine=mix(shine,shine.bgr,.36*(1.-power));
+        shine+=motion*(1.-power)*arc*vec3(.56,.48,1.)*(.3+b);
+    }
+    return sky*(1.-.56*weight)+weight*shine;
+}
+
+void main() {
+    vec3 ray;
+    float pixel;
+    vec3 sky=background(ray,pixel);
+    if(pc.scene>.5 && pc.drive>0.) sky=hyperspace(sky,ray,pixel);
+    outColor=vec4(sky,1.);
 }

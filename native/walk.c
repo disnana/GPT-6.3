@@ -21,6 +21,8 @@ static const Console consoles[] = {
     {0, 4.4f, SEAT, "操縦席", "Helm"},  {-2.8f, 0, 4, "動力炉", "Reactor"}, {2.8f, 0, 7, "航法", "Nav"},
     {0, -4.9f, DOOR, "連絡口", "Dock"}, {0, -10.9f, DOOR, "自機", "Ship"},  {-7.4f, -3, 3, "交易所", "Trade"},
     {-7.4f, 5, 1, "ギルド", "Guild"},   {7.4f, -3, 2, "格納庫", "Fleet"},   {7.4f, 5, 6, "居住区", "Crew"},
+    {-12.9f, 31, 9, "航海日誌", "Logbook"}, {12.9f, 31, 7, "星図", "Chart"},
+    {0, 43, 10, "信号観測", "Signals"},
 };
 
 static float console_z(const Console *c, float extra) { return c->z - (c == &consoles[3] ? extra : 0); }
@@ -29,7 +31,7 @@ static const Console *focus(const App *a) {
     float extra = deck_extension(a->p.model);
     float nearest = 2.2f;
     const Console *best = NULL;
-    for (int i = w->station ? 4 : 0; i < (w->station ? 9 : 4); ++i) {
+    for (int i = w->station ? 4 : 0; i < (w->station ? (int)SDL_arraysize(consoles) : 4); ++i) {
         const Console *c = &consoles[i];
         // Both doorway prompts point aft in local space. Suppress the return
         // prompt until the pilot actually turns back across the threshold.
@@ -55,7 +57,7 @@ static void move(Walk *w, float extra, float forward, float strafe, float dt, fl
     float speed = 3.7f + 1.3f * blend * blend * (3 - 2 * blend);
     speed *= 1 + .65f * w->pace;
     float step = dt * speed / fmaxf(1, hypotf(forward, strafe));
-    float wall = w->station ? 7.f : 2.35f;
+    float wall = w->station ? (w->z > 23.5f ? 12.25f : 7.f) : 2.35f;
     float seam = w->station ? -10.9f : -5.f - extra;
     float rear = seam + (w->station ? 1.f : .48f);
     float x = SDL_clamp(w->x + (s * forward + c * strafe) * step, -wall, wall);
@@ -78,7 +80,15 @@ static void move(Walk *w, float extra, float forward, float strafe, float dt, fl
         x = SDL_clamp(x, -1.149f, 1.149f);
         doorway = true;
     }
-    z = SDL_clamp(z, doorway ? seam - step : rear, w->station ? 10.45f : 3.02f);
+    z = SDL_clamp(z, doorway ? seam - step : rear, w->station ? 42.35f : 3.02f);
+    // Keep the threshold clear at both ends of the glass bridge. Slide
+    // against the wall rather than snapping a visitor into the passage.
+    if (w->station && z > 10.45f && z <= 23.5f) {
+        if (fabsf(w->x) <= 3)
+            x = SDL_clamp(x, -3.f, 3.f);
+        else
+            z = w->z < 11 ? 10.45f : 23.51f;
+    }
     // Use actual displacement so pushing against a wall cannot sustain a run.
     float travel = hypotf(x - w->x, z - w->z);
     bool running = w->sprint && travel > dt * .1f;
@@ -254,9 +264,18 @@ void walk_key(App *a, SDL_Keycode key) {
             w->equalize = w->opening ? .85f : 0;
             audio_event(w->opening ? SOUND_PRESSURE : SOUND_HATCH);
         } else if (w->docked) {
-            w->yaw = atan2f(-w->x, console_z(c, deck_extension(a->p.model)) - w->z - .3f);
+            float goal = w->z > 23.5f ? 23.8f : console_z(c, deck_extension(a->p.model)) - .3f;
+            w->yaw = atan2f(-w->x, goal - w->z);
             w->pitch = 0;
         }
+    } else if (w->station && c->z > 20) {
+        if (c->op == 10) {
+            open_ops(a, 10);
+            observatory_open(a);
+        } else if (c->op == 7 && a->page == FLIGHT && !a->cruising)
+            notify(a, L("任務中は宙域を移動できません", "Finish the contract before travelling"));
+        else
+            open_ops(a, c->op);
     } else if (w->docked && a->page != FLIGHT) {
         open_ops(a, c->op);
     } else if (w->station) {
@@ -283,6 +302,22 @@ static void center(float x, float y, int size, Color color, const char *s) {
 
 static void plan(const App *a, const Console *selected) {
     const Walk *w = &a->walk;
+    if (w->station && w->z > 10.45f) {
+        const float k = 5.25f, cx = 1438, cy = 295;
+        box(1320, 38, 236, 220, INK);
+        box(cx - 13*k, cy - 43*k, 26*k, 20*k, 0x16405aef);
+        box(cx - 3*k, cy - 23*k, 6*k, 13*k, 0x215575ef);
+        for (int i = 9; i < (int)SDL_arraysize(consoles); i++) {
+            const Console *c = &consoles[i];
+            Color tint = c == selected ? GOLD : WHITE;
+            disk(cx + k*c->x, cy - k*c->z, 3, tint);
+            center(cx + k*c->x, cy - k*c->z - 22, 14, tint, L(c->jp, c->en));
+        }
+        center(cx, 235, 14, GOLD, L("↓   港・自機", "↓   Ship"));
+        float x = cx + w->x*k, y = cy - w->z*k, u = sinf(w->yaw), v = cosf(w->yaw);
+        tri(x + 9*u, y - 9*v, x - 4*u + 4*v, y + 4*v + 4*u, x - 4*u - 4*v, y + 4*v - 4*u, AQUA);
+        return;
+    }
     float extra = w->station ? 0 : deck_extension(a->p.model);
     const float cx = 1438, k = w->station ? 8.f : 170.f / (10 + extra), cy = 148 - extra * .5f * k;
     float x = (w->station ? 8.f : 3.2f) * k, y = (w->station ? 11.f : 5.f) * k;
@@ -311,6 +346,7 @@ static void plan(const App *a, const Console *selected) {
             center(px, py + (c->z > 0 ? -23 : 4), 14, ink, name);
     }
     if (w->station) {
+        center(cx, 38, 14, GOLD, L("↑ 展望デッキ", "↑ Skywalk"));
         disk(1495, 75, 3.5f, AQUA);
         text(1501, 63, 14, AQUA, L("ドック", "Dock"));
     }
@@ -331,7 +367,9 @@ void walk_hud(App *a) {
     int port = a->page == FLIGHT ? a->mission : a->p.port;
     char label[96];
     snprintf(label, sizeof label, "%s   /   %s",
-             w->station ? L("ステーション", "Station") : L("船内デッキ", "Flight deck"),
+             w->station && w->z > 23.5f ? L("展望デッキ", "Observatory")
+             : w->station && w->z > 10.45f ? L("連絡橋", "Skywalk")
+             : w->station ? L("ステーション", "Station") : L("船内デッキ", "Flight deck"),
              ports[SDL_clamp(port, 0, 2)]);
     text(65, 49, 20, AQUA, w->docked ? label : L("船内デッキ", "Ship   /   Flight deck"));
     text(65, 84, 16, DIM,
@@ -362,6 +400,8 @@ void walk_hud(App *a) {
                 ? L("船尾に戻り、エアロックを E で閉じてください", "Return aft and press E to seal the airlock")
                 : L("E   操縦席に座る    /    W   出港", "E   Take the helm    /    W   Depart");
             snprintf(msg, sizeof msg, "%s", label);
+        } else if (w->station && c->z > 20) {
+            snprintf(msg, sizeof msg, "E    /    %s", L(c->jp, c->en));
         } else if (a->page == FLIGHT && w->station) {
             service(a, c->op, msg, sizeof msg, false);
         } else if (a->page == FLIGHT && w->docked && c->op == 7) {
@@ -402,6 +442,9 @@ void walk_hud(App *a) {
                 "WASD   Move     Shift   Run     Ctrl   Zoom     E   Take the helm to depart     ESC   Home")
             : L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     9   指示     F10   操縦席    ESC   メニュー",
                 "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use     9   Orders     F10   Helm    ESC   Menu");
+    if (w->station && w->z > 10.45f)
+        help = L("WASD   移動     Shift   走る     E   端末を使う     F10   帰路を向く     ESC   メニュー",
+                 "WASD   Move     Shift   Run     E   Terminal     F10   Face return path     ESC   Menu");
     char guide[384];
     snprintf(guide, sizeof guide, "%s     %s", help,
              (a->console.mask & 4) ? L("F1  収納    -  ポインター", "F1  Stow    -  Pointer")

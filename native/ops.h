@@ -109,3 +109,10 @@ void bazaar_room(const App *);
 void bazaar_hud(App *);
 void bazaar_key(App *, SDL_Keycode);
 int bazaar_test(void);
+
+void observatory_open(App *);
+void observatory_tap(App *, float, float);
+void observatory_key(App *, SDL_Keycode);
+void observatory_tick(App *, float);
+void observatory_draw(const App *);
+int observatory_test(void);

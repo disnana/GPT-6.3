@@ -2,13 +2,15 @@
 
 ## ネイティブ移植版
 
+v0.3.7 では station の z=11..23 が連絡橋、その先が展望デッキ。walk.c の通路境界と interior.c の床を合わせる。端末は bazaar.c、信号観測は op=10 と observatory.c。報酬フラグは起動中の一時状態。格納庫 H の展示中は inspection_model を使い、Profile.model と中断した Walk を変更しない。超光速の光跡は Sky の末尾4要素を sky.frag と揃える。
+
 自由航行の宙賊は interdict.c で管理。リングとアンブラへの距離の合計で判定し、港に戻るまで再出現しない。ops.c の simulate で全自動AIの追尾中は nav=3 と waypoint を保持したまま航路補正を休止する。--capture は実際にリングからアンブラへ向かい、歩行中の警報・AI迎撃・停船を通す。
 
 格納庫 C で機種別のパーツ交換（outfitting.c と parts.c）。母港 E → Tab の攻撃モジュールは4系統×4種。新規追加時は profile.c、modules.c、arsenal.c、audio.c、auto.c、module_fx.c の配列とテストを合わせて更新する。手動の入港補助は market.c の trim_inbound、フォーカス復帰は menu.c の resume_walk を参照。
 
 手元と左右パネルの移動は console.c と helm.c。Alt + 上端をドラッグして Profile の hud_x / hud_y に保存。星蝕は engineering.c と eclipse.c。充填と解放後の再起動中は発電を停止する。
 
-v0.3.6 の寄港試験は母港 F8 → リング正面から W で進入 → 係留 → 船尾 E で気圧調整と開扉 → W で下船。帰りは乗船後に船尾で E を押して密閉し、操縦席 E → W で係留解除・発進。walk.c の扉状態と market.c の moored / outbound を区別し、入出港の描画は corridor.c で確認する。母港 F10 からも操縦席 E で発進準備に入れる。
+v0.3.7 の寄港試験は母港 F8 → リング正面から W で進入 → 係留 → 船尾 E で気圧調整と開扉 → W で下船。帰りは乗船後に船尾で E を押して密閉し、操縦席 E → W で係留解除・発進。walk.c の扉状態と market.c の moored / outbound を区別し、入出港の描画は corridor.c で確認する。母港 F10 からも操縦席 E で発進準備に入れる。
 
 自由航行では F1 か右舷の航法端末 E で航法パネルを開く。wrist.c の表示とクリック領域は nav_buttons を共有。F13〜F15 は港の選択、F16 は自動着艦と約500 m手前での停船の切替に使う内部キー。B、セミコロンキー、H、9 は飛行中の離席時にも有効。F4 と F10 の投影座標からのクリック、歩行中の指示送信は route_controls_test で確認する。
 

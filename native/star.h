@@ -18,6 +18,7 @@ extern bool detailed;
 #define ATLAS 2048
 typedef struct {
     float time, yaw, pitch, scene, quality, glow, bank, focal, realistic, eyeX, eyeZ, headYaw, headPitch;
+    float driveYaw, drivePitch, drive, motion; // charge 0..1, active 1 + seconds remaining, motion 0..1
 } Sky; // scene 0 menu, 1 flight
 bool gpu_init(SDL_Window *w, const uint8_t *atlas);
 bool gpu_frame(const Vertex *v, int count, Sky sky, const char *ppm); // optional screenshot

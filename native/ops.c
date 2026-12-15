@@ -19,6 +19,7 @@ void open_ops(App *a, int op) {
 }
 static void launch_ship(App *a, int mission, bool cruise) {
     a->cruising = cruise;
+    a->observatory = (Observatory){0};
     a->voyage = (Voyage){0};
     a->eclipse_lock = a->eclipse_charge = 0;
     a->eclipse_held = false;
@@ -78,6 +79,12 @@ void free_flight(App *a) {
     a->g.vel = (Vec){0};
 }
 void operations_key(App *a, SDL_Keycode key) {
+    if (a->op == 10) {
+        observatory_key(a, key);
+        if (!a->observatory.active)
+            open_ops(a, 0);
+        return;
+    }
     if (a->op == 6 && a->option) {
         homestead_key(a, key);
         return;
@@ -144,6 +151,10 @@ void operations_key(App *a, SDL_Keycode key) {
     }
 }
 void operation_screen(App *a) {
+    if (a->op == 10) {
+        observatory_draw(a);
+        return;
+    }
     if (a->op == 4 && a->column) {
         modules_draw(a);
         return;

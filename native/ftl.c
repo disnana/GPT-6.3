@@ -1,4 +1,4 @@
-#include "ops.h"
+#include "interior.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -78,6 +78,39 @@ static const char *unsynced(const Game *g) {
     return NULL;
 }
 
+static float range_to(const Game *g, Vec aim) {
+    return hypotf(hypotf(aim.x - g->pos.x, aim.z - g->pos.z), aim.y - g->pos.y);
+}
+
+static float heading_cosine(const Game *g, Vec aim) {
+    float x = aim.x - g->pos.x, y = aim.y - g->pos.y, z = aim.z - g->pos.z;
+    return ((x * sinf(g->yaw) + z * cosf(g->yaw)) * cosf(g->pitch) + y * sinf(g->pitch)) /
+           fmaxf(1, range_to(g, aim));
+}
+
+// Reserve the final approach before the 760 m holding corridor. At the
+// fastest drive's 710 m/s even a long .25 s simulation step fits the margin.
+static bool final_approach(const App *a, float limit) {
+    if (!a->cruising)
+        return false;
+    if (a->market.approach || a->market.moored || a->market.clamp_time > 0 || a->market.outbound > 0)
+        return true;
+    if (a->nav)
+        return range_to(&a->g, a->waypoint) < limit;
+    // With no route selected the bridge is free to depart a nearby port.
+    // Prevent an unattended burn directly into the station while on deck.
+    return a->walk.active && range_to(&a->g, berth_center(a)) < limit &&
+           heading_cosine(&a->g, berth_center(a)) > .95f;
+}
+
+static void disengage(Game *g, float cap) {
+    step_game(g, (Input){.action = 4}, 0);
+    Vec v = g->vel;
+    float speed = hypotf(v.x, hypotf(v.y, v.z));
+    if (speed > cap)
+        g->vel = (Vec){cap * v.x / speed, cap * v.y / speed, cap * v.z / speed};
+}
+
 static bool ready(App *a, bool hit) {
     const Game *g = &a->g;
     int cost = ftl_cost(g->drive);
@@ -85,6 +118,8 @@ static bool ready(App *a, bool hit) {
     const char *reason = NULL;
     if (hit)
         reason = english ? "Charge interrupted by damage" : "被弾で充填中断";
+    else if (final_approach(a, 1100))
+        reason = english ? "Final approach   /   Sublight only" : "港への進入中   /   通常航行のみ";
     else if (g->warp_cd > 7)
         reason = english ? "Return anchor active" : "帰還アンカー作動中";
     else if (g->drive_cd > 0) {
@@ -111,7 +146,7 @@ static bool ready(App *a, bool hit) {
 void ftl_key(App *a) {
     Game *g = &a->g;
     if (g->hyper > 0) {
-        step_game(g, (Input){.action = 4}, 0);
+        disengage(g, a->cruising ? 137 : INFINITY);
         notify(a, english ? "H    /    Manual brake" : "H    /    手動減速");
     } else if (a->spool > 0) {
         a->spool = 0;
@@ -129,16 +164,12 @@ void ftl_key(App *a) {
 void ftl_tick(App *a, float dt, bool hit) {
     Game *g = &a->g;
     if (g->hyper > 0) {
-        const char *reason =
-            gravity_well(a) ? (english ? "Pirate gravity well" : "海賊の人工重力井戸") : hazard(g);
+        bool inbound = final_approach(a, 960);
+        const char *reason = inbound ? (english ? "Final approach" : "目的地に接近")
+                             : gravity_well(a) ? (english ? "Pirate gravity well" : "海賊の人工重力井戸")
+                                               : hazard(g);
         if (reason) {
-            if (g->realistic) {
-                Vec v = g->vel;
-                float speed = hypotf(v.x, hypotf(v.y, v.z));
-                if (speed > 80)
-                    g->vel = (Vec){80 * v.x / speed, 80 * v.y / speed, 80 * v.z / speed};
-            }
-            step_game(g, (Input){.action = 4}, 0);
+            disengage(g, inbound ? 137 : g->realistic ? 80 : INFINITY);
             char msg[128];
             snprintf(msg, sizeof msg, english ? "Auto-brake    /    %s" : "自動減速    /    %s", reason);
             notify(a, msg);
@@ -150,6 +181,15 @@ void ftl_tick(App *a, float dt, bool hit) {
     a->spool = fmaxf(0, a->spool - dt);
     if (a->spool > .00001f)
         return;
+    if (a->cruising && a->nav) {
+        if (heading_cosine(g, a->waypoint) < .985f) {
+            // H can be pressed as soon as a destination is selected. Hold
+            // the charge through the turn, with no reactor debit until aligned.
+            a->spool = .01f;
+            notify(a, english ? "Aligning to course    /    H to cancel" : "針路を調整中    /    H で解除");
+            return;
+        }
+    }
     a->spool = 0;
     // The simulation debits the reactor once, at ignition.
     step_game(g, (Input){.action = 4}, 0);
@@ -160,7 +200,83 @@ void ftl_tick(App *a, float dt, bool hit) {
     notify(a, msg);
 }
 
+static int voyage_drive_test(int drive, bool hold) {
+    App a = {.preview = true};
+    load_profile(&a);
+    a.p.realistic = hold;
+    a.p.drive = drive;
+    a.p.port = 1;
+    free_flight(&a);
+    walk_enter(&a, false);
+    Game *g = &a.g;
+    voyage_key(&a, SDLK_F15);
+    if (hold)
+        voyage_key(&a, SDLK_F16);
+    voyage_key(&a, SDLK_SEMICOLON);
+    ftl_key(&a);
+    if (!a.spool)
+        return 1;
+    // Cancelling navigation must cancel the pending burn without charging EN.
+    voyage_key(&a, SDLK_SEMICOLON);
+    if (a.spool || a.nav || g->energy != 100)
+        return 1;
+    voyage_key(&a, SDLK_SEMICOLON);
+    ftl_key(&a);
+    for (int i = 0; i < 60 && !g->hyper; i++)
+        simulate(&a, (Input){0}, .1f);
+    if (!g->hyper || heading_cosine(g, a.waypoint) < .985f || g->energy != 100 - ftl_cost(drive))
+        return 1;
+    simulate(&a, (Input){0}, .2f);
+    ftl_key(&a);
+    if (g->hyper || a.nav != 3 || hypotf(hypotf(g->vel.x, g->vel.y), g->vel.z) > 137.01f)
+        return 1;
+
+    // Cross the actual Ring–Umbra patrol and escape without leaving the deck.
+    for (int i = 0; i < 400 && !a.interdict.warning; i++)
+        simulate(&a, (Input){0}, .1f);
+    if (!a.interdict.warning)
+        return 1;
+    if (hold) {
+        a.copilot.mode = 1;
+        for (int i = 0; i < 60 && !a.interdict.raiders; i++)
+            simulate(&a, (Input){0}, .1f);
+        if (!a.interdict.raiders)
+            return 1;
+    }
+    ftl_key(&a);
+    for (int i = 0; i < 15 && !g->hyper; i++)
+        simulate(&a, (Input){0}, .1f);
+    simulate(&a, (Input){0}, .1f);
+    if (!g->hyper || a.interdict.warning || a.interdict.raiders || a.nav != 3)
+        return 1;
+    for (int i = 0; i < 900 && voyage_range(&a, 2) > 1360; i++)
+        simulate(&a, (Input){0}, .1f);
+    // An active drive automatically hands the final kilometre to navigation.
+    ftl_key(&a);
+    for (int i = 0; i < 12 && a.spool; i++)
+        simulate(&a, (Input){0}, .1f);
+    if (!g->hyper)
+        return 1;
+    for (int i = 0; i < 15 && g->hyper; i++)
+        simulate(&a, (Input){0}, .1f);
+    if (g->hyper || voyage_range(&a, 2) < 760 || voyage_range(&a, 2) > 960)
+        return 1;
+    g->drive_cd = 0;
+    ftl_key(&a);
+    if (a.spool)
+        return 1;
+    for (int i = 0; i < 160 && !a.walk.docked && !a.voyage.holding; i++)
+        simulate(&a, (Input){0}, .1f);
+    if (a.nav || !a.walk.active || a.mission != 2)
+        return 1;
+    return hold ? (!a.voyage.holding || fabsf(voyage_range(&a, 2) - 500) > 10)
+                : (!a.walk.docked || a.p.port != 2);
+}
+
 int ftl_test(void) {
+    for (int drive = 0; drive < 3; drive++)
+        if (voyage_drive_test(drive, false) || voyage_drive_test(drive, true))
+            return 1;
     App a = {.page = FLIGHT, .preview = true};
     Game *g = &a.g;
     for (int drive = 0; drive < 3; ++drive) {

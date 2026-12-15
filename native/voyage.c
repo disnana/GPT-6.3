@@ -107,6 +107,10 @@ bool voyage_key(App *a, SDL_Keycode key) {
         if (toggle)
             return true;
     }
+    // A charged or active drive belongs to the current route. Releasing
+    // guidance must not leave a delayed ignition on the previous heading.
+    if (a->nav == 3 && (a->spool > 0 || a->g.hyper > 0))
+        ftl_key(a);
     if (select || key == SDLK_b) {
         int first = (a->mission + 1) % 3 + 1;
         int second = (a->mission + 2) % 3 + 1;
@@ -252,7 +256,7 @@ void voyage_hud(const App *a) {
     int zone = v->route - 1;
     char line1[96], eta[40] = "ETA   --:--";
     if (v->closing > 1) {
-        float remaining = v->hold_short ? fmaxf(0, v->distance - 500) : v->distance;
+        float remaining = v->hold_short && a->nav == 3 ? fmaxf(0, v->distance - 500) : v->distance;
         int seconds = (int)fminf(59999, ceilf(remaining / v->closing));
         snprintf(eta, sizeof eta, "ETA   %02d:%02d", seconds / 60, seconds % 60);
     }

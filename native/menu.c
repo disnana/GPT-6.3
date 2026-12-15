@@ -572,7 +572,10 @@ void menu(App *a) {
                               "太陽嵐で周囲の敵に損害を与える。"}[i]);
     }
     if (p == HANGAR) {
-        box(1024, 565, 477, 52, 0x123342ed);
+        box(1024, 565, 208, 52, 0x123342ed);
+        box(1240, 565, 261, 52, 0x593e1af5);
+        box(1240, 565, 4, 52, GOLD);
+        text(1257, 577, 20, GOLD, english ? "H   Inspect in 3D" : "H   整備ドックで見る");
         text(1048, 577, 20, ICE, english ? "C    Components" : "C    パーツ交換");
         box(1024, 627, 477, 52, INK);
         snprintf(buf, sizeof buf,

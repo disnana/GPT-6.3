@@ -295,7 +295,7 @@ SDL_Keycode console_hit(App *a, float x, float y) {
     if (i == 2) {
         SDL_Keycode route = wrist_nav_hit(a, u, v);
         if (route) {
-            c->hover = route == SDLK_SEMICOLON ? 21 : 17 + route - SDLK_F13;
+            c->hover = route == SDLK_h ? 22 : route == SDLK_SEMICOLON ? 21 : 17 + route - SDLK_F13;
             return route;
         }
         if (u >= 395 && v >= 0 && v < 56) {
@@ -664,5 +664,26 @@ int console_test(void) {
     console_tick(&a, .3f);
     if (a.console.mask != 3 || a.console.travel[2])
         return 1;
+    // H must pick the same control on the seated glass and the wearable.
+    a.cruising = true;
+    a.console = (ConsoleState){.front = 3};
+    console_key(&a, SDLK_F1);
+    console_tick(&a, .3f);
+    for (int deck = 0; deck < 2; ++deck) {
+        a.walk.active = deck;
+        int first = used;
+        box(230, -44, 1, 1, W);
+        glass_project(&a, 2, first);
+        if (used <= first)
+            return 1;
+        float x = batch[first].x, y = batch[first].y;
+        used = first;
+        if (console_hit(&a, x, y) != SDLK_h || a.console.hover != 22)
+            return 1;
+        a.market.approach = true;
+        if (console_hit(&a, x, y))
+            return 1;
+        a.market.approach = false;
+    }
     return 0;
 }

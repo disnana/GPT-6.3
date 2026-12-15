@@ -446,6 +446,135 @@ static void counter(int side, float z, int id, float t) {
     room_sign(side * 7.57f, 2.91f, z, english ? en[id] : jp[id], c);
 }
 
+// The transparent shell is carried by pressure ribs, clear of the 6.8 m
+// walking lane. The floor guides continue the two lines from the concourse.
+static void skybridge(const App *a, Color light) {
+    room_box(0, -.17f, 17, 7.68f, .28f, 12, SEAL);
+    for (int i = 0; i < 6; ++i) {
+        float z = 12 + 2 * i;
+        room_box(0, -.026f, z, 2.75f, .052f, 1.962f, STEEL);
+        for (int s = -1; s <= 1; s += 2) {
+            room_box(s * 2.58f, -.025f, z, 2.23f, .05f, 1.96f, PLATE);
+            room_box(s * 1.405f, -.008f, z, .078f, .022f, 1.91f, light);
+            room_box(s * 3.15f, .003f, z, .046f, .01f, 1.93f, WHITE);
+            angled_box((Vec){s * .21f, .004f, z}, (Vec){.52f, .009f, .052f}, s * .51f, 0, 0,
+                       sinf(a->time * 3 - i) > .55f ? WHITE : light);
+        }
+    }
+    for (int s = -1; s <= 1; s += 2) {
+        room_box(s * 3.75f, .21f, 17, .39f, .59f, 12, STEEL);
+        room_box(s * 3.53f, .31f, 17, .08f, .08f, 12, light);
+        room_box(s * 3.62f, .98f, 17, .16f, .103f, 12, IVORY);
+        room_box(s * 3.65f, 3.52f, 17, .22f, .29f, 12, SEAL);
+        room_box(s * 1.94f, 5.33f, 17, .32f, .24f, 12, LIGHT);
+        room_box(s * 1.94f, 5.17f, 17, .094f, .078f, 12, light);
+    }
+    for (int i = 0; i <= 4; ++i) {
+        float z = 11 + 3 * i;
+        room_box(0, 5.45f, z, 4.44f, .29f, .29f, STEEL);
+        for (int s = -1; s <= 1; s += 2) {
+            room_box(s * 3.73f, 1.8f, z, .4f, 3.6f, .36f, SEAL);
+            room_box(s * 3.49f, 2.12f, z, .087f, 2.54f, .245f, LIGHT);
+            room_box(s * 3.54f, 2.38f, z, .16f, 1.43f, .39f, light);
+            angled_box((Vec){s * 2.89f, 4.43f, z}, (Vec){.36f, 2.86f, .37f}, 0, 0, s * .74f, STEEL);
+            angled_box((Vec){s * 2.72f, 4.28f, z}, (Vec){.07f, 1.96f, .18f}, 0, 0, s * .74f, WHITE);
+        }
+    }
+    for (int end = 0; end < 2; ++end) {
+        float z = 11 + 12 * end;
+        room_box(0, 4.37f, z, 4.48f, .84f, .29f, VOID);
+        room_box(0, 3.97f, z, 4.48f, .055f, .32f, light);
+        for (int s = -1; s <= 1; s += 2) {
+            room_box(s * 1.64f, 5.04f, z, .12f, .72f, .11f, LIGHT);
+            room_box(s * 2.10f, 4.4f, z, .091f, .48f, .32f, light);
+        }
+        if (end ? a->walk.z > 11 : a->walk.z < 23)
+            room_sign(0, 4.38f, z, a->walk.z < z ? (english ? "OBSERVATION DECK" : "展望デッキ")
+                                                : (english ? "CONCOURSE" : "中央ホール"), WHITE);
+    }
+}
+
+// Suspended kinetic orrery. A compass rose in the deck mirrors its outer
+// circle. The lowest orbit stays well above standing head height.
+static void orrery(const App *a, Color light) {
+    Vec hub = {0, 5.78f, 32};
+    const float tau = 6.2831853f;
+    int steps = a->p.structures ? 56 : 32;
+    for (int band = 0; band < 3; band++) {
+        float r = 1.84f + band * 1.05f;
+        Color lamp = (Color[]){GOLD, WHITE, light}[band];
+        Mount tilt = basis_at(hub, band * 1.93f, 0, .92f - band * .19f);
+        float phase = a->time * (.30f - .068f * band) + 2 * band;
+        for (int i = 0; i < steps; i++) {
+            float u = tau * i / steps, v = tau * (i + 1) / steps;
+            Vec lo = mounted(tilt, r * cosf(u), -.034f, r * sinf(u));
+            Vec hi = mounted(tilt, r * cosf(v), -.034f, r * sinf(v));
+            Vec b = lo, c = hi;
+            b.y += .068f;
+            c.y += .068f;
+            room_hull_face(lo, hi, c, b, i % 8 ? lamp : STEEL);
+            if (band == 2) {
+                Mount m = basis_at((Vec){0, .007f, 32}, u, 0, 0);
+                mount_box(m, 0, 0, r, .97f * tau * r / steps, .01f, .059f, light);
+                mount_box(m, 0, 0, r + .22f, .083f, .01f, i % 4 ? .16f : .34f, i % 4 ? IVORY : GOLD);
+            }
+        }
+        Vec planet = mounted(tilt, r * cosf(phase), 0, r * sinf(phase));
+        for (int j = 0; j < 4; j++)
+            angled_box(planet, (Vec){.39f, .395f, .39f}, j * .51f, j * .67f, phase, lamp);
+    }
+    room_box(0, 8.05f, 32, .075f, 4.51f, .075f, GOLD);
+    for (int j = 0; j < 6; j++)
+        angled_box(hub, (Vec){1.13f, 1.13f, 1.13f}, a->time * .14f + j * .57f, j * .46f, j, j % 2 ? WHITE : GOLD);
+}
+
+static void observatory(const App *a) {
+    int port = a->page == FLIGHT ? a->mission : a->p.port;
+    Color light = (Color[]){ICE, GOLD, LILAC}[port];
+    skybridge(a, light);
+    room_box(0, -.19f, 33.5f, 28.3f, .32f, 21, VOID);
+    for (int j = 0; j < 7; j++) {
+        float z = 24.5f + 3 * j;
+        for (int i = -3; i <= 3; i++)
+            room_box(i * 4, -.026f, z, 3.968f, .052f, 2.966f, (i + j) % 2 ? STEEL : 0x3a5263ff);
+    }
+    for (int s = -1; s <= 1; s += 2) {
+        room_box(s * 13.94f, .23f, 33.5f, .32f, .62f, 21, SEAL);
+        room_box(s * 13.73f, .45f, 33.5f, .13f, .065f, 21, light);
+        room_box(s * 13.77f, .99f, 33.5f, .12f, .10f, 21, LIGHT);
+        room_box(s * 8.9f, .23f, 23, 10.28f, .62f, .33f, SEAL);
+        room_box(s * 8.9f, 1, 23, 10.28f, .10f, .13f, LIGHT);
+        room_box(s * 8.9f, 5.4f, 23, 10.28f, .28f, .45f, STEEL);
+        room_box(s * 8.9f, 5.23f, 23, 10.28f, .065f, .13f, light);
+        for (int j = 0; j < 4; j++) {
+            float z = 23 + j * 7;
+            room_box(s * 14, 3.69f, z, .55f, 7.44f, .63f, STEEL);
+            room_box(s * 13.65f, 4.61f, z, .26f, 5.13f, .34f, IVORY);
+            room_box(s * 13.51f, 4.85f, z, .08f, 3.66f, .13f, light);
+            angled_box((Vec){s * 11, 8.48f, z}, (Vec){6.74f, .48f, .64f}, 0, 0, -s * .45f, LIGHT);
+            angled_box((Vec){s * 10.95f, 8.16f, z}, (Vec){5.51f, .077f, .32f}, 0, 0, -s * .45f, light);
+            room_box(s * 4, 9.94f, z, 8.5f, .35f, .56f, STEEL);
+        }
+        room_box(s * 8, 9.88f, 33.5f, .45f, .48f, 21.5f, STEEL);
+        room_box(s * 8, 9.6f, 33.5f, .18f, .12f, 21.5f, light);
+        room_box(s * 1.39f, .004f, 25, .061f, .009f, 4, light);
+        room_box(s * 1.39f, .004f, 39, .061f, .009f, 5, light);
+        for (int i = 0; i < 8; ++i)
+            room_box(s * (4.84f + i * .91f), .006f, 31, .59f, .01f, .097f, i % 2 ? WHITE : light);
+        for (int j = 0; j < 2; ++j) {
+            float x = s * (3.78f + j * 5.16f);
+            room_box(x, 4.92f, 44, .21f, 9.96f, .35f, STEEL);
+            room_box(x, 6.91f, 43.8f, .076f, 3.41f, .12f, light);
+        }
+    }
+    room_box(0, .22f, 44, 28, .63f, .36f, SEAL);
+    room_box(0, .47f, 43.76f, 28, .055f, .15f, light);
+    room_box(0, 1.01f, 43.82f, 28, .095f, .16f, LIGHT);
+    room_box(0, 9.94f, 33.5f, .5f, .46f, 21.5f, STEEL);
+    room_box(0, 9.68f, 32, 2.2f, .38f, 2.2f, SEAL);
+    orrery(a, light);
+}
+
 static void concourse(const App *a) {
     float t = a->time;
     room_box(0, -.085f, 0, 16.2f, .15f, 22.2f, VOID);
@@ -497,12 +626,12 @@ static void concourse(const App *a) {
                          i ? (s < 0 ? LILAC : LIME) : (s < 0 ? GOLD : ICE));
         }
     }
-    // Observation gallery. The center stays open to the sky.
-    room_box(0, .40f, 11, 16, .8f, .24f, SEAL);
-    room_box(0, .86f, 10.94f, 16, .12f, .41f, PLATE);
-    room_box(0, .94f, 10.90f, 16, .035f, .29f, ICE);
+    observatory(a);
     room_box(0, 5.77f, 11, 16, .46f, .45f, PLATE);
     for (int s = -1; s <= 1; s += 2) {
+        room_box(s * 5.87f, .40f, 11, 4.26f, .8f, .24f, SEAL);
+        room_box(s * 5.87f, .86f, 10.94f, 4.26f, .12f, .41f, PLATE);
+        room_box(s * 5.87f, .94f, 10.90f, 4.26f, .035f, .29f, ICE);
         for (int i = 0; i < 2; i++) {
             float x = s * (3.7f + 4.04f * i);
             room_box(x, 3, 10.84f, .34f, 6, .45f, STEEL);
@@ -517,6 +646,6 @@ void interior_draw(App *a) {
         concourse(a);
     else
         cabin(a);
-    if (a->p.structures)
+    if (a->p.structures || a->walk.station)
         architectural_detail(a);
 }

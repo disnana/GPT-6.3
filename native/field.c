@@ -10,15 +10,14 @@ typedef struct {
 static Color fade(Color c, float a) { return (c & 0xffffff00u) | (unsigned)(255 * fminf(1, fmaxf(a, 0))); }
 
 static void stars(const Game *g, float speed) {
-    float warp = g->hyper > 0 ? 1.f : 0.f;
     for (int i = 0; i < 130; i++) {
         float a = i * 2.39996f;
         float phase = fmodf(i * .641f + g->time * (.21f + (i % 9) * .015f), 1.f);
         float r = 80 + phase * phase * 960;
-        float len = (1 + speed * .04f + warp * 130) * phase;
+        float len = (1 + speed * .04f) * phase;
         float x = cosf(a), y = sinf(a);
-        line(800 + x * r, 450 + y * r, 800 + x * (r + len), 450 + y * (r + len), 1.3f + warp,
-             fade(0x84eaff00, phase * (.34f + warp * .55f)));
+        line(800 + x * r, 450 + y * r, 800 + x * (r + len), 450 + y * (r + len), 1.3f,
+             fade(0x84eaff00, phase * .34f));
     }
     if (g->warp_cd > 9.55f) {
         float k = (10 - g->warp_cd) / .45f;
@@ -108,7 +107,7 @@ void playfield(App *a) {
     Game *g = &a->g;
     Vec v = g->vel;
     float speed = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
-    if (!a->cinematic)
+    if (!a->cinematic && !g->hyper)
         stars(g, speed);
     Contact contacts[SDL_arraysize(g->units)];
     int n = 0;

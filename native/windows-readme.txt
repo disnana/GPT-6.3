@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.6
+STARFALL / ARMADA    Windows x64    0.3.7
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -7,6 +7,9 @@ ZIP 全体を展開して starfall.exe を起動してください。初回起�
 既に開発版で遊んでいる場合は、事前にセーブをバックアップしてください。
 
 矢印と Enter で選択、戻る操作は Esc です。右クリックでは戻りません。格納庫の Tab で機体サイズを比較。
+格納庫 H で見学、左右で全5機を切替、Space で発進・係留、Esc で格納庫へ。
+母港 P から直進して連絡橋を渡ると展望デッキです。正面で E → A / D で周波数を選択 → 針が中央で Space。
+自由航行中は F10 で歩きながら F1 の「超光速」で充填、取消、減速ができます。
 母港で E → Tab で装備変更。I で連動射撃を切替。飛行中は Alt + 1～4 で連動枠を指定。
 飛行中に 0 で 1～4 を個別射撃に切替。左クリックとの併用、同時押し、長押しに対応。
 SF8 と SF9（HUD 配置の記録あり・なしの両方）はSF10 と同じく次回保存時に SF11 に移行します。
@@ -48,6 +51,9 @@ Backspace → 1 → Enter で戦術・機関を AI に委任できます。
 
 Extract the entire ZIP before launching starfall.exe. Windows 10/11 x64
 and a Vulkan-capable graphics driver are required. F3 switches to English.
+Hangar H opens 3D inspection. Left/Right changes the ship, Space runs a launch test, Esc returns.
+From home press P and walk straight across the skywalk. E at the far desk, A/D to tune, Space to record.
+In free flight the F1 wrist display lets you engage, cancel and brake FTL while walking.
 Use Esc to go back. Right-click no longer goes back.
 SF8 and both SF9 formats (with or without HUD offsets) as well as SF10 upgrade to SF11 on the next save.
 Each hull starts at MK 1. Select your ship in the hangar, then choose Hull refit.
