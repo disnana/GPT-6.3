@@ -5,6 +5,7 @@
 #include <time.h>
 
 Font font;
+bool safe_mode;
 static const Color gold = {248, 207, 132, 255}, fog = {177, 191, 213, 255},
                    aqua = {98, 236, 226, 255}, navy = {6, 10, 23, 235};
 static Game g;
@@ -60,8 +61,10 @@ static void goto_screen(int n) {
   focus = 0;
   sfx(1);
 }
-static void start(void) {
+static void start(int mirror) {
   reset(&g, GetRandomValue(1, 2000000000), level[0], level[1], level[2]);
+  if (mirror)
+    action(&g, 7);
   goto_screen(PLAY);
 }
 static void panel(int top, int h, const char *s) {
@@ -118,23 +121,30 @@ static int menus(float t) {
     DrawLine(404, 178, 560, 178, gold);
     label("神  墜  戦  線", 330, 262, 28, gold, 0);
     label("GODBREAK", 330, 294, 84, WHITE, 0);
-    label("神 を 討 ち 、 星 の 灯 を 守 れ", 330, 393, 20, fog, 0);
-    const char *n[] = {"戦線へ赴く", "星晶の鍛冶場", "戦闘指南", "環境設定",
-                       "終了"};
-    int a = choices(112, 463, 436, 5, n);
-    if (a == 0)
-      start();
-    if (a == 1)
-      goto_screen(FORGE);
-    if (a == 2 || a == 3) {
-      back = TITLE;
-      goto_screen(a == 2 ? GUIDE : OPTIONS);
+    label("神 を 討 ち 、 星 の 灯 を 守 れ", 330, 378, 20, fog, 0);
+    const char *n[] = {"戦線へ赴く", "特別戦　鏡の老紳士", "星晶の鍛冶場",
+                       "戦闘指南",   "環境設定",           "終了"};
+    int a = choices(112, 416, 436, 6, n);
+    if (focus == 1) {
+      DrawRectangle(855, 701, 660, 114, navy);
+      DrawRectangle(855, 701, 4, 114, aqua);
+      label("ミラーフレイバー", 887, 712, 36, gold, -1);
+      label("鏡に映った青い時計を避けろ。老化は回避で解除。", 887, 766, 22,
+            WHITE, -1);
     }
-    if (a == 4)
+    if (a == 0 || a == 1)
+      start(a == 1);
+    if (a == 2)
+      goto_screen(FORGE);
+    if (a == 3 || a == 4) {
+      back = TITLE;
+      goto_screen(a == 3 ? GUIDE : OPTIONS);
+    }
+    if (a == 5)
       return 1;
     label(TextFormat("星晶  %d     /     最高討伐数  %d", shards, best), 112,
           837, 22, gold, -1);
-    label("F11    全画面切替     /     0.1.0", 1547, 840, 18, fog, 1);
+    label("F11    全画面切替     /     0.2.0", 1547, 840, 18, fog, 1);
     break;
   }
   case FORGE: {
@@ -230,7 +240,7 @@ static int menus(float t) {
       goto_screen(a == 2 ? GUIDE : OPTIONS);
     }
     if (a == 4)
-      start();
+      start(duel(&g));
     if (a == 5)
       goto_screen(TITLE);
     break;
@@ -267,6 +277,30 @@ static int test(void) {
   }
   if (g.phase != 5)
     return 5;
+  action(&g, 6);
+  if (g.stage != 4 || g.god.kind != 4 || duel(&g))
+    return 8;
+  reset(&g, 42, 0, 0, 0);
+  action(&g, 7);
+  if (!duel(&g))
+    return 9;
+  action(&g, 1);
+  action(&g, 1);
+  for (int side = -1; side <= 1; side += 2)
+    simulate(&g, (Input){.aim = {5 * side, -2}, .build = 1}, .016f);
+  action(&g, 5);
+  for (int i = 0; i < 3000 && g.phase < 4; i++) {
+    simulate(&g,
+             (Input){.move = {g.hero.p.x < 3 ? 1 : 0, g.hero.p.z > -5 ? -1 : 0},
+                     .aim = {0, -9},
+                     .attack = 1,
+                     .spell = 1,
+                     .ult = 1},
+             1.f / 120);
+  }
+  if (g.phase != 6)
+    return 10;
+  puts("GODBREAK_MIRROR_PASS");
   puts("GODBREAK_CAMPAIGN_PASS");
   return 0;
 }
@@ -288,22 +322,24 @@ static void play(V aim, float dt, float t) {
     int n = draft(&g, mouse, t);
     action(&g, IsKeyPressed(KEY_R) ? 4 : n ? n : key);
   } else if (g.phase >= 4) {
-    int win = g.phase == 5;
+    int win = g.phase == 5 || g.phase == 6;
     panel(174, 552,
-          win              ? "三柱討伐   /   夜明け"
+          g.phase == 6     ? "鏡を砕き、時を取り戻した"
+          : win            ? "三柱討伐   /   夜明け"
           : g.core.hp <= 0 ? "聖晶核 崩壊"
                            : "聖騎士 敗北");
     label(TextFormat("邪神討伐   %d      撃破数   %d      所持星晶   %d",
                      g.stage - !win, g.kills, shards),
           800, 321, 24, gold, 0);
-    int a = choices(
-        533, 423, 534, 2,
-        (const char *[]){win ? "無限戦へ進む" : "再挑戦する", "タイトルへ"});
+    int a =
+        choices(533, 423, 534, 2,
+                (const char *[]){g.phase == 5 ? "無限戦へ進む" : "再挑戦する",
+                                 "タイトルへ"});
     if (a == 0) {
-      if (win)
+      if (g.phase == 5)
         action(&g, 6);
       else
-        start();
+        start(duel(&g));
     }
     if (a == 1 || IsKeyPressed(KEY_ESCAPE))
       goto_screen(TITLE);
@@ -378,6 +414,26 @@ static void showcase(int frame) {
     screen = RELICS;
   if (frame == 6)
     screen = FORGE;
+  if (frame == 7) {
+    screen = TITLE;
+    focus = 1;
+  }
+  if (frame == 8) {
+    screen = PLAY;
+    reset(&g, 71, 0, 0, 0);
+    action(&g, 7);
+    action(&g, 1);
+    action(&g, 2);
+    for (int j = 0; j < 2; j++)
+      simulate(&g, (Input){.aim = {j ? 6 : -6, 1}, .build = 1}, .01f);
+    action(&g, 5);
+    for (int j = 0; j < 207; j++)
+      simulate(&g,
+               (Input){.move = {j < 38 ? 1 : 0, j < 65 ? -1 : 0},
+                       .aim = {0, -9},
+                       .attack = 1},
+               1.f / 60);
+  }
 }
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "--test"))
@@ -385,32 +441,47 @@ int main(int argc, char **argv) {
   if (abi() != sizeof(Game))
     return 2;
   capture = argc > 1 && !strcmp(argv[1], "--capture");
+  safe_mode = argc > 1 && !strcmp(argv[1], "--safe");
+#ifndef _WIN32
   ChangeDirectory(GetApplicationDirectory());
+#endif
+  boot_begin();
+  SetTraceLogCallback(boot_log);
+  TraceLog(LOG_INFO, "GODBREAK 0.2.0 / startup / safe %d", safe_mode);
   if (!capture)
     load();
+  if (safe_mode)
+    quality = 0;
   SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
   InitWindow(1280, 720, "GODBREAK  /  神墜戦線");
+  if (!IsWindowReady())
+    return boot_failure("画面を初期化できません。OpenGL 3.3 対応ドライバーと "
+                        "godbreak.log を確認してください。");
   SetWindowMinSize(960, 540);
   SetExitKey(KEY_NULL);
   SetTargetFPS(144);
-  char *chars = LoadFileText("glyphs.txt");
-  if (!chars)
-    return 6;
-  int count;
-  int *codes = LoadCodepoints(chars, &count);
-  font = LoadFontEx("Temple.ttf", 56, codes, count);
-  if (font.glyphCount != count)
-    return 7;
-  SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+  TraceLog(LOG_INFO, "Loading embedded Japanese font");
+  int count = 0;
+  int *codes = LoadCodepoints((const char *)alphabet, &count);
+  font =
+      LoadFontFromMemory(".ttf", typeface, typeface_length, 56, codes, count);
   UnloadCodepoints(codes);
-  UnloadFileText(chars);
+  if (!IsFontValid(font) || font.glyphCount != count)
+    return boot_failure("日本語フォントの初期化に失敗しました。");
+  SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+  TraceLog(LOG_INFO, "Initializing renderer");
   init_scene();
-  music_init();
+  if (!safe_mode) {
+    TraceLog(LOG_INFO, "Initializing audio");
+    music_init();
+  }
+  TraceLog(LOG_INFO, "Starting title screen");
   reset(&g, 71, 0, 0, 0);
   float t = 0;
   int stop = 0;
-  const char *pics[] = {"title.png", "draft.png",      "plan.png", "battle.png",
-                        "night.png", "collection.png", "forge.png"};
+  const char *pics[] = {"title.png",  "draft.png",  "plan.png",
+                        "battle.png", "night.png",  "collection.png",
+                        "forge.png",  "mirror.png", "echo.png"};
   for (int frame = 0; !stop && !WindowShouldClose(); frame++) {
     if (capture)
       showcase(frame);
@@ -434,8 +505,10 @@ int main(int argc, char **argv) {
     ClearBackground(BLACK);
     V aim = scene_draw(
         &g, t,
-        screen == TITLE || screen == FORGE ||
-            ((screen == OPTIONS || screen == GUIDE) && back == TITLE),
+        screen == TITLE && focus == 1
+            ? 2
+            : screen == TITLE || screen == FORGE ||
+                  ((screen == OPTIONS || screen == GUIDE) && back == TITLE),
         mouse);
     rlPushMatrix();
     rlScalef(sx, sy, 1);
@@ -449,10 +522,14 @@ int main(int argc, char **argv) {
     rlPopMatrix();
     if (capture) {
       rlDrawRenderBatchActive();
-      TakeScreenshot(pics[frame]);
-      stop = frame == 6;
+      Image shot = LoadImageFromScreen();
+      ExportImage(shot, pics[frame]);
+      UnloadImage(shot);
+      stop = frame + 1 == (int)(sizeof pics / sizeof *pics);
     }
     EndDrawing();
+    if (frame == 0)
+      TraceLog(LOG_INFO, "First frame presented");
   }
   music_close();
   scene_close();

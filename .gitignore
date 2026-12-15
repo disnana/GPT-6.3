@@ -5,3 +5,5 @@
 sim-tests
 godbreak
 *.sav
+assets.c
+godbreak.log

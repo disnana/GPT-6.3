@@ -283,6 +283,28 @@ void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
     }
     break;
   }
+  case 12: {
+    // The hand makes one clockwise revolution before the delayed mirror hit.
+    float angle = 2 * PI * u - PI / 2;
+    arc(q, r, .11f, frost, 1, 0, 2 * PI);
+    arc(q, r * .92f, .065f, pearl, 1, -PI / 2, 2 * PI * u);
+    for (int i = 0; i < 12; i++) {
+      float h = i * PI / 6;
+      ray(radial(q, h, r * (i % 3 ? .77f : .67f)), radial(q, h, r * .86f),
+          .052f, aqua, 1);
+    }
+    ray(q, radial(q, angle, r * .76f), .062f, holy, 1);
+    ray(q, radial(q, angle * .25f, r * .48f), .082f, frost, 1);
+    glint(q, .48f, pearl, 1);
+    if (u > .75f)
+      arc(q, r * .6f, .055f, rose, 1, 0, 2 * PI);
+    break;
+  }
+  case 13:
+    bolt(lift(q, 8), q, u, t);
+    arc(q, r, .12f, frost, fade, 0, 2 * PI);
+    sparks(q, r * 1.4f, u, aqua, 24);
+    break;
   case 10: {
     float pulse = .7f + .2f * sinf(11 * t + 7 * u);
     for (int i = 0; i < 48; i++) {

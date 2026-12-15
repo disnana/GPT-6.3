@@ -34,6 +34,11 @@ void action(Game *, int key);
 void simulate(Game *, Input, float);
 int cost(const Game *, V);
 int abi(void);
+void draw_mirror(Vector3 pos, float t, float hp, float hit, float attack,
+                 float death);
+static inline int duel(const Game *g) {
+  return g->stage == 1 && g->god.kind == 4;
+}
 void draw_god(Vector3 pos, int stage, float t, float hp, float hit,
               float attack, float death);
 void draw_unit(Vector3 pos, int type, float yaw, float t, float move,
@@ -55,3 +60,10 @@ void hud(Game *g, V aim, int autoaim);
 int draft(Game *g, Vector2 mouse, float t);
 void collection(Game *g);
 void label(const char *s, float x, float y, float size, Color c, int align);
+extern const unsigned char typeface[], alphabet[], vertex[], material[],
+    sky_code[], post_code[];
+extern const int typeface_length;
+extern bool safe_mode;
+void boot_begin(void);
+void boot_log(int level, const char *fmt, va_list args);
+int boot_failure(const char *msg);

@@ -30,6 +30,7 @@ jobs:
           update: true
           install: >-
             curl
+            python
             unzip
             zip
             mingw-w64-ucrt-x86_64-gcc
@@ -53,7 +54,8 @@ jobs:
             --print native-static-libs --color never sim.rs -o libsim.a 2>&1 | tee rust-build.log
           read -ra libs <<< "$(sed -n 's/^note: native-static-libs: //p' rust-build.log | tr -d '\r')"
           test "${#libs[@]}" -gt 0
-          gcc -std=c11 -O2 -static -mwindows -I"$RAY/include" *.c libsim.a \
+          python3 pack.py
+          gcc -Wl,--stack,8388608 -std=c11 -O2 -static -mwindows -I"$RAY/include" *.c libsim.a \
             "$RAY/lib/libraylib.a" "${libs[@]}" -lopengl32 -lgdi32 -lwinmm -lm -o Godbreak.exe
 
       - name: Bundle game and licenses
@@ -61,7 +63,7 @@ jobs:
           set -euo pipefail
           mkdir "$DIST"
           for asset in sky.fs world.vs world.fs post.fs Temple.ttf glyphs.txt README.md LICENSES/*; do test -s "$asset"; done
-          cp Godbreak.exe *.fs *.vs *.ttf glyphs.txt README.md "$DIST/"
+          cp Godbreak.exe SafeMode.cmd README.md "$DIST/"
           cp -R LICENSES "$DIST/"
           cp "$RAY/LICENSE" "$DIST/LICENSES/raylib.txt"
           zip -qr "$DIST.zip" "$DIST"
@@ -77,6 +79,32 @@ jobs:
           $game = Start-Process .\Godbreak.exe -ArgumentList '--test' -Wait -NoNewWindow -PassThru
           if ($game.ExitCode -ne 0) { throw "Game test failed with code $($game.ExitCode)" }
 
+      - name: Render the extracted Windows game with Mesa llvmpipe
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $mesa = "$env:RUNNER_TEMP/mesa.7z"
+          curl.exe -fLsS --retry 3 -o $mesa 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z'
+          if ((Get-FileHash $mesa).Hash -ne '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1') { throw 'Mesa hash mismatch' }
+          $folder = "$env:RUNNER_TEMP/表示試験"
+          New-Item -ItemType Directory $folder | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/smoke/$env:DIST/Godbreak.exe" $folder
+          7z e $mesa "x64/*.dll" "-o$folder" -y
+          if (!(Test-Path "$folder/opengl32.dll")) { throw 'Mesa missing' }
+          $env:GALLIUM_DRIVER='llvmpipe'
+          $env:LIBGL_ALWAYS_SOFTWARE='1'
+          $env:PATH="$env:SystemRoot/System32;$env:SystemRoot"
+          try {
+            $p = Start-Process "$folder/Godbreak.exe" -ArgumentList '--capture' -NoNewWindow -PassThru
+            if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'Render timeout' }
+            if ($p.ExitCode -ne 0) { throw "Render failed $($p.ExitCode)" }
+            foreach ($scene in 'title','draft','plan','battle','night','collection','forge','mirror','echo') {
+              if ((Get-Item "$folder/$scene.png").Length -lt 20000) { throw "Empty image $scene" }
+            }
+          } finally {
+            if (Test-Path "$folder/godbreak.log") { Get-Content "$folder/godbreak.log" }
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: Godbreak-Windows-x64
@@ -88,7 +116,7 @@ jobs:
 
   release-windows:
     needs: windows
-    if: github.event_name == 'push' && github.ref == 'refs/heads/godbreak' && github.event.head_commit.message == 'Release GODBREAK Windows x64 v0.1.0'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/godbreak' && github.event.head_commit.message == 'Release GODBREAK Windows x64 v0.2.0'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -104,6 +132,6 @@ jobs:
           sha256sum -c Godbreak-Windows-x64.zip.sha256
           unzip -tq Godbreak-Windows-x64.zip
           unzip -Z1 Godbreak-Windows-x64.zip
-          gh release create godbreak-v0.1.0 Godbreak-Windows-x64.zip Godbreak-Windows-x64.zip.sha256 \
+          gh release create godbreak-v0.2.0 Godbreak-Windows-x64.zip Godbreak-Windows-x64.zip.sha256 \
             --draft --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title 'GODBREAK 神墜戦線 v0.1.0 — Windows x64' --notes '日本語プレイテスト版'
+            --title 'GODBREAK 神墜戦線 v0.2.0 — Windows x64' --notes '日本語プレイテスト版'

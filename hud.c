@@ -101,7 +101,10 @@ void hud(Game *g, V aim, int autoaim) {
   vitality(32, 352, "聖騎士", &g->hero, sea);
   vitality(1216, 352, "聖晶核", &g->core, brass);
   vitality(461, 678,
-           TextFormat("第 %02d 戦   /   %s", g->stage, godname(g->stage)),
+           duel(g) ? "特別戦   /   ミラーフレイバー"
+                   : TextFormat("第 %02d 戦   /   %s", g->stage,
+                                g->god.kind == 4 ? "ミラーフレイバー"
+                                                 : godname(g->stage)),
            &g->god, ruby);
   if (g->phase == 3) {
     plaque(588, 156, 424, 70);
@@ -110,14 +113,23 @@ void hud(Game *g, V aim, int autoaim) {
     label("邪 神 討 伐", 800, 168, 40, brass, 0);
     return;
   }
-  if (g->phase == 2) {
+  if (g->god.kind == 4 && g->phase == 2) {
+    plaque(32, 113, 435, 108);
+    label("赤の後、左右反転した青の時計が発動", 48, 126, 21, ink, -1);
+    label("老化で移動速度低下   /   SPACE で解除", 48, 155, 20, sea, -1);
+    label("ENTER    戦闘開始", 48, 183, 23, brass, -1);
+  } else if (g->phase == 2) {
     plaque(32, 113, 404, 70);
     label("防衛塔を配置して聖晶核を守れ", 234, 120, 20, ink, 0);
     label("ENTER    戦闘開始", 234, 146, 24, brass, 0);
   } else if (g->warn > 0) {
     DrawRectangle(1220, 102, 258, 38, dusk);
-    label("邪神の攻撃予兆", 1349, 108, 21, ruby, 0);
-    meter(1220, 137, 258, 3, g->warn / 1.45f, ruby, 1);
+    label(g->god.kind == 4
+              ? (g->warn > .85f ? "鏡撃   /   赤から青へ" : "老化の刻")
+              : "邪神の攻撃予兆",
+          1349, 108, 21, ruby, 0);
+    meter(1220, 137, 258, 3, g->warn / (g->god.kind == 4 ? 2.f : 1.45f), ruby,
+          1);
   }
   if (g->phase == 0)
     for (int i = 0; i < 48; i++)
@@ -130,6 +142,11 @@ void hud(Game *g, V aim, int autoaim) {
     DrawRectangle(32, 103, 177, 46, dusk);
     label(TextFormat("%d  COMBO", g->combo), 46, 110, 25, brass, -1);
     meter(32, 146, 177, 3, g->streak / 2.f, brass, 1);
+  }
+  if (g->hero.slow > 0) {
+    plaque(1220, 155, 354, 55);
+    label(TextFormat("老化  %.1f 秒   SPACE で解除", g->hero.slow), 1236, 168,
+          22, sea, -1);
   }
   ability(32, 139, "左クリック", "斬撃", 0, 1, sea);
   ability(179, 139, "右クリック", "光槍", g->blast, 1 - g->blast / 3.f, sea);

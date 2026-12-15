@@ -156,7 +156,7 @@ impl Game {
     }
     fn fx(&mut self, k: i32, a: V, b: V, r: f32, t: f32) {
         // The first 24 entries are reserved for damaging telegraphs. Cosmetic events never erase them.
-        let idx = if k == 10 {
+        let idx = if matches!(k, 10 | 12) {
             self.fx[..24]
                 .iter()
                 .position(|f| f.life <= 0.)
@@ -198,6 +198,10 @@ impl Game {
             (700. + self.stage as f32 * 350.) * 1.13_f32.powi((self.stage - 1).min(40)),
             0,
         );
+        if self.stage % 4 == 0 {
+            self.god.kind = 4;
+        }
+        self.hero.slow = 0.;
         self.hero.heal(60.);
         self.core.heal(55.);
         self.fx.fill(Effect::default());
@@ -311,10 +315,13 @@ impl Game {
             self.mob[i] = Unit::new(v(x, -8.5), hp, k);
         }
     }
-    fn strike(&mut self, p: V, r: f32) {
+    fn strike(&mut self, p: V, r: f32, echo: bool) {
         let d = 16. + self.stage as f32 * 3.;
         if p.dist(self.hero.p) < r && self.inv <= 0. {
             self.hero.hurt(d);
+            if echo {
+                self.hero.slow = 3.;
+            }
             self.inv = 0.45;
             self.emit(7);
         }
@@ -328,7 +335,7 @@ impl Game {
             }
         }
         self.shake = 0.7;
-        self.fx(7, p, p, r, 0.6);
+        self.fx(if echo { 13 } else { 7 }, p, p, r, 0.6);
         self.emit(9);
     }
     fn attacks(&mut self) {
@@ -340,6 +347,20 @@ impl Game {
         self.emit(8);
         self.warn = 1.45;
         let radius = 2.45 + 0.09 * wave as f32;
+        if self.god.kind == 4 {
+            // Lock both positions now. Crossing the centre later cannot retarget the echo.
+            self.cd = self.cd.max(2.55);
+            self.warn = 2.;
+            self.fx(10, p, p, radius, 1.15);
+            self.fx(12, v(-p.x, p.z), p, radius + 0.6, 2.);
+            if self.god.hp <= self.god.maxhp * 0.5 {
+                for side in [-1., 1.] {
+                    let q = v(side * 6., (p.z + 4.).min(9.));
+                    self.fx(12, q, q, 2., 2.);
+                }
+            }
+            return;
+        }
         self.fx(10, p, p, radius, 1.45);
         match k {
             0 => {
@@ -443,7 +464,9 @@ impl Game {
     fn player(&mut self, i: Input, dt: f32) {
         let p = self.hero.p;
         let dir = i.movement.unit();
-        self.hero.p = p.add(dir, dt * 8.).bound();
+        self.hero.p = p
+            .add(dir, dt * if self.hero.slow > 0. { 4.8 } else { 8. })
+            .bound();
         let mut q = i.aim;
         let active = self.phase == 0;
         let target = if i.autoaim != 0 && active {
@@ -463,6 +486,7 @@ impl Game {
             };
             self.hero.p = p.add(aim, 4.6).bound();
             self.dash = 2. / (1. + 0.3 * self.r(11));
+            self.hero.slow = 0.;
             self.inv = 0.38;
             self.fx(8, p, self.hero.p, 1., 0.33);
             self.emit(14);
@@ -600,6 +624,10 @@ impl Game {
 #[no_mangle]
 pub extern "C" fn action(g: &mut Game, key: i32) {
     match (g.phase, key) {
+        (1, 7) if g.stage == 1 && g.picks == 2 => {
+            g.god = Unit::new(v(0., -9.), 1650., 4);
+            g.gold = 145 + 20 * g.level[2];
+        }
         (1, 1..=3) => {
             let id = g.offers[(key - 1) as usize] as usize;
             g.relic[id] += 1;
@@ -675,15 +703,18 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
             continue;
         }
         e.life -= dt;
-        if e.life <= 0. && e.kind == 10 && g.phase == 0 {
-            let (p, r) = (e.a, e.radius);
-            g.strike(p, r);
+        if e.life <= 0. && matches!(e.kind, 10 | 12) && g.phase == 0 {
+            let (p, r, echo) = (e.a, e.radius, e.kind == 12);
+            g.strike(p, r, echo);
         }
     }
     if g.phase == 3 {
         g.death += dt;
         if g.death >= 2.5 {
-            if g.stage == 3 {
+            if g.stage == 1 && g.god.kind == 4 {
+                g.phase = 6;
+                g.emit(11);
+            } else if g.stage == 3 {
                 g.phase = 5;
                 g.emit(11);
             } else {
@@ -817,6 +848,78 @@ mod tests {
         g.damage(1, 500., false);
         g.damage(48, 100., false);
         assert_eq!(g.god.hp, hp - 125.);
+    }
+    #[test]
+    fn mirror_echo() {
+        let mut g = start();
+        action(&mut g, 7);
+        assert_eq!(g.god.kind, 4);
+        g.hero.p = v(6., 1.);
+        g.phase = 0;
+        g.attacks();
+        assert_eq!(g.fx[1].a.x, -6.);
+        assert!(g.fx[0].life < g.fx[1].life);
+        for _ in 0..220 {
+            g.fx(1, v(1., 1.), v(1., 1.), 1., 0.3);
+        }
+        g.hero.p = v(-6., 1.);
+        for _ in 0..190 {
+            simulate(&mut g, Input::default(), 0.01);
+        }
+        assert!(g.hero.slow <= 0.);
+        assert_eq!(g.hero.hp, g.hero.maxhp);
+        for _ in 0..15 {
+            simulate(&mut g, Input::default(), 0.01);
+        }
+        assert!(g.hero.slow > 2.9);
+        simulate(
+            &mut g,
+            Input {
+                dash: 1,
+                ..Input::default()
+            },
+            0.01,
+        );
+        assert!(g.hero.slow <= 0.);
+        let hp = g.hero.hp;
+        let p = g.hero.p;
+        g.strike(p, 3., true);
+        assert_eq!(hp, g.hero.hp);
+        assert!(g.hero.slow <= 0.);
+    }
+    #[test]
+    fn mirror_duel_and_endless() {
+        let mut g = start();
+        action(&mut g, 7);
+        action(&mut g, 1);
+        action(&mut g, 1);
+        for x in [-5., 5.] {
+            g.build(v(x, -2.));
+        }
+        action(&mut g, 5);
+        g.hero.p = v(3., -5.);
+        for _ in 0..2000 {
+            simulate(
+                &mut g,
+                Input {
+                    attack: 1,
+                    spell: 1,
+                    ult: 1,
+                    aim: v(0., -9.),
+                    ..Input::default()
+                },
+                0.016,
+            );
+        }
+        assert_eq!(g.phase, 6);
+        assert_eq!(g.stage, 1);
+        g.stage = 3;
+        g.phase = 5;
+        action(&mut g, 6);
+        assert_eq!(g.god.kind, 4);
+        assert!(g.god.hp > 1650.);
+        g.advance();
+        assert_ne!(g.god.kind, 4);
     }
     #[test]
     fn core_loss() {

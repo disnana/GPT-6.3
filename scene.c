@@ -23,10 +23,11 @@ void scene_init(int width, int height) {
     SetTextureFilter(glow[i].texture, TEXTURE_FILTER_BILINEAR);
     SetTextureWrap(glow[i].texture, TEXTURE_WRAP_CLAMP);
   }
-  sky = LoadShader(NULL, "sky.fs");
-  world = LoadShader("world.vs", "world.fs");
-  post = LoadShader(NULL, "post.fs");
-  shadow.id = rlLoadFramebuffer();
+  sky = LoadShaderFromMemory(NULL, (const char *)sky_code);
+  world = LoadShaderFromMemory((const char *)vertex, (const char *)material);
+  post = LoadShaderFromMemory(NULL, (const char *)post_code);
+  if (!safe_mode)
+    shadow.id = rlLoadFramebuffer();
   if (shadow.id) {
     shadow.texture.width = shadow.texture.height = 1536;
     rlEnableFramebuffer(shadow.id);
@@ -85,12 +86,20 @@ static Camera3D camera(Game *g, float t, int title) {
 static void models(Game *g, float t, int title) {
   draw_arena(t, g->stage, hp(&g->core), g->core.hit);
   if (title) {
-    draw_god((Vector3){0, 0, -9}, 1, t, 1, 0, .3f + .3f * sinf(t * .77f), 0);
+    if (title == 2)
+      draw_mirror((Vector3){0, 0, -9}, t, 1, 0, .3f + .28f * sinf(t * .77f), 0);
+    else
+      draw_god((Vector3){0, 0, -9}, 1, t, 1, 0, .3f + .3f * sinf(t * .77f), 0);
     return;
   }
-  if (g->god.hp > 0 || g->phase == 3)
-    draw_god(point(g->god.p, 0), g->stage, t, hp(&g->god), g->god.hit,
-             Clamp(g->warn * 2, 0, 1), Clamp(g->death * .65f, 0, 1));
+  if (g->god.hp > 0 || g->phase == 3) {
+    if (g->god.kind == 4)
+      draw_mirror(point(g->god.p, 0), t, hp(&g->god), g->god.hit,
+                  Clamp(g->warn / 2, 0, 1), Clamp(g->death * .65f, 0, 1));
+    else
+      draw_god(point(g->god.p, 0), g->stage, t, hp(&g->god), g->god.hit,
+               Clamp(g->warn * 2, 0, 1), Clamp(g->death * .65f, 0, 1));
+  }
   for (int i = 0; i < 59; i++) {
     Unit *u = i < 48 ? &g->mob[i] : i < 58 ? &g->tower[i - 48] : &g->hero;
     if (u->hp <= 0)
