@@ -1,0 +1,20 @@
+#pragma once
+#include "ops.h"
+void room_stream_tick(float dt);
+void room_stream_close(void);
+void room_begin_space(const App *);
+void architectural_detail(const App *);
+void habitat_draw(const App *, Vec center, Color accent);
+void display_panel(const App *, int id);
+void bridge_panel(const App *, int id);
+void room_monitors(const App *);
+void room_begin(const App *, bool adjacent);
+void room_box(float x, float y, float z, float width, float height, float depth, Color color);
+void room_sign(float x, float y, float z, const char *label, Color color);
+void room_end(void);
+void interior_draw(App *);
+void walk_enter(App *, bool docked);
+void walk_tick(App *, float dx, float dy, float forward, float strafe, float dt);
+void walk_key(App *, SDL_Keycode key);
+void walk_hud(App *);
+int walk_test(void);

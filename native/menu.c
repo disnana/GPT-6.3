@@ -48,7 +48,14 @@ void finish(App *a) {
     audio_event(a->g.status == 1 ? 3 : 4);
 }
 void back(App *a) {
-    if (a->page == FLIGHT)
+    if (a->page == OPTIONS && a->flight_settings) {
+        a->flight_settings = false;
+        if (a->g.realistic != a->p.realistic)
+            a->g.inertia = 0;
+        a->g.realistic = a->p.realistic;
+        a->cinematic = a->free_look = false;
+        page(a, PAUSE);
+    } else if (a->page == FLIGHT)
         page(a, PAUSE);
     else if (a->page == PAUSE)
         page(a, FLIGHT);
@@ -241,6 +248,13 @@ void menu(App *a) {
         text(93, 184, 53, PAPER, head[p]);
     }
 
+    if (p == HOME || p == PAUSE) {
+        box(1024, 573, 477, 49, 0x06121fea);
+        text(1046, 585, 19, ICE,
+             p == HOME ? (english ? "F10   Board ship   /   Explore port" : "F10   乗船・ステーション探索")
+                       : (english ? "F2   Flight settings      F10   Cabin"
+                                  : "F2   操縦設定       F10   船内を歩く"));
+    }
     if (p == CONTRACT) {
         const char *modes[] = {"通常作戦", "無限迎撃", "ボス連戦", "軌道戦役"};
         snprintf(buf, sizeof buf, "◀    %s    ▶      %d / 4      左右で変更", modes[a->mode], a->mode + 1);

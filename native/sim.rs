@@ -98,6 +98,8 @@ pub struct Game {
     bank: f32,
     armor: f32,
     drive: i32,
+    realistic: i32,
+    focal: f32,
 }
 
 #[repr(C)]
@@ -113,6 +115,7 @@ pub struct Input {
     action: i32,
     climb: f32,
     bank: f32,
+    brake: i32,
 }
 
 fn v(x: f32, y: f32, z: f32) -> Vec {
@@ -334,6 +337,56 @@ impl Game {
         }
     }
 
+    // Integrate thrust in the ship frame. Changing attitude alone never rotates
+    // the velocity vector. Dampers trim only the axes the pilot has released.
+    fn thrust(&self, input: Input, dt: f32, boost: bool) -> Vec {
+        let model = self.model as usize;
+        let acceleration = [124., 160., 90., 140., 115.][model];
+        if input.brake == 1 {
+            let speed = self.vel.len();
+            let remaining = (speed - acceleration * 1.8 * dt).max(0.);
+            return if remaining > 0. {
+                self.vel * (remaining / speed)
+            } else {
+                Vec::default()
+            };
+        }
+        let (right, up, forward) = self.basis();
+        let throttle = if boost && input.throttle.abs() < 0.01 {
+            1.
+        } else {
+            input.throttle
+        };
+        let lateral = right * input.strafe + up * input.climb;
+        let axes = (forward * throttle + lateral).limit(1.);
+        let thrust = axes * acceleration * if boost { 2.25 } else { 1. };
+        let mut velocity = self.vel;
+        if self.inertia != 0 {
+            let mut idle = Vec::default();
+            for (axis, demand) in [
+                (forward, throttle),
+                (right, input.strafe),
+                (up, input.climb),
+            ] {
+                if demand.abs() < 0.01 {
+                    idle = idle + axis * self.vel.dot(axis);
+                }
+            }
+            velocity = velocity - idle.limit(acceleration * dt);
+        }
+        // Taper acceleration near the normal-flight envelope while retaining
+        // full braking and lateral authority, including after an FTL exit.
+        let cap = SPEED[model] * 1.3;
+        let coast = velocity.len();
+        let next = velocity + thrust * dt;
+        let next_speed = next.len();
+        if next_speed <= coast {
+            return next;
+        }
+        let headroom = ((cap - coast) / (cap * 0.2)).clamp(0., 1.);
+        next * ((coast + (next_speed - coast) * headroom) / next_speed)
+    }
+
     fn fly(&mut self, input: Input, dt: f32) {
         let model = self.model as usize;
         self.bank = (self.bank + input.bank * dt * 1.85) % std::f32::consts::TAU;
@@ -371,7 +424,12 @@ impl Game {
             self.roll += (-turn.clamp(-1., 1.) * 0.67 - input.strafe * 0.32 - self.roll) * dt * 7.;
         }
         let (right, up, forward) = self.basis();
-        let boosting = input.boost != 0 && self.boost > 0. && self.hyper == 0.;
+        let manual =
+            self.realistic == 1 && input.brake != 2 && (self.assist == 0 || input.brake == 1);
+        let boosting = input.boost != 0
+            && self.boost > 0.
+            && self.hyper == 0.
+            && !(manual && input.brake == 1);
         if self.hyper > 0. {
             cruise = drive_spec(self.drive).speed;
         } else if boosting {
@@ -385,7 +443,14 @@ impl Game {
             self.vel
         } else if self.skill_active > 0. && model == 1 {
             forward * 330.
-        } else if self.inertia != 0 && !boosting && self.hyper == 0. && !tracking {
+        } else if manual && self.hyper == 0. {
+            self.thrust(input, dt, boosting)
+        } else if self.realistic != 1
+            && self.inertia != 0
+            && !boosting
+            && self.hyper == 0.
+            && !tracking
+        {
             (self.vel
                 + (right * input.strafe + up * input.climb + forward * input.throttle) * dt * 88.)
                 .limit(315.)
@@ -841,7 +906,8 @@ impl Game {
                 }
             }
         }
-        self.cold = (self.inertia != 0
+        let coasting = (self.inertia != 0) != (self.realistic == 1);
+        self.cold = (coasting
             && priority == 2
             && self.vel.len() < 35.
             && input.fire == 0
@@ -960,8 +1026,9 @@ pub extern "C" fn project(g: &Game, p: Vec, x: &mut f32, y: &mut f32, depth: &mu
     if *depth <= 0.1 {
         return false;
     }
-    *x = 800. + delta.dot(right) * 730. / *depth;
-    *y = 450. - delta.dot(up) * 730. / *depth;
+    let focal = if g.focal > 0. { g.focal } else { 730. };
+    *x = 800. + delta.dot(right) * focal / *depth;
+    *y = 450. - delta.dot(up) * focal / *depth;
     true
 }
 
@@ -1125,8 +1192,8 @@ mod tests {
 
     #[test]
     fn layout_projection_and_warp() {
-        assert_eq!(std::mem::size_of::<Game>(), 25388);
-        assert_eq!(std::mem::size_of::<Input>(), 40);
+        assert_eq!(std::mem::size_of::<Game>(), 25396);
+        assert_eq!(std::mem::size_of::<Input>(), 44);
         let mut g = new_game(0, 1);
         g.yaw = 1.2;
         g.pitch = 0.3;
@@ -1308,5 +1375,120 @@ mod tests {
         g.launch_bolt(shooter, g.pos, Vec::default(), 7.);
         g.incoming(g.pos, 1.);
         assert!(g.shield < 100.);
+    }
+
+    #[test]
+    fn focal_is_projection_only() {
+        let mut g = new_game(1, 0);
+        let (mut x, mut y, mut d) = (0., 0., 0.);
+        let p = v(10., 20., 100.);
+        assert!(project(&g, p, &mut x, &mut y, &mut d));
+        assert_eq!((x, y, d), (873., 304., 100.));
+        g.focal = 500.;
+        assert!(project(&g, p, &mut x, &mut y, &mut d));
+        assert_eq!((x, y, d), (850., 350., 100.));
+    }
+    #[test]
+    fn newtonian_controls() {
+        let mut g = new_game(0, 1);
+        g.realistic = 1;
+        g.vel = v(32., -7., 40.);
+        let start = g.vel;
+        let dt = 1. / 120.;
+        for _ in 0..120 {
+            g.fly(
+                Input {
+                    turn: 1.,
+                    bank: 0.8,
+                    ..Default::default()
+                },
+                dt,
+            );
+        }
+        assert_eq!((g.vel - start).len(), 0.);
+        assert!((g.pos - start).len() < 0.001);
+        let yaw = g.yaw;
+        for _ in 0..30 {
+            g.fly(
+                Input {
+                    track: 1,
+                    ..Default::default()
+                },
+                dt,
+            );
+        }
+        assert!((g.yaw - yaw).abs() > 0.1);
+        assert_eq!((g.vel - start).len(), 0.);
+        for _ in 0..60 {
+            g.fly(
+                Input {
+                    brake: 1,
+                    ..Default::default()
+                },
+                dt,
+            );
+        }
+        assert_eq!(g.vel.len(), 0.);
+        g.bank = 0.;
+        g.pitch = 0.;
+        g.yaw = 0.;
+        g.fly(
+            Input {
+                throttle: -1.,
+                climb: 1.,
+                strafe: -1.,
+                ..Default::default()
+            },
+            dt,
+        );
+        assert!(g.vel.x < 0. && g.vel.y > 0. && g.vel.z < 0.);
+        act(&mut g, 8);
+        for _ in 0..3 {
+            g.fly(Input::default(), dt);
+        }
+        assert_eq!(g.vel.len(), 0.);
+        g.fly(
+            Input {
+                brake: 2,
+                ..Default::default()
+            },
+            dt,
+        );
+        assert!(g.vel.z > 0.);
+    }
+
+    #[test]
+    fn realistic_speed_and_assist() {
+        for model in 0..5 {
+            let mut g = new_game(model, 0);
+            g.realistic = 1;
+            let dt = 1. / 120.;
+            for _ in 0..300 {
+                g.fly(
+                    Input {
+                        boost: 1,
+                        ..Default::default()
+                    },
+                    dt,
+                );
+            }
+            let cap = SPEED[model as usize] * 1.3;
+            assert!(g.vel.len() <= cap + 0.01 && g.vel.len() > 0.95 * cap);
+            assert!(g.boost < 12.);
+            g.pos = Vec::default();
+            g.vel = Vec::default();
+            act(&mut g, 4);
+            for _ in 0..60 {
+                g.fly(Input::default(), dt);
+            }
+            assert!(g.vel.z > 500.);
+            let mut guided = new_game(model, 0);
+            guided.realistic = 1;
+            act(&mut guided, 2);
+            for _ in 0..400 {
+                step_game(&mut guided, Input::default(), dt);
+            }
+            assert!(guided.rescued >= 1);
+        }
     }
 }

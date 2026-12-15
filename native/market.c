@@ -1,4 +1,4 @@
-#include "ops.h"
+#include "interior.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -431,14 +431,18 @@ void market_field(App *a) {
     EACH_ROCK(i) {
         if (!project(g, rocks[i].p, &x, &y, &z))
             continue;
-        float r = fminf(640, rocks[i].r * 730 / z);
+        float r = fminf(640, rocks[i].r * g->focal / z);
         if (x < -r || x > 1600 + r || y < -r || y > 900 + r)
             continue;
         rock(x, y, r, i);
     }
     marketState *m = &a->market;
-    if (project(g, haven[a->mission], &x, &y, &z) && z > 25) {
-        float r = 730 * 46 / z;
+    if (a->p.structures) {
+        room_begin_space(a);
+        habitat_draw(a, haven[a->mission], m->passage > 0 ? DIM : tint[a->mission]);
+        room_end();
+    } else if (project(g, haven[a->mission], &x, &y, &z) && z > 25) {
+        float r = g->focal * 46 / z;
         Color light = m->passage > 0 ? DIM : tint[a->mission];
         for (int j = -1; j <= 1; j += 2) {
             line(x, y + r * .86f, x + j * 1.63f * r, y + r * .86f, 3, 0x92a2baff);
@@ -461,7 +465,7 @@ void market_field(App *a) {
         }
     }
     if (a->p.carrier && project(g, m->carrier, &x, &y, &z) && z > 16)
-        ship(x, y, fminf(510, 730 * 84 / z), .73f, .29f, 0, 2, .26f, g->time);
+        ship(x, y, fminf(510, g->focal * 84 / z), .73f, .29f, 0, 2, .26f, g->time);
 }
 
 static void beacon(App *a, Vec p, const char *name, Color c, bool active) {

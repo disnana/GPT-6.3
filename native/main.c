@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "ops.h"
+#include "interior.h"
 #include "platform.h"
 #ifdef _WIN32
 #include <shellapi.h>
@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-_Static_assert(sizeof(Game) == 25388 && sizeof(Input) == 40, "C/Rust ABI mismatch");
+_Static_assert(sizeof(Game) == 25396 && sizeof(Input) == 44, "C/Rust ABI mismatch");
 static const SDL_Keycode commands[] = {0,      SDLK_TAB,    SDLK_l, SDLK_t,      SDLK_h,
                                        SDLK_y, SDLK_g,      SDLK_j, SDLK_c,      SDLK_v,
                                        SDLK_m, SDLK_ESCAPE, SDLK_f, SDLK_LSHIFT, SDLK_SPACE};
@@ -25,7 +25,41 @@ static void command(App *a, SDL_Keycode key) {
         operations_key(a, key);
         return;
     }
+    if (a->walk.active) {
+        walk_key(a, key);
+        return;
+    }
+    if (key == SDLK_F10 && (a->page == HOME || a->page == FLIGHT || a->page == PAUSE)) {
+        if (a->page == PAUSE)
+            back(a);
+        a->cinematic = a->free_look = false;
+        walk_enter(a, a->page == HOME);
+        return;
+    }
+    if ((a->page == FLIGHT || a->page == PAUSE) && key == SDLK_F2) {
+        a->flight_settings = true;
+        a->page = OPTIONS;
+        a->row = 0;
+        return;
+    }
+    if ((a->page == FLIGHT || a->page == PAUSE) && (key == SDLK_v || (key >= SDLK_F5 && key <= SDLK_F8))) {
+        a->p.view = key == SDLK_v ? (a->p.view + 1) % 4 : key - SDLK_F5;
+        a->free_look = a->cinematic = false;
+        return;
+    }
+    if (a->page == FLIGHT && key == SDLK_F4) {
+        a->cinematic = false;
+        if (a->p.view != 1 && a->p.view != 3)
+            a->p.view = 1;
+        a->free_look = !a->free_look;
+        a->look_yaw = a->look_pitch = 0;
+        return;
+    }
     if (key == SDLK_ESCAPE) {
+        if (a->free_look) {
+            a->free_look = false;
+            return;
+        }
         back(a);
         return;
     }
@@ -75,12 +109,12 @@ static void command(App *a, SDL_Keycode key) {
         return;
     }
     if (key == SDLK_F9) {
+        a->free_look = false;
         a->cinematic = !a->cinematic;
         a->camera_start = a->g.time;
         return;
     }
-    if (key == SDLK_v)
-        a->cinematic = false;
+
     if (key == SDLK_h) {
         ftl_key(a);
         return;
@@ -105,8 +139,7 @@ static void command(App *a, SDL_Keycode key) {
     }
     if (act)
         step_game(&a->g, (Input){.action = act}, 0);
-    if (key == SDLK_v)
-        a->p.view = (a->p.view + 1) % 3;
+
     if (key == SDLK_m)
         a->p.range = (a->p.range + 1) % 4;
     for (int i = 1; i <= 8; i++)
@@ -114,6 +147,11 @@ static void command(App *a, SDL_Keycode key) {
             step_game(&a->g, (Input){.action = i}, 0);
 }
 static void tap(App *a, float x, float y, bool press) {
+    if (press && !a->op && (a->page == HOME || a->page == PAUSE) && x >= 1024 && x <= 1501 && y >= 573 &&
+        y <= 622) {
+        command(a, a->page == PAUSE && x < 1250 ? SDLK_F2 : SDLK_F10);
+        return;
+    }
     if (a->page == OPTIONS) {
         options_tap(a, x, y, press);
         return;
@@ -198,6 +236,12 @@ static void tap(App *a, float x, float y, bool press) {
 static float axis(float x) { return SDL_clamp(x, -1.f, 1.f); }
 static Input sample(App *a, float mx, float my, float dt) {
     const Uint8 *k = SDL_GetKeyboardState(NULL);
+    if (a->free_look) {
+        float speed = .00055f * a->p.sensitivity;
+        a->look_yaw = remainderf(a->look_yaw + mx * speed, 6.2831853f);
+        a->look_pitch = SDL_clamp(a->look_pitch - my * speed, -1.38f, 1.38f);
+        mx = my = 0;
+    }
     float factor = .0021f * a->p.sensitivity / fmaxf(.002f, dt);
     Input in = {axis(mx * factor + k[SDL_SCANCODE_RIGHT] - k[SDL_SCANCODE_LEFT]),
                 axis(-my * factor + k[SDL_SCANCODE_UP] - k[SDL_SCANCODE_DOWN]),
@@ -208,7 +252,8 @@ static Input sample(App *a, float mx, float my, float dt) {
                 k[SDL_SCANCODE_SPACE],
                 0,
                 k[SDL_SCANCODE_PAGEUP] - k[SDL_SCANCODE_PAGEDOWN],
-                k[SDL_SCANCODE_Q] - k[SDL_SCANCODE_E]};
+                k[SDL_SCANCODE_Q] - k[SDL_SCANCODE_E],
+                k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]};
     return in;
 }
 static void pilot(App *a) {
@@ -239,17 +284,85 @@ static bool orbit_frame(const App *live, const char *path) {
          g->model >= 3 ? g->model + 2 : g->model, .8f, g->time);
     box(0, 0, 1600, 82, 0x000000ff);
     box(0, 818, 1600, 82, 0x000000ff);
-    return used < MAX_VERTS - 6 && gpu_frame(batch, used,
-                                             (Sky){camera.time, g->yaw, g->pitch, 1 + camera.mission,
-                                                   camera.p.quality, camera.p.glow * .25f, 0},
-                                             path);
+    return used < MAX_VERTS - 6 &&
+           gpu_frame(batch, used,
+                     (Sky){camera.time, g->yaw, g->pitch, 1 + camera.mission, camera.p.quality,
+                           camera.p.glow * .25f, 0, g->focal, detailed, 0, 0, 0, 0},
+                     path);
+}
+static float focal_length(const Profile *p) {
+    if (p->fov == 3)
+        return 730;
+    float degrees = (float[]){48, 54, 60, 63.3f, 70, 78, 86}[p->fov];
+    return 450.f / tanf(degrees * .00872664626f);
+}
+// Use render time before the frame limiter sleeps. Smooth load spikes and
+// recover more slowly than we shed detail to avoid oscillating at the limit.
+static void adapt(App *a, float ms, int hz, float dt) {
+    if (!a->p.adaptive) {
+        a->frame_avg = a->budget_scale = a->budget_time = 0;
+        return;
+    }
+    float target = 1000.f / (hz ? hz : 100);
+    float ratio = fminf(ms / target, 3);
+    a->frame_avg += (ratio - a->frame_avg) * (1 - expf(-dt * 4));
+    a->budget_time += dt;
+    if (a->budget_time < .4f)
+        return;
+    float change = a->frame_avg > 1.07f ? .44f : a->frame_avg < .84f ? -.17f : 0;
+    a->budget_scale = SDL_clamp(a->budget_scale + dt * change, 0, 1);
+}
+static void draw_room(App *a) {
+    if (a->walk.docked) {
+        a->walk.station = !a->walk.station;
+        room_begin(a, true);
+        interior_draw(a);
+        room_end();
+        a->walk.station = !a->walk.station;
+    }
+    room_begin(a, false);
+    interior_draw(a);
+    room_end();
+    room_monitors(a);
+}
+static void flight_view(App *a) {
+    App camera;
+    App *scene = a;
+    if (a->free_look) {
+        camera = *a;
+        camera.g.yaw += a->look_yaw;
+        camera.g.pitch = SDL_clamp(camera.g.pitch + a->look_pitch, -1.55f, 1.55f);
+        camera.g.shot = 0;
+        scene = &camera;
+    }
+    market_field(scene);
+    playfield(scene);
+    bool cabin = a->p.view == 1 && (detailed || a->free_look);
+    if (cabin) {
+        a->walk =
+            (Walk){.z = 3, .yaw = a->free_look ? a->look_yaw : 0, .pitch = a->free_look ? a->look_pitch : 0};
+        draw_room(a);
+    }
+    if (a->free_look) {
+        box(452, 811, 696, 48, 0x031526e0);
+        text(486, 822, 19, 0x92eeffff,
+             english ? "F4   Lock view       F10   Leave seat       Flight live"
+                     : "F4   視点固定       F10   席を離れる       飛行継続中");
+    } else {
+        hud(&a->g, cabin ? 3 : a->p.view, (int[]){300, 600, 1200, 0}[a->p.range]);
+        instruments(a);
+    }
 }
 static bool frame(App *a, const char *path) {
+    mesh_count = 0;
+    detailed = a->p.detailed;
+    a->g.focal = focal_length(&a->p);
     used = 0;
     english = a->p.language;
     draw_glow(a->p.glow * .25f);
     gpu_settings(a->p.vsync, a->p.aa);
-    bool live = a->page == FLIGHT && !a->op;
+    bool walking = a->walk.active && !a->op;
+    bool live = a->page == FLIGHT && !a->op && !walking;
     if (live && a->cinematic)
         return orbit_frame(a, path);
     if (a->op)
@@ -258,12 +371,12 @@ static bool frame(App *a, const char *path) {
         options_draw(a);
     else if (a->page == GUIDE)
         guide_draw(a);
-    else if (live) {
-        market_field(a);
-        playfield(a);
-        instruments(a);
-
-    } else
+    else if (walking) {
+        draw_room(a);
+        walk_hud(a);
+    } else if (live)
+        flight_view(a);
+    else
         menu(a);
     if (a->time < a->notice_until) {
         float w = measure(22, a->notice);
@@ -276,20 +389,34 @@ static bool frame(App *a, const char *path) {
     if (used >= MAX_VERTS - 6)
         return false;
     float yaw = a->g.yaw, pitch = a->g.pitch;
-    if (live && a->p.motion) {
+    if (walking) {
+        yaw = (a->walk.docked ? 3.14159265f : a->g.yaw) + a->walk.yaw + (a->walk.station ? 3.14159265f : 0);
+        pitch = (a->walk.docked ? 0 : a->g.pitch) + a->walk.pitch;
+    } else if (live && a->free_look) {
+        yaw += a->look_yaw;
+        pitch = SDL_clamp(pitch + a->look_pitch, -1.55f, 1.55f);
+    }
+    if (live && !a->free_look && a->p.motion) {
         float strength = (a->g.hurt * 4.f + a->g.shot * .38f) * a->p.motion * .1f;
         float dx = cosf(a->time * 93) * strength, dy = sinf(a->time * 78) * strength;
-        yaw -= dx / 730;
-        pitch += dy / 730;
+        yaw -= dx / a->g.focal;
+        pitch += dy / a->g.focal;
         for (int i = 0; i < used; i++) {
             batch[i].x += dx;
             batch[i].y += dy;
         }
     }
-    return gpu_frame(
-        batch, used,
-        (Sky){a->time, yaw, pitch, live ? 1 + a->mission : 0, a->p.quality, a->p.glow * .25f, a->g.bank},
-        path);
+    return gpu_frame(batch, used,
+                     (Sky){a->time, yaw, pitch,
+                           walking && a->walk.docked ? 1 + a->p.port
+                           : live || walking         ? 1 + a->mission
+                                                     : 0,
+                           a->p.quality * (detailed ? 1 - a->budget_scale : 1), a->p.glow * .25f,
+                           walking && a->walk.docked ? 0 : a->g.bank, live || walking ? a->g.focal : 730,
+                           detailed, a->walk.station ? -a->walk.x : a->walk.x,
+                           a->walk.station ? -15.9f - a->walk.z : a->walk.z,
+                           a->walk.yaw + (a->walk.station ? 3.14159265f : 0), a->walk.pitch},
+                     path);
 }
 // Exercise the same C inputs, settlement code and Rust AI used in live sorties.
 // Each scenario owns disposable coordinates, money and progression.
@@ -388,6 +515,63 @@ static bool gallery(App *a) {
     if (!frame(a, "english.ppm"))
         return false;
     command(a, SDLK_F3);
+    App demo = *a;
+    demo.time += 2;
+    command(&demo, SDLK_F10);
+    demo.walk.x = -1.42f;
+    demo.walk.z = -.23f;
+    demo.walk.yaw = -1.5707963f;
+    if (!frame(&demo, "reactor.ppm"))
+        return false;
+    demo.walk.x = 0;
+    demo.walk.z = 3;
+    demo.walk.yaw = 3.14159265f;
+    if (!demo.walk.active || !frame(&demo, "cabin.ppm"))
+        return false;
+    walk_tick(&demo, 0, 0, 1, 0, 1.94f);
+    if (!frame(&demo, "airlock.ppm"))
+        return false;
+    walk_tick(&demo, 0, 0, 1, 0, 1.45f);
+    if (!demo.walk.station || !frame(&demo, "station.ppm"))
+        return false;
+    demo.walk.x = -6.1f;
+    demo.walk.z = -3.23f;
+    demo.walk.yaw = -1.5707963f;
+    if (!frame(&demo, "trade-counter.ppm"))
+        return false;
+    command(&demo, SDLK_e);
+    if (demo.op != 3)
+        return false;
+    command(&demo, SDLK_ESCAPE);
+    demo.p.realistic = 1;
+    start_sortie(&demo, 1);
+    demo.time += 1;
+    command(&demo, SDLK_F6);
+    for (int i = 0; i < 80; i++)
+        simulate(&demo, (Input){.throttle = 1, .strafe = .42f}, 1.f / 120);
+    if (!frame(&demo, "realflight.ppm"))
+        return false;
+    command(&demo, SDLK_F4);
+    demo.look_pitch = -.46f;
+    if (!frame(&demo, "bridge.ppm"))
+        return false;
+    demo.look_pitch = 0;
+    demo.look_yaw = 1.25f;
+    if (!frame(&demo, "freelook.ppm"))
+        return false;
+    command(&demo, SDLK_F8);
+    if (!frame(&demo, "frameless.ppm"))
+        return false;
+    demo.g.pos = (Vec){244, 70, 337};
+    demo.g.yaw = .69f;
+    demo.g.pitch = .19f;
+    if (!frame(&demo, "haven.ppm"))
+        return false;
+    demo.p.detailed = 0;
+    demo.p.structures = 0;
+    command(&demo, SDLK_F5);
+    if (!frame(&demo, "classic.ppm"))
+        return false;
     App sample = *a;
     sample.p.credits = 8000;
     sample.p.rep = 350;
@@ -481,12 +665,49 @@ static int capture(App *a) {
     a->time += 1;
     return a->page != REPORT || !a->reward || !frame(a, "report.ppm") || !gallery(a);
 }
+static int controls_test(void) {
+    App run = {.preview = true};
+    load_profile(&run);
+    for (int mode = 0; mode <= 1; mode++) {
+        run.p.realistic = mode;
+        start_sortie(&run, 0);
+        for (int view = 0; view < 4; view++) {
+            command(&run, SDLK_F5 + view);
+            if (run.p.view != view || run.g.realistic != mode)
+                return 1;
+        }
+        command(&run, SDLK_v);
+        if (run.p.view != 0)
+            return 1;
+        command(&run, SDLK_F4);
+        float yaw = run.g.yaw;
+        sample(&run, 90, 50, .01f);
+        if (!run.free_look || run.g.yaw != yaw || run.look_yaw == 0)
+            return 1;
+        command(&run, SDLK_F4);
+        command(&run, SDLK_F2);
+        command(&run, SDLK_RETURN);
+        command(&run, SDLK_ESCAPE);
+        if (run.page != PAUSE || run.g.realistic == mode)
+            return 1;
+    }
+    for (int i = 0; i < 360; i++)
+        adapt(&run, 21, 100, .01f);
+    if (run.budget_scale < .9f)
+        return 1;
+    for (int i = 0; i < 720; i++)
+        adapt(&run, 4, 100, .01f);
+    return run.budget_scale > .1f;
+}
 static int test(App *a) {
 #define CHECK(name)                                                                                          \
     if (name##_test()) {                                                                                     \
         fprintf(stderr, #name " failed\n");                                                                  \
         return 1;                                                                                            \
     }
+    CHECK(controls)
+    CHECK(options)
+    CHECK(walk)
     CHECK(journal)
     CHECK(navigation)
     CHECK(passage)
@@ -548,6 +769,10 @@ static int test(App *a) {
     command(&restored, SDLK_c);
     if (!restored.g.inertia)
         return 1;
+    restored.p.view = 3;
+    restored.p.realistic = 1;
+    restored.p.fov = 6;
+    restored.p.preload = 3;
     restored.p.chapter = 4;
     restored.p.route = 1;
     restored.p.estate = 3;
@@ -559,6 +784,8 @@ static int test(App *a) {
     save_profile(&restored);
     App verify = {.preview = true, .dir = a->dir};
     load_profile(&verify);
+    if (!verify.p.realistic || verify.p.view != 3 || verify.p.fov != 6 || verify.p.preload != 3)
+        return 1;
     if (verify.p.chapter != 4 || verify.p.route != 1 || verify.p.estate != 3 || verify.p.staff != 7 ||
         verify.p.claims != 10)
         return 1;
@@ -569,7 +796,7 @@ static int test(App *a) {
     if (verify.p.language != 1 || verify.p.glow != 2 || verify.p.motion != 0 || verify.save_error)
         return 1;
     char filename[256];
-    snprintf(filename, sizeof filename, "%spilot.dat", a->dir);
+    snprintf(filename, sizeof filename, "%spilot-rework.dat", a->dir);
     // SF3 ended at language. Recreate its envelope and verify that the
     // original pilot survives the upgrade with new fields initialized.
     if (!legacy_profile_test(&verify, filename))
@@ -699,7 +926,7 @@ int main(int argc, char **argv) {
             snprintf(prefix, sizeof prefix, "%s/", dir);
             a.dir = prefix;
             int status = test(&a);
-            snprintf(path, sizeof path, "%spilot.dat", prefix);
+            snprintf(path, sizeof path, "%spilot-rework.dat", prefix);
             remove(path);
             remove_dir(dir);
             return status;
@@ -749,8 +976,10 @@ int main(int argc, char **argv) {
                 a.end = true;
                 break;
             case SDL_WINDOWEVENT:
-                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && a.page == FLIGHT && !a.op)
+                if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && a.page == FLIGHT && !a.op) {
+                    a.walk.active = false;
                     back(&a);
+                }
                 break;
             case SDL_KEYDOWN:
                 if (e.key.repeat)
@@ -767,7 +996,7 @@ int main(int argc, char **argv) {
                     command(&a, e.wheel.y > 0 ? SDLK_UP : SDLK_DOWN);
                 break;
             case SDL_MOUSEMOTION:
-                if (a.page == FLIGHT) {
+                if ((a.walk.active || a.page == FLIGHT) && !a.op) {
                     mx += e.motion.xrel;
                     my += e.motion.yrel;
                 } else
@@ -776,7 +1005,7 @@ int main(int argc, char **argv) {
             case SDL_MOUSEBUTTONDOWN:
                 if (e.button.button == SDL_BUTTON_RIGHT)
                     command(&a, SDLK_ESCAPE);
-                else if ((a.page != FLIGHT || a.op) && e.button.button == SDL_BUTTON_LEFT)
+                else if (((!a.walk.active && a.page != FLIGHT) || a.op) && e.button.button == SDL_BUTTON_LEFT)
                     tap(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale, true);
                 break;
             }
@@ -793,9 +1022,13 @@ int main(int argc, char **argv) {
         }
         if (a.op == 8)
             passage_tick(&a, dt);
-        else if (a.page == FLIGHT && !a.op)
+        else if (a.walk.active && !a.op) {
+            const Uint8 *k = SDL_GetKeyboardState(NULL);
+            walk_tick(&a, mx, my, k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
+                      k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A], dt);
+        } else if (a.page == FLIGHT && !a.op)
             simulate(&a, sample(&a, mx, my, dt), dt);
-        bool lock = a.page == FLIGHT && !a.op;
+        bool lock = (a.page == FLIGHT || a.walk.active) && !a.op;
         if (lock != (bool)SDL_GetRelativeMouseMode())
             SDL_SetRelativeMouseMode(lock ? SDL_TRUE : SDL_FALSE);
         audio_mix(a.p.music * .1f, a.p.effects * .1f);
@@ -805,12 +1038,16 @@ int main(int argc, char **argv) {
             break;
         }
         int hz = (int[]){60, 120, 240, 0, 30, 90, 100, 144, 165}[a.p.limit];
-        double ms = (hz ? 1000. / hz : 0) - 1000. * (SDL_GetPerformanceCounter() - begin) / freq;
+        room_stream_tick(dt);
+        double cost = 1000. * (SDL_GetPerformanceCounter() - begin) / freq;
+        adapt(&a, cost, hz, dt);
+        double ms = (hz ? 1000. / hz : 0) - cost;
         if (ms > 1)
             SDL_Delay((Uint32)ms);
     }
     save_profile(&a);
 done:
+    room_stream_close();
     audio_close();
     gpu_close();
     SDL_DestroyWindow(w);

@@ -10,6 +10,10 @@
 #include "star.h"
 enum Page { HOME, CONTRACT, HANGAR, OPTIONS, GUIDE, FLIGHT, PAUSE, REPORT, HUB };
 typedef struct {
+    float x, z, yaw, pitch;
+    bool active, station, docked;
+} Walk;
+typedef struct {
     int model, chip, part, active, chips, parts;
 } Wing;
 typedef struct {
@@ -19,13 +23,19 @@ typedef struct {
     Wing wing[120];
     int music, effects, vsync, aa, quality, glow, motion, language;
     int estate, staff, claims, drive, route, chapter;
+    int realistic, detailed, fov, adaptive, preload, structures;
 } Profile;
 typedef struct {
     enum Page page;
     Profile p;
+    Walk walk;
+    unsigned char lod[256];
+    bool free_look;
+    float look_yaw, look_pitch;
     Game g;
     int row, mission, reward;
-    bool end, preview, save_error, cinematic;
+    bool end, preview, save_error, cinematic, flight_settings;
+    float budget_scale, frame_avg, budget_time;
     float camera_start;
     float time, entered, spool;
     char *dir;
@@ -54,6 +64,7 @@ void save_profile(App *a);
 bool legacy_profile_test(App *a, const char *path);
 void finish(App *a);
 void playfield(App *a);
+int options_test(void);
 void options_draw(App *);
 void options_key(App *, SDL_Keycode);
 void options_tap(App *, float x, float y, bool press);

@@ -11,12 +11,13 @@ else
 LDLIBS += -ldl -pthread
 endif
 GLSL ?= $(shell command -v glslangValidator || command -v glslang)
-OBJ = journal.o ftl.o navigation.o transit.o passage.o interdict.o homestead.o bounty.o import_godot.o options.o locale.o radio.o profile.o ops.o arsenal.o career.o market.o battle.o fleet.o main.o menu.o draw.o field.o ship.o hud.o audio.o gpu.o
+OBJ = panels.o bridge.o architecture.o habitat.o interior.o room.o walk.o journal.o ftl.o navigation.o transit.o passage.o interdict.o homestead.o bounty.o import_godot.o options.o locale.o radio.o profile.o ops.o arsenal.o career.o market.o battle.o fleet.o main.o menu.o draw.o field.o ship.o hud.o audio.o gpu.o
 SHADERS = sky.vert.spv sky.frag.spv ui.vert.spv ui.frag.spv
 .PHONY: all check clean
 all: starfall$(EXT)
 starfall$(EXT): $(OBJ) libsim.a $(SHADERS) Pilot.otf
 	$(CC) $(LDFLAGS) $(OBJ) libsim.a $(LDLIBS) -o $@
+ship.o: hull_detail.inc
 %.o: %.c $(wildcard *.h)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c $< -o $@
 libsim.a: sim.rs

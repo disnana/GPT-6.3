@@ -359,7 +359,7 @@ static void boss_overlay(const Game *g, const battleState *b) {
     float x, y, z;
     bool seen = project(g, u->pos, &x, &y, &z);
     if (seen && z > 15) {
-        float r = fminf(130, 26 * 730 / z);
+        float r = fminf(130, 26 * g->focal / z);
         // Keep the central silhouette visible under a moving crown of phase armor.
         if (!b->type) {
             ring(x, y, r * .89f, 2, tint);
@@ -399,7 +399,7 @@ static void boss_overlay(const Game *g, const battleState *b) {
     if (b->warning > 0 || b->flash > 0) {
         float mx, my, mz;
         if (project(g, b->mark, &mx, &my, &mz)) {
-            float radius = fminf(310, (b->type == 2 ? 65 : 24) * 730 / mz);
+            float radius = fminf(310, (b->type == 2 ? 65 : 24) * g->focal / mz);
             if (b->flash > 0)
                 glow(mx, my, radius * 1.5f, 0xff632180);
             ring(mx, my, radius, 3, FIRE);
@@ -420,7 +420,7 @@ static void gates(const Game *g, const battleState *b, int mission) {
         float x, y, z;
         if (!project(g, p, &x, &y, &z) || z < 16)
             continue;
-        float radius = fminf(460, 36 * 730 / z);
+        float radius = fminf(460, 36 * g->focal / z);
         Color c = i == first ? GOLD : 0x89eee78au;
         ring(x, y, radius, 2, c);
         for (int j = 0; j < 8; j++) {

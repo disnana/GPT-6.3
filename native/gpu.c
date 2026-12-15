@@ -54,7 +54,11 @@ static struct {
     VkImage msaa;
     VkImageView msaa_view;
     VkDeviceMemory msaa_mem;
-    VkPipeline sky, ui;
+    VkImage depth;
+    VkImageView depth_view;
+    VkDeviceMemory depth_mem;
+    VkFormat depth_format;
+    VkPipeline sky, ui, mesh;
     VkSwapchainKHR swap;
     VkSurfaceFormatKHR format;
     VkExtent2D size;
@@ -282,7 +286,7 @@ static VkShaderModule shader(const char *path) {
     SDL_free(src);
     return result == VK_SUCCESS ? m : VK_NULL_HANDLE;
 }
-static bool pipeline(bool ui, VkPipeline *out) {
+static bool pipeline(bool ui, bool depth, VkPipeline *out) {
     VkShaderModule vert = shader(ui ? "ui.vert.spv" : "sky.vert.spv");
     if (!vert)
         return false;
@@ -313,6 +317,9 @@ static bool pipeline(bool ui, VkPipeline *out) {
                                                  .lineWidth = 1.f};
     VkPipelineMultisampleStateCreateInfo ms = {INFO(PIPELINE_MULTISAMPLE_STATE_CREATE_INFO),
                                                .rasterizationSamples = r.samples};
+    VkPipelineDepthStencilStateCreateInfo ds = {INFO(PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO),
+                                                .depthTestEnable = depth, .depthWriteEnable = depth,
+                                                .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL};
     VkPipelineColorBlendAttachmentState att = {.blendEnable = ui,
                                                .colorWriteMask = 15,
                                                .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
@@ -332,6 +339,7 @@ static bool pipeline(bool ui, VkPipeline *out) {
                                          .pViewportState = &vp,
                                          .pRasterizationState = &rs,
                                          .pMultisampleState = &ms,
+                                         .pDepthStencilState = &ds,
                                          .pColorBlendState = &cb,
                                          .pDynamicState = &dynamic,
                                          .layout = r.layout,
@@ -342,7 +350,13 @@ static bool pipeline(bool ui, VkPipeline *out) {
     VK_OK(result);
     return true;
 }
-static void drop_msaa(void) {
+static void drop_attachments(void) {
+    vkDestroyImageView(r.dev, r.depth_view, NULL);
+    vkDestroyImage(r.dev, r.depth, NULL);
+    vkFreeMemory(r.dev, r.depth_mem, NULL);
+    r.depth_view = VK_NULL_HANDLE;
+    r.depth = VK_NULL_HANDLE;
+    r.depth_mem = VK_NULL_HANDLE;
     vkDestroyImageView(r.dev, r.msaa_view, NULL);
     vkDestroyImage(r.dev, r.msaa, NULL);
     vkFreeMemory(r.dev, r.msaa_mem, NULL);
@@ -380,7 +394,44 @@ static bool make_msaa(VkSampleCountFlagBits samples) {
     VK_OK(vkBindImageMemory(r.dev, r.msaa, r.msaa_mem, 0));
     return view(r.msaa, r.format.format, &r.msaa_view);
 }
+// Depth and color must agree on their sample count. Prefer float depth,
+// falling back to the widely supported 16-bit format before reducing AA.
+static bool make_depth(VkSampleCountFlagBits samples) {
+    const VkFormat formats[] = {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM};
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(r.gpu, &props);
+    if (!(props.limits.framebufferDepthSampleCounts & samples))
+        return false;
+    for (size_t i = 0; i < SDL_arraysize(formats); i++) {
+        VkImageFormatProperties cap;
+        if (vkGetPhysicalDeviceImageFormatProperties(r.gpu, formats[i], VK_IMAGE_TYPE_2D,
+                                                     VK_IMAGE_TILING_OPTIMAL, usage, 0, &cap) != VK_SUCCESS ||
+            !(cap.sampleCounts & samples) || r.size.width > cap.maxExtent.width ||
+            r.size.height > cap.maxExtent.height)
+            continue;
+        VkImageCreateInfo im = {INFO(IMAGE_CREATE_INFO), .imageType = VK_IMAGE_TYPE_2D,
+                                .format = formats[i],    .extent = {r.size.width, r.size.height, 1},
+                                .mipLevels = 1,          .arrayLayers = 1,
+                                .samples = samples,      .usage = usage};
+        VK_OK(vkCreateImage(r.dev, &im, NULL, &r.depth));
+        VkMemoryRequirements req;
+        vkGetImageMemoryRequirements(r.dev, r.depth, &req);
+        if (!memory(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &r.depth_mem))
+            return false;
+        VK_OK(vkBindImageMemory(r.dev, r.depth, r.depth_mem, 0));
+        VkImageViewCreateInfo v = {INFO(IMAGE_VIEW_CREATE_INFO), .image = r.depth,
+                                   .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = formats[i],
+                                   .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1}};
+        VK_OK(vkCreateImageView(r.dev, &v, NULL, &r.depth_view));
+        r.depth_format = formats[i];
+        return true;
+    }
+    return false;
+}
 static void drop_pass(void) {
+    vkDestroyPipeline(r.dev, r.mesh, NULL);
+    r.mesh = VK_NULL_HANDLE;
     vkDestroyPipeline(r.dev, r.ui, NULL);
     vkDestroyPipeline(r.dev, r.sky, NULL);
     vkDestroyRenderPass(r.dev, r.pass, NULL);
@@ -398,32 +449,43 @@ static bool make_pass(void) {
                                    .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
                                    .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
                                    .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-    VkAttachmentDescription attachments[] = {att, att};
+    VkAttachmentDescription attachments[] = {att, att, att};
+    attachments[1].format = r.depth_format;
+    attachments[1].samples = r.samples;
+    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     if (resolve) {
         attachments[0].samples = r.samples;
         attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     }
     VkAttachmentReference ref = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-    VkAttachmentReference dst = {1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference dst = {2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference depth = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sub = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
                                 .colorAttachmentCount = 1,
                                 .pColorAttachments = &ref,
+                                .pDepthStencilAttachment = &depth,
                                 .pResolveAttachments = resolve ? &dst : NULL};
+    VkPipelineStageFlags stages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                  VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                                  VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     VkSubpassDependency dep = {.srcSubpass = VK_SUBPASS_EXTERNAL,
                                .dstSubpass = 0,
-                               .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+                               .srcStageMask = stages,
+                               .dstStageMask = stages,
+                               .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                                                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT};
     VkRenderPassCreateInfo ci = {INFO(RENDER_PASS_CREATE_INFO),
-                                 .attachmentCount = resolve ? 2 : 1,
+                                 .attachmentCount = resolve ? 3 : 2,
                                  .pAttachments = attachments,
                                  .subpassCount = 1,
                                  .pSubpasses = &sub,
                                  .dependencyCount = 1,
                                  .pDependencies = &dep};
     VK_OK(vkCreateRenderPass(r.dev, &ci, NULL, &r.pass));
-    return pipeline(false, &r.sky) && pipeline(true, &r.ui);
+    return pipeline(false, false, &r.sky) && pipeline(true, false, &r.ui) && pipeline(true, true, &r.mesh);
 }
 static void drop_targets(void) {
     for (uint32_t i = 0; i < r.n; i++) {
@@ -436,7 +498,7 @@ static void drop_targets(void) {
     r.n = 0;
     vkDestroySwapchainKHR(r.dev, r.swap, NULL);
     r.swap = VK_NULL_HANDLE;
-    drop_msaa();
+    drop_attachments();
     drop_stream(&r.capture);
 }
 static bool resize(int w, int h) {
@@ -475,12 +537,15 @@ static bool resize(int w, int h) {
             return false;
     }
     VkSampleCountFlagBits samples = r.force_single ? VK_SAMPLE_COUNT_1_BIT : r.requested;
-    while (samples != VK_SAMPLE_COUNT_1_BIT && !make_msaa(samples)) {
-        drop_msaa();
+    VkFormat previous_depth = r.depth_format;
+    while ((samples != VK_SAMPLE_COUNT_1_BIT && !make_msaa(samples)) || !make_depth(samples)) {
+        drop_attachments();
+        if (samples == VK_SAMPLE_COUNT_1_BIT)
+            return false;
         samples = samples == VK_SAMPLE_COUNT_4_BIT ? VK_SAMPLE_COUNT_2_BIT : VK_SAMPLE_COUNT_1_BIT;
     }
     bool resolve = samples != VK_SAMPLE_COUNT_1_BIT;
-    if (samples != r.samples) {
+    if (samples != r.samples || r.depth_format != previous_depth) {
         drop_pass();
         r.samples = samples;
         if (!make_pass())
@@ -542,11 +607,11 @@ static bool resize(int w, int h) {
         VK_OK(vkCreateSemaphore(r.dev, &si, NULL, &t->ready));
         if (!view(t->image, r.format.format, &t->view))
             return false;
-        VkImageView views[] = {r.msaa_view, t->view};
+        VkImageView views[] = {resolve ? r.msaa_view : t->view, r.depth_view, t->view};
         VkFramebufferCreateInfo fb = {INFO(FRAMEBUFFER_CREATE_INFO),
                                       .renderPass = r.pass,
-                                      .attachmentCount = resolve ? 2 : 1,
-                                      .pAttachments = resolve ? views : &t->view,
+                                      .attachmentCount = resolve ? 3 : 2,
+                                      .pAttachments = views,
                                       .width = size.width,
                                       .height = size.height,
                                       .layers = 1};
@@ -635,10 +700,10 @@ bool gpu_frame(const Vertex *v, int count, Sky sky, const char *ppm) {
     VkCommandBufferBeginInfo begin = {INFO(COMMAND_BUFFER_BEGIN_INFO),
                                       .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     VK_OK(vkBeginCommandBuffer(r.cmd, &begin));
-    VkClearValue black = {.color = {{0, 0, 0, 1}}};
+    VkClearValue clears[] = {{.color = {{0, 0, 0, 1}}}, {.depthStencil = {1.f, 0}}};
     VkRenderPassBeginInfo pass = {INFO(RENDER_PASS_BEGIN_INFO), .renderPass = r.pass,
                                   .framebuffer = t->fb,         .renderArea = {{0, 0}, r.size},
-                                  .clearValueCount = 1,         .pClearValues = &black};
+                                  .clearValueCount = 2,         .pClearValues = clears};
     vkCmdBeginRenderPass(r.cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     float scale = SDL_min(r.size.width / 1600.f, r.size.height / 900.f);
     VkViewport vp = {(r.size.width - 1600.f * scale) * .5f,
@@ -656,10 +721,27 @@ bool gpu_frame(const Vertex *v, int count, Sky sky, const char *ppm) {
     vkCmdDraw(r.cmd, 3, 1, 0, 0);
     if (count) {
         VkDeviceSize offset = 0;
-        vkCmdBindPipeline(r.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.ui);
         vkCmdBindVertexBuffers(r.cmd, 0, 1, &r.vertices.buf, &offset);
         vkCmdBindDescriptorSets(r.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.layout, 0, 1, &r.set, 0, NULL);
-        vkCmdDraw(r.cmd, count, 1, 0, 0);
+        // UI sits in submission order, but only mesh spans update depth.
+        // Keep the depth buffer intact across UI gaps and adjacent meshes.
+        int first = 0;
+        for (int i = 0; i < mesh_count && i < MAX_MESHES; i++) {
+            MeshRun run = meshes[i];
+            if (run.first < first || run.count <= 0 || run.first > count - run.count)
+                continue;
+            if (run.first > first) {
+                vkCmdBindPipeline(r.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.ui);
+                vkCmdDraw(r.cmd, run.first - first, 1, first, 0);
+            }
+            vkCmdBindPipeline(r.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.mesh);
+            vkCmdDraw(r.cmd, run.count, 1, run.first, 0);
+            first = run.first + run.count;
+        }
+        if (first < count) {
+            vkCmdBindPipeline(r.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r.ui);
+            vkCmdDraw(r.cmd, count - first, 1, first, 0);
+        }
     }
     vkCmdEndRenderPass(r.cmd);
     if (ppm) {

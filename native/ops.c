@@ -18,13 +18,15 @@ void open_ops(App *a, int op) {
 }
 void start_sortie(App *a, int mission) {
     a->op = 0;
-    a->cinematic = false;
+    a->cinematic = a->walk.active = a->free_look = false;
     a->nav = 0;
     a->spool = 0;
     a->notice_until = 0;
+    memset(a->lod, 0, sizeof a->lod);
     a->mission = mission;
     start_game(&a->g, a->p.model, mission);
     a->g.drive = a->p.drive;
+    a->g.realistic = a->p.realistic;
     a->g.reactor = a->p.reactor;
     a->g.difficulty = a->p.level;
     memcpy(a->g.gear, a->p.gear, sizeof a->p.gear);
@@ -116,7 +118,15 @@ void operation_screen(App *a) {
 }
 void simulate(App *a, Input in, float dt) {
     Game *g = &a->g;
+    if (g->realistic && in.brake == 1) {
+        a->nav = 0;
+        g->assist = 0;
+        a->spool = 0;
+        if (g->hyper > 0)
+            ftl_key(a);
+    }
     if (a->nav) {
+        in.brake = 2;
         g->assist = 0;
         g->inertia = 0;
         in.track = 0;

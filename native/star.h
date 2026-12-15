@@ -6,10 +6,17 @@ typedef struct {
     float x, y, u, v;
     uint32_t rgba;
 } Vertex; // screen px 1600x900 top left. memory R G B A. UV negative x = solid, otherwise atlas red coverage
+#define MAX_MESHES 1024
+typedef struct {
+    int first, count;
+} MeshRun;
+extern int mesh_count;
+extern MeshRun meshes[MAX_MESHES];
+extern bool detailed;
 #define MAX_VERTS 524288
 #define ATLAS 2048
 typedef struct {
-    float time, yaw, pitch, scene, quality, glow, bank;
+    float time, yaw, pitch, scene, quality, glow, bank, focal, realistic, eyeX, eyeZ, headYaw, headPitch;
 } Sky; // scene 0 menu, 1 flight
 bool gpu_init(SDL_Window *w, const uint8_t *atlas);
 bool gpu_frame(const Vertex *v, int count, Sky sky, const char *ppm); // optional screenshot
@@ -62,13 +69,15 @@ typedef struct {
     int bolt_count;
     float guard_cd[256];
     float bank, armor;
-    int drive;
+    int drive, realistic;
+    float focal;
 } Game; // hp,shield,energy,boost,heat 0..100, shot/hurt fraction 0..1. status 0 live 1 win 2 lost. forward +Z
         // right +X up +Y
 typedef struct {
     float turn, lift, throttle, strafe;
     int fire, boost, track, action;
     float climb, bank;
+    int brake;
 } Input; // axes -1..1; action 1 target 2 assist 3 power 4 hyper 5 formation 6 warp 7 transfer 8 drift 9 skill
          // 10 order 11 pivot 12 dash left 13 right
 void start_game(Game *g, int model, int mission);

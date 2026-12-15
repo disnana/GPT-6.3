@@ -2,6 +2,9 @@
 #include <math.h>
 #include <stdlib.h>
 
+bool detailed;
+int mesh_count;
+MeshRun meshes[MAX_MESHES];
 // Model axes: starboard, dorsal, bow. Orthographic dock and chase cameras.
 typedef struct {
     Vec p[4];
@@ -25,8 +28,9 @@ static Vec cross(Vec a, Vec b) {
 static Vec project_ship(Hull *h, Vec a) {
     float x = a.x * h->cr - a.y * h->sr, y = a.x * h->sr + a.y * h->cr;
     float z = a.z * h->cy - x * h->sy;
-    return v(h->x + h->k * (x * h->cy + a.z * h->sy), h->y - h->k * (y * h->cp + z * h->sp),
-             z * h->cp - y * h->sp);
+    float depth = z * h->cp - y * h->sp;
+    float scale = detailed ? h->k * 260.f / (260.f + depth) : h->k;
+    return v(h->x + scale * (x * h->cy + a.z * h->sy), h->y - scale * (y * h->cp + z * h->sp), depth);
 }
 static unsigned channel(unsigned c, float f) { return (unsigned)fminf(255, (c & 255) * f); }
 static Color lit(Color c, float t) {
@@ -42,6 +46,32 @@ static void face(Hull *h, Vec a, Vec b, Vec c, Vec d, Color color, int seam) {
     if (m < .0001f)
         return;
     Vec p = project_ship(h, a), q = project_ship(h, b), r = project_ship(h, c), s = project_ship(h, d);
+    if (detailed) {
+        if (used > MAX_VERTS - 6)
+            return;
+        if (!mesh_count || meshes[mesh_count - 1].first + meshes[mesh_count - 1].count != used) {
+            if (mesh_count >= MAX_MESHES)
+                return;
+            meshes[mesh_count++] = (MeshRun){used, 0};
+        }
+        Vec points[] = {p, q, r, s};
+        float rx = n.x * h->cr - n.y * h->sr, ry = n.x * h->sr + n.y * h->cr;
+        float rz = n.z * h->cy - rx * h->sy;
+        float scale = (rz * h->cp - ry * h->sp) > 0 ? -1 / m : 1 / m;
+        float nx = (rx * h->cy + n.z * h->sy) * scale;
+        float ny = (ry * h->cp + rz * h->sp) * scale;
+        int packed = (int)roundf((nx + 1) * 511.5f) + 1024 * (int)roundf((ny + 1) * 511.5f);
+        if (color == ice)
+            color = 0x84fafffe;
+        for (int i = 0; i < 6; i++) {
+            int j = (int[]){0, 1, 2, 0, 2, 3}[i];
+            Vec t = points[j];
+            batch[used++] = (Vertex){t.x, t.y, -2.f - (260.f + t.z) / h->k, packed + (seam ? j : 4) * 1048576,
+                                     SDL_SwapBE32(color)};
+        }
+        meshes[mesh_count - 1].count += 6;
+        return;
+    }
     float sign = ((q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x)) > 0 ? 1 : -1;
     float key = sign * (.33f * n.x + .78f * n.y + .48f * n.z) / m;
     float brightness = .55f + .61f * key;
@@ -57,6 +87,8 @@ static int compare(const void *a, const void *b) {
     return (d > 0) - (d < 0);
 }
 static void flush(Hull *h) {
+    if (detailed)
+        return;
     qsort(h->faces, h->n, sizeof(Plate), compare);
     for (int i = 0; i < h->n; i++) {
         Plate *f = h->faces + i;
@@ -239,11 +271,13 @@ static void center_body(Hull *h, float thrust, float t) {
     }
     turbine(h, 0, -36, thrust, t);
 }
+#include "hull_detail.inc"
 void ship(float x, float y, float span, float yaw, float pitch, float roll, int model, float thrust,
           float time) {
     // IDs 7..11 are allied variants of the five flyable hulls.
     // Bit 4 forces the projected silhouette for crowded battle scenes.
     bool compact = (model & 16) != 0;
+    bool full = model & 32, medium = model & 64;
     model &= 15;
     bool ally = model >= 7;
     if (ally)
@@ -268,7 +302,7 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
         h.paint = 0xffdb57ff;
     if (ally)
         h.paint = (Color[]){0x45cbefff, 0x68efe2ff, 0x4698ffff, 0, 0, 0x9890ffff, 0xa1eeaeff}[model];
-    if (span < 48 || compact) {
+    if ((span < 48 && !full && !medium) || compact) {
         // A few projected facets without a depth sort or per-panel seams.
         float aft = model == 3 || model == 5 ? 9 : model == 6 ? -51 : -32;
         float width = model == 1 ? 39 : 49;
@@ -284,7 +318,7 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
             glow(stern.x, stern.y, h.k * 21, model == 3 ? 0xff5325ff : 0x4ceaffff);
         return;
     }
-    if (span < 110) {
+    if (medium || (!full && span < 110)) {
         // Distant contacts retain a faceted hull, silhouette and engine signature.
         for (int i = -1; i <= 1; i += 2) {
             float aft = model == 3 || model == 5 ? 10 : model == 6 ? -51 : -34;
@@ -306,4 +340,6 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
     engine(&h, far, thrust, time);
     center_body(&h, thrust, time);
     engine(&h, -far, thrust, time);
+    if (detailed && span >= 220)
+        hull_detail(&h);
 }

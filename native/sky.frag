@@ -1,7 +1,11 @@
 #version 450
 layout(location=0) in vec2 uv;
 layout(location=0) out vec4 outColor;
-layout(push_constant) uniform Sky { float time,yaw,pitch,scene,quality,glow,bank; } pc;
+layout(push_constant) uniform Sky { float time,yaw,pitch,scene,quality,glow,bank,focal,realistic; } pc;
+
+// Uniform for the entire frame. Every optional layer first fades from zero;
+// work can then be skipped at zero weight without a brightness discontinuity.
+float medium=0., high=0., detail=0.;
 
 // A repeating 2D lattice. Rotate the domain between octaves to hide axes.
 vec3 hash(vec2 p) {
@@ -18,17 +22,25 @@ float field(vec2 p) {
     x=fract(x*(x+x));
     return mix(mix(x.x,x.y,f.x),mix(x.z,x.w,f.x),f.y);
 }
-float clouds(vec2 p) {
+float clouds(vec2 p, out float coarse) {
     const mat2 spin=mat2(1.61,1.29,-1.29,1.61);
     float h=field(p)*.51;
     p=spin*p; h+=field(p)*.26;
     // Replace omitted octaves by their mean. Broad land and cloud masses
     // survive a detail change without regenerating the planet.
-    if(pc.quality<.5) return h+.115;
+    coarse=h+.115;
+    if(medium==0.) return h+.115;
     p=spin*p; h+=field(p)*.13;
-    if(pc.quality<1.5) return h+.05;
+    if(medium==1. && high==0.) return h+.05;
+    if(high==0.) return mix(coarse,h+.05,medium);
+    float mid=h+.05;
     p=spin*p; h+=field(p)*.066;
-    return h+.034*field(spin*p);
+    if(detail==0.) return mix(mid,h+.017,high);
+    return mix(mid,mix(h+.017,h+.034*field(spin*p),detail),high);
+}
+float clouds(vec2 p) {
+    float coarse;
+    return clouds(p,coarse);
 }
 
 vec3 sparks(vec2 p,float size,float rarity) {
@@ -37,24 +49,113 @@ vec3 sparks(vec2 p,float size,float rarity) {
     float intensity=smoothstep(rarity,1.,r.z);
     float d=dot(v,v);
     float core=exp(-d);
-    float spikes=pc.quality<.5 ? 0. : pc.glow*exp(-abs(v.x*v.y)*4.-d*.07);
+    float spikes=medium==0. ? 0. : medium*pc.glow*exp(-abs(v.x*v.y)*4.-d*.07);
     return mix(vec3(.52,.72,1.),vec3(1.,.82,.65),r.x)*
            intensity*(core+spikes*.24*intensity);
 }
 
-vec3 star_chart(vec2 a,float band) {
+// Filter each stellar core in angular space. As the camera zooms out,
+// spread its light over a whole pixel instead of losing it between samples.
+vec3 stellar(vec2 p,float footprint,float cutoff) {
+    vec3 seed=hash(floor(p));
+    vec2 offset=fract(p)-.2-.6*seed.xy;
+    float magnitude=smoothstep(cutoff,1.,seed.z);
+    float radius=.023+.033*magnitude*magnitude;
+    float variance=radius*radius+.68*footprint*footprint;
+    float energy=radius*radius/variance;
+    float d=dot(offset,offset)/variance;
+    vec3 tint=mix(vec3(.73,.86,1.),vec3(1.,.87,.71),seed.x);
+    return tint*energy*magnitude*(exp(-d)+pc.glow*.082*exp(-.14*d));
+}
+vec3 starlight(vec2 a,float band,float pixel) {
+    vec3 s=stellar(a*36.,36.*pixel,.85);
+    if(medium>0.) s+=medium*.55*stellar(a*68.,68.*pixel,.86-.19*band);
+    if(high>0.) s+=high*1.27*stellar(a*17.,17.*pixel,.93);
+    return s;
+}
+
+// A narrow crescent. Forward scattering warms the terminator through the
+// long air path; a rough water surface reflects sunlight through cloud gaps.
+vec3 coast(vec3 n) {
+    const vec3 lightDir=normalize(vec3(-.48,-.89,-.52));
+    vec2 p=n.xy*1.64/(1.+n.z)+vec2(.35,-.14);
+    p.x+=pc.time*.00054;
+    float rough=field(p*155.);
+    float landform=clouds(7.*p+1.7)+.037*(rough-.5);
+    float shelf=smoothstep(.46,.56,landform);
+    float land=smoothstep(.536,.551,landform);
+    vec3 oceanColor=mix(vec3(.012,.078,.17),vec3(.085,.385,.444),shelf*shelf);
+    vec3 continent=mix(vec3(.115,.20,.127),vec3(.43,.35,.25),smoothstep(.5,.8,landform));
+    vec3 ground=mix(oceanColor,continent*(.64+.43*rough),land);
+    vec2 air=p*10.+vec2(pc.time*.007,0.);
+    // Use invariant large-scale weather for advection; changing detail
+    // must not move fine clouds across the surface.
+    float wind;
+    float weather=clouds(air*.86,wind);
+    air+=vec2(-1.,.74)*(wind-.5)*1.63;
+    float billows=clouds(air*3.5);
+    float cirrus=.5;
+    float wisps=smoothstep(.28,1.,pc.quality);
+    if(wisps>0.) cirrus=mix(.5,clouds(air*8.8),wisps*smoothstep(.14,.62,n.z));
+    float vapor=.39*weather+.38*billows+.23*cirrus;
+    float cover=smoothstep(.456,.68,vapor);
+    float incidence=dot(n,lightDir);
+    float light=smoothstep(-.09,.65,incidence);
+    float sunset=smoothstep(-.08,.14,incidence);
+    vec3 daylight=mix(vec3(1.,.46,.18),vec3(1.,.98,.967),sunset);
+    float halfAngle=max(dot(n,normalize(lightDir+vec3(0.,0.,1.))),0.);
+    float glint=pow(halfAngle,115.)*(.72+.58*rough);
+    ground+=vec3(1.,.87,.67)*glint*(1.-land);
+    vec3 skyCloud=vec3(.91,.963,1.)*(.39+.51*billows+.36*cirrus);
+    vec3 surface=mix(ground*(1.-.36*cover),skyCloud,cover);
+    vec3 scatter=vec3(.044,.217,.50)*(1.-n.z)*(1.-n.z);
+    float city=0.;
+    if(high>0.)
+        city=high*smoothstep(.76,.95,rough)*smoothstep(.55,.66,field(p*47.))*land*(1.-cover);
+    vec3 night=vec3(.93,.54,.22)*city*(1.-light)+surface*.032;
+    return (surface+scatter)*daylight*sqrt(light)+night;
+}
+
+// Intersect a tilted equatorial sheet. Reject points behind the projected
+// sphere and dim those in the planet's cylindrical shadow.
+vec3 ringSystem(vec3 ray,vec3 axis,vec3 base,float edge,float pixel) {
+    const vec3 pole=normalize(vec3(.32,1.,-.12));
+    float denom=dot(pole,ray);
+    if(abs(denom)<.001) return base;
+    float t=dot(pole,axis)/denom;
+    if(t<0. || (edge<0. && t>dot(axis,ray))) return base;
+    vec3 p=(t*ray-axis)/.445;
+    float r=length(p);
+    if(r<1.16 || r>2.19) return base;
+    float footprint=pixel*t/(abs(denom)*.445);
+    float fine=1.-smoothstep(.009,.05,footprint);
+    float gaps=smoothstep(.014,.032,abs(r-1.74))*mix(1.,smoothstep(.003,.011,abs(r-2.04)),fine);
+    float dust=.51+.35*field(vec2(r*22.,.49));
+    if(medium>0.) dust+=medium*(.06+fine*(.10*sin(115.*r)+.12*(field(vec2(r*109.,.34))-.5)));
+    float alpha=gaps*dust*smoothstep(1.16,1.47,r)*(1.-smoothstep(2.03,2.19,r));
+    vec3 sun=normalize(vec3(-.74,.21,.72));
+    float shadow=length(p-sun*min(0.,dot(sun,p)));
+    vec3 warm=mix(vec3(.55,.43,.31),vec3(.98,.92,.83),dust);
+    return mix(base,warm*(.18+.75*smoothstep(.96,1.04,shadow)),alpha);
+}
+
+vec3 star_chart(vec2 a,float band,float pixel) {
+    if(pc.realistic>.5) return starlight(a,band,pixel);
     vec3 stars=sparks(a*23.,23.,.87)*1.12;
-    if(pc.quality<.5) return stars;
-    stars+=sparks(a*82.,14.,.78)*(.39+.52*band);
-    if(pc.quality>1.5) stars+=sparks(a*8.,39.,.82)*1.65;
+    if(medium==0.) return stars;
+    stars+=medium*sparks(a*82.,14.,.78)*(.39+.52*band);
+    if(high>0.) stars+=high*sparks(a*8.,39.,.82)*1.65;
     return stars;
 }
 
-vec3 galaxy(vec3 d) {
+vec3 galaxy(vec3 d,float pixel) {
     vec2 p=vec2(d.x+.41*d.z,d.y-.23*d.z);
     float lanes=d.y-.47*d.x-.067*d.z;
-    float dust=clouds(p*4.8+4.);
-    float gas=pc.quality<.5 ? field(p*13.+dust*.83) : clouds(p*13.+dust*.83);
+    float coarse;
+    float dust=clouds(p*4.8+4.,coarse);
+    vec2 q=p*13.+(pc.realistic>.5?coarse:dust)*.83;
+    float gas=field(q);
+    if(medium>0.) gas=mix(gas,clouds(q),medium);
     float w=abs(lanes+.59*(dust-.5)+.13*(gas-.5));
     float band=exp(-w*6.5);
     float knots=smoothstep(.22,.83,gas);
@@ -62,13 +163,15 @@ vec3 galaxy(vec3 d) {
     vec3 sky=vec3(.008,.017,.043);
     sky+=ink*(band+.07)*knots*(.31+dust);
     sky+=vec3(.23,.37,.55)*exp(-w*25.)*knots*knots;
+    if(pc.realistic>.5)
+        sky=mix(sky,vec3(dot(sky,vec3(.27,.58,.15))),.54)*vec3(.47,.51,.57);
     // Integral star cells close at the longitude seam; blend to a polar chart.
     float pole=smoothstep(.79,.91,abs(d.y));
     if(pole<1.) {
         vec2 a=vec2(atan(d.x,d.z)*.95492966,asin(d.y));
-        sky+=(1.-pole)*star_chart(a,band);
+        sky+=(1.-pole)*star_chart(a,band,pixel);
     }
-    if(pole>0.) sky+=pole*star_chart(d.xz+sign(d.y)*12.,band);
+    if(pole>0.) sky+=pole*star_chart(d.xz+sign(d.y)*12.,band,pixel);
     return sky;
 }
 
@@ -87,7 +190,7 @@ vec3 ocean(vec3 n) {
     float swirl=clouds(air*.67);
     air+=vec2(swirl,-swirl)*2.7;
     float haze=clouds(air*3.);
-    float wisp=pc.quality<.5 ? .5 : mix(.5,clouds(air*12.),smoothstep(.08,.45,n.z));
+    float wisp=medium==0. ? .5 : mix(.5,clouds(air*12.),medium*smoothstep(.08,.45,n.z));
     float cloud=smoothstep(.41,.72,.41*swirl+.36*haze+.23*wisp);
     surface=mix(surface,vec3(.65,.79,.89)*(.44+wisp),cloud);
     float sun=dot(n,normalize(vec3(-.45,-.82,-.49)));
@@ -117,9 +220,16 @@ vec3 moon(vec2 p) {
 }
 
 void main() {
+    medium=smoothstep(0.,1.,pc.quality);
+    high=smoothstep(1.,2.,pc.quality);
+    detail=smoothstep(1.35,2.,pc.quality);
     bool menu=pc.scene<.5;
     vec2 screen=(uv-.5)*vec2(1600.,900.);
-    vec3 ray=normalize(vec3(screen.x,-screen.y,730.));
+    bool natural=pc.realistic>.5;
+    bool ringed=natural && pc.scene>1.5 && pc.scene<2.5;
+    bool eclipsed=natural && pc.scene>2.5;
+    vec3 ray=normalize(vec3(screen.x,-screen.y,pc.focal));
+    float pixel=length(dFdy(ray));
     if(!menu) {
         float c=cos(pc.bank),s=sin(pc.bank);
         ray.xy=mat2(c,s,-s,c)*ray.xy;
@@ -132,13 +242,18 @@ void main() {
     vec2 world=(p-vec2(1710.,1130.))/1130.;
     vec2 lunar=(p-vec2(693.,192.))/53.;
     vec2 light=(p-vec2(1161.,135.))/900.;
+    vec3 axis=ringed?normalize(vec3(.78,-.32,1.)):normalize(vec3(.83,-.87,.43));
+    if(eclipsed) axis=normalize(vec3(.49,-.078,1.));
     if(!menu) {
-        const vec3 axis=normalize(vec3(.83,-.87,.43));
         vec3 right=normalize(cross(vec3(0.,1.,0.),axis));
         vec3 down=cross(right,axis);
-        world=dot(ray,axis)>0.?vec2(dot(ray,right),dot(ray,down))/.87:vec2(3.);
+        world=dot(ray,axis)>0.?vec2(dot(ray,right),dot(ray,down))/(ringed?.445:(eclipsed?.452:.87)):vec2(3.);
         lunar=ray.z>0.?(ray.xy*vec2(1.,-1.)-vec2(-.23,-.36))/.062:vec2(3.);
-        vec3 sun=normalize(vec3(.73,.31,.83));
+        vec3 sun=ringed?normalize(vec3(-.74,.21,.72)):normalize(vec3(.73,.31,.83));
+        if(eclipsed) {
+            // Just behind the northwest limb, a grazing sunrise.
+            sun=normalize(axis*sqrt(1.-.45*.45)-(.8*right+.6*down)*.45);
+        }
         vec3 delta=ray-sun;
         light=vec2(length(delta.xz),delta.y);
     }
@@ -150,28 +265,51 @@ void main() {
             float terrain=clouds(n.xy*12.+n.z);
             col=vec3(.034,.016,.09)+terrain*vec3(.054,.037,.10);
         } else if(pc.scene>1.5) col=giant(n);
-        else col=ocean(n);
+        else col=natural?coast(n):ocean(n);
     } else if(dot(lunar,lunar)<1.) {
         col=moon(lunar);
     } else {
-        col=galaxy(ray);
+        col=galaxy(ray,pixel);
     }
     // Keep the sun disc and the physical atmosphere visible at zero bloom.
     float halo=.36+.64*pc.glow;
     float height=abs(edge);
-    if(pc.scene>2.5) {
-        col*=vec3(1.45,.86,1.18);
-        float rays=pc.quality<.5 ? .5 : field(vec2(atan(world.y,world.x+.000001)*18.,height*2.));
-        col+=vec3(.51,.086,.92)*halo*exp(-height*27.)*(1.+rays*rays);
-    } else if(pc.scene>1.5) {
-        if(edge>=0.) col=col.bgr*vec3(1.12,.81,.87);
-        col+=vec3(.95,.33,.064)*halo*exp(-height*36.);
-    } else col+=vec3(.045,.31,.69)*halo*exp(-height*36.);
-    col+=vec3(.36,.76,1.)*exp(-height*253.);
-    col+=vec3(.61,.85,1.)*pc.glow*exp(-height*810.);
-    float dist=length(light);
-    col+=vec3(1.,.83,.54)*(.011*pc.glow/(dist+.001)+2.*exp(-dist*78.));
-    col+=vec3(.57,.82,1.)*pc.glow*exp(-abs(light.y)*560.-dist*8.);
+    if(natural) {
+        float phase=smoothstep(-.3,.9,dot(world,vec2(-.48,-.89)));
+        vec3 haze=vec3(.13,.42,.91);
+        if(ringed) haze=vec3(.97,.61,.32);
+        if(pc.scene>2.5) {
+            haze=vec3(.44,.21,.87);
+            phase=1.;
+        }
+        // Rayleigh blue halo under a thin, nearly white aerosol layer.
+        col+=haze*(.047+.52*phase)*exp(-height*64.)*halo;
+        col+=mix(haze,vec3(1.),.48)*(.15+.67*phase)*exp(-height*335.);
+        if(ringed) col=ringSystem(ray,axis,col,edge,pixel);
+        float separation=length(light);
+        vec3 sunlight=vec3(1.,.91,.76);
+        float visible=eclipsed?smoothstep(-pixel,pixel,edge*.452):1.;
+        if(eclipsed && edge>0. && edge<.8) {
+            float rays=medium==0. ? .5 : mix(.5,clouds(normalize(world)*8.+edge*.48),medium);
+            col+=vec3(.34,.22,.57)*exp(-edge*10.)*(.25+1.7*rays*rays)*halo;
+        }
+        col+=sunlight*(1.-smoothstep(.010,.012,separation))*visible;
+        col+=sunlight*pc.glow*mix(.31,1.,visible)*(.72*exp(-separation*61.)+.12*exp(-separation*12.));
+    } else {
+        if(pc.scene>2.5) {
+            col*=vec3(1.45,.86,1.18);
+            float rays=medium==0. ? .5 : mix(.5,field(vec2(atan(world.y,world.x+.000001)*18.,height*2.)),medium);
+            col+=vec3(.51,.086,.92)*halo*exp(-height*27.)*(1.+rays*rays);
+        } else if(pc.scene>1.5) {
+            if(edge>=0.) col=col.bgr*vec3(1.12,.81,.87);
+            col+=vec3(.95,.33,.064)*halo*exp(-height*36.);
+        } else col+=vec3(.045,.31,.69)*halo*exp(-height*36.);
+        col+=vec3(.36,.76,1.)*exp(-height*253.);
+        col+=vec3(.61,.85,1.)*pc.glow*exp(-height*810.);
+        float dist=length(light);
+        col+=vec3(1.,.83,.54)*(.011*pc.glow/(dist+.001)+2.*exp(-dist*78.));
+        col+=vec3(.57,.82,1.)*pc.glow*exp(-abs(light.y)*560.-dist*8.);
+    }
     if(menu) col*=.22+.78*smoothstep(.12,.51,uv.x);
     outColor=vec4(col,1.);
 }

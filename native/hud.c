@@ -48,6 +48,79 @@ static Vec relative(const Game *g, Vec p) {
     return (Vec){right * cs + up * sn, up * cs - right * sn, forward * b + y * a};
 }
 
+// Bearing is the direction of translation in the rolled cockpit, independent
+// of the pilot's aim. The small scope uses equal angular spacing out to 180
+// degrees, so it can distinguish a sideslip from a complete reversal.
+static void flight_path(const Game *g) {
+    Vec ahead = {g->pos.x + g->vel.x, g->pos.y + g->vel.y, g->pos.z + g->vel.z};
+    Vec v = relative(g, ahead);
+    float speed = length3(v), side = hypotf(v.x, v.y);
+    bool moving = speed >= .5f;
+    float angle = moving ? atan2f(side, v.z) : 0;
+    bool aft = moving && v.z < 0;
+    Color tint = !moving ? MUTED : aft ? GOLD : CYAN;
+    const float x = 1354, y = 278;
+    panel(1294, 210, 251, 147, tint);
+    ring(x, y, 43, 1.5f, GRID);
+    ring(x, y, 21.5f, 1.2f, GRID);
+    for (int i = 0; i < 8; i++) {
+        float dx = cosf(i * PI_F / 4), dy = sinf(i * PI_F / 4);
+        line(x + dx * 38, y + dy * 38, x + dx * 43, y + dy * 43, 1.5f, MUTED);
+    }
+    line(x - 11, y, x + 11, y, 1.4f, PAPER);
+    line(x, y - 6, x, y + 5, 1.4f, PAPER);
+    char buf[48];
+    text(1413, 226, 15, MUTED, english ? "FLIGHT PATH" : "速度ベクトル");
+    if (moving)
+        snprintf(buf, sizeof buf, english ? "%03d DEG" : "%03d 度", (int)roundf(angle * 180 / PI_F));
+    else
+        snprintf(buf, sizeof buf, "%s", english ? "REST" : "静止");
+    text(1413, 250, 22, tint, buf);
+    snprintf(buf, sizeof buf, "%+d m/s", (int)roundf(v.z));
+    text(1413, 284, 17, PAPER, buf);
+    middle(1419, 323, 15, MUTED,
+           english ? "C   Dampers    /    CTRL   Brake" : "C   制動切替    /    CTRL   減速");
+    if (!moving)
+        return;
+
+    // At exactly six o'clock no azimuth exists. Show the full aft rim
+    // instead of letting a floating-point residual choose a random bearing.
+    if (aft && side < speed * .002f) {
+        ring(x, y, 43, 2.5f, GOLD);
+        return;
+    }
+    float dx = side > .0001f ? v.x / side : 0, dy = side > .0001f ? -v.y / side : 0;
+    float radial = 43 * angle / PI_F;
+    float sx = x + dx * radial, sy = y + dy * radial;
+    line(x, y, sx, sy, 2, tint);
+    disk(sx, sy, 4.5f, tint);
+    ring(sx, sy, 7, 1.4f, tint);
+
+    // Use the same perspective as the world. Beyond the clear area a
+    // directional tick on the flight-path marker points off the display.
+    float focal = g->focal > 0 ? g->focal : 730.f;
+    float distance = v.z > 0 ? side * focal / v.z : 10000.f;
+    float limit = 1.f / fmaxf(.0001f, fmaxf(fabsf(dx) / 367, fabsf(dy) / 190));
+    float r = fminf(distance, limit);
+    float px = 800 + dx * r, py = 450 + dy * r;
+    bool clipped = distance > limit;
+    for (int pass = 0; pass < 2; pass++) {
+        Color color = pass ? tint : NAVY;
+        float w = pass ? 2 : 4;
+        ring(px, py, 8, w, color);
+        if (r > 35) {
+            line(px - 19, py, px - 8, py, w, color);
+            line(px + 8, py, px + 19, py, w, color);
+            line(px, py - 16, px, py - 8, w, color);
+        }
+        if (clipped) {
+            for (int sign = -1; sign <= 1; sign += 2)
+                line(px + 25 * dx, py + 25 * dy, px + 17 * dx + sign * 6 * dy, py + 17 * dy - sign * 6 * dx,
+                     w, color);
+        }
+    }
+}
+
 static void cockpit(void) {
     for (int s = -1; s <= 1; s += 2) {
         const float px[] = {800 + s * 354, 800 + s * 610, 800 + s * 781,
@@ -215,7 +288,13 @@ static void systems(const Game *g) {
         text(215, 560, 17, GOLD, buf);
         bar(165, 596, 150, g->armor * 5, GOLD);
     }
-    right(369, 560, 18, CYAN, g->inertia ? "慣性飛行" : "巡航速度");
+    if (g->realistic == 1) {
+        const char *mode = g->assist    ? (english ? "AUTO" : "自動操縦")
+                           : g->inertia ? (english ? "DAMPERS" : "制動中")
+                                        : (english ? "DRIFT" : "慣性飛行");
+        right(369, 560, 17, g->inertia || g->assist ? CYAN : GOLD, mode);
+    } else
+        right(369, 560, 18, CYAN, g->inertia ? "慣性飛行" : "巡航速度");
     for (int i = 0; i < 5; i++) {
         float y = 597 + 28 * i;
         text(76, y, 17, tint[i], labels[i]);
@@ -295,6 +374,8 @@ void hud(const Game *g, int view, int range) {
         else
             contact(g, u, false);
     }
+    if (g->realistic == 1)
+        flight_path(g);
     if (target)
         contact(g, target, true);
     sight(g);

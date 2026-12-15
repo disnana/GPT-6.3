@@ -135,7 +135,7 @@ void playfield(App *a) {
         if (!project(g, u->pos, &p.x, &p.y, &p.z))
             continue;
         float span = (float[]){15, 24, 17, 10, 95}[u->kind];
-        p.w = fminf(span * 730 / p.z, u->kind == 4 ? 630 : 215);
+        p.w = fminf(span * g->focal / p.z, u->kind == 4 ? 630 : 215);
         if (p.x < -p.w || p.x > 1600 + p.w || p.y < -p.w || p.y > 900 + p.w)
             continue;
         contacts[n++] = p;
@@ -145,7 +145,7 @@ void playfield(App *a) {
         }
     }
     qsort(contacts, n, sizeof(*contacts), compare_depth);
-    bool cockpit = a->p.view == 1;
+    bool cockpit = a->p.view == 1 || a->p.view == 3;
     int traces = 0;
     for (int i = 0; i < n; i++) {
         Contact p = contacts[i];
@@ -164,6 +164,21 @@ void playfield(App *a) {
                     model |= 16;
                 if (u->kind == 2 && a->deployed > 12)
                     p.w = fminf(p.w, 94.f);
+                if (detailed) {
+                    // Use projected area, not distance alone. Separate thresholds
+                    // on approach and retreat stop detail flicker in formation.
+                    float range = (float[]){.78f, 1.f, 1.32f, 1.65f}[a->p.preload];
+                    float pixels = p.w * range * (1 - .28f * a->budget_scale);
+                    unsigned char *tier = &a->lod[p.id];
+                    if (pixels > (*tier >= 2 ? 91 : 110))
+                        *tier = 2;
+                    else if (pixels > (*tier >= 1 ? 37 : 47))
+                        *tier = 1;
+                    else
+                        *tier = 0;
+                    if (!(model & 16))
+                        model |= *tier == 2 ? 32 : *tier == 1 ? 64 : 16;
+                }
                 ship(p.x, p.y, p.w, heading, .26f, bank, model, .55f, g->time);
                 if (u->kind == 1 && u->shield > 0)
                     ring(p.x, p.y, p.w * .55f, 1.6f, 0xff6b727a);
@@ -199,5 +214,4 @@ void playfield(App *a) {
         if (g->hurt > 0)
             glow(800, 635, 230, fade(g->shield > 0 ? 0x4bceff00 : 0xff632400, g->hurt * .84f));
     }
-    hud(&a->g, a->p.view, (int[]){300, 600, 1200, 0}[a->p.range]);
 }

@@ -132,6 +132,12 @@ void ftl_tick(App *a, float dt, bool hit) {
         const char *reason =
             gravity_well(a) ? (english ? "Pirate gravity well" : "海賊の人工重力井戸") : hazard(g);
         if (reason) {
+            if (g->realistic) {
+                Vec v = g->vel;
+                float speed = hypotf(v.x, hypotf(v.y, v.z));
+                if (speed > 80)
+                    g->vel = (Vec){80 * v.x / speed, 80 * v.y / speed, 80 * v.z / speed};
+            }
             step_game(g, (Input){.action = 4}, 0);
             char msg[128];
             snprintf(msg, sizeof msg, english ? "Auto-brake    /    %s" : "自動減速    /    %s", reason);
