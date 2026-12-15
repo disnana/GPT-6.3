@@ -26,6 +26,7 @@ static void launch_ship(App *a, int mission, bool cruise) {
     a->speaker = -1;
     a->walk = (Walk){0};
     a->deck_pose.valid = false;
+    a->resume_walk = false;
     a->copilot = (AutoState){0};
     memset(&a->crew, 0, sizeof a->crew);
     a->aft_view = a->front_view = false;

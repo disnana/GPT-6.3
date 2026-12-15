@@ -3,7 +3,8 @@
 #include <stdio.h>
 
 static const float period[] = {.105f, 1.35f, 3.8f, 5.f};
-static const float cost[4][3] = {{7.7f, 9, 7}, {40, 39, 54}, {34, 29, 46}, {24, 29, 36}};
+static const float cost[4][4] = {
+    {7.7f, 9, 7, 10}, {40, 39, 54, 42}, {34, 29, 46, 37}, {24, 29, 36, 28}};
 static const Color tint[] = {0x69f4efff, 0xffc477ff, 0x9e97ffff, 0x87bdffff};
 static const Color white = 0xe9f8ffff, amber = 0xffca65ff, cyan = 0x68f4eeff;
 static Vec sub(Vec p, Vec q) { return (Vec){p.x - q.x, p.y - q.y, p.z - q.z}; }
@@ -185,7 +186,12 @@ static void emit(App *a, int slot) {
                     ? 1.65f
                     : 1;
             g->victim = target;
-            damage_unit(g, target, (variant == 0 ? 19 : variant == 1 ? 14 : 11) * pressure * mult);
+            float impact = (float[]){19, 14, 11, 12}[variant];
+            if (variant == 3 && g->energy >= 3) {
+                impact = 30;
+                g->energy -= 3;
+            }
+            damage_unit(g, target, impact * pressure * mult);
             if (variant == 2)
                 g->energy = fminf(100, g->energy + 1.6f);
             if (variant == 1) {
@@ -209,6 +215,13 @@ static void emit(App *a, int slot) {
         }
         break;
     case 1: {
+        if (variant == 3) {
+            if (target >= 0) {
+                damage_unit(g, target, (g->stasis[target] > 0 ? 139 : 78) * mult);
+                g->stasis[target] = fmaxf(g->stasis[target], 2.2f);
+            }
+            break;
+        }
         if (variant == 2) {
             if (target >= 0)
                 damage_unit(g, target, 144 * mult);
@@ -245,6 +258,13 @@ static void emit(App *a, int slot) {
             if (!enemy(g, i))
                 continue;
             Vec d = sub(g->units[i].pos, g->pos);
+            if (variant == 3) {
+                if (len(d) < 230 && !market_blocked(g->pos, g->units[i].pos)) {
+                    damage_unit(g, i, (g->stasis[i] > 0 ? 94 : 20) * mult);
+                    g->stasis[i] = 0;
+                }
+                continue;
+            }
             if (variant == 1 ? len(d) < 190 : len(d) < 340 && dot(norm(d), forward) > .83f) {
                 hit = true;
                 g->stasis[i] = fmaxf(g->stasis[i], (float[]){2.7f, 1.55f, 1.8f}[variant]);
@@ -378,8 +398,10 @@ void arsenal_tick(App *a, Input in, float dt) {
             g->victim = -1;
             g->shot = 1;
             g->cold = 0;
+            // A simultaneous Brand always sets up Echo, regardless of the highlighted slot.
+            int first = a->p.module[1] == 3 && a->p.module[3] == 3 ? 0 : s->selected;
             for (int j = 0; j < 4; j++) {
-                int i = (s->selected + j) % 4;
+                int i = (first + j) % 4;
                 if (mask & (1 << i))
                     emit(a, i);
             }
@@ -405,13 +427,21 @@ void arsenal_tick(App *a, Input in, float dt) {
                     continue;
                 Unit *u = &g->units[i];
                 Vec d = sub(s->well, u->pos);
-                if (len(d) > (float[]){85, 113, 125}[field])
+                if (len(d) > (float[]){85, 113, 125, 145}[field])
                     continue;
                 if (burst || s->well_tick <= 0)
-                    damage_unit(g, i, (float[]){12, 6, 128}[field] * s->well_power);
+                    damage_unit(g, i, (float[]){12, 6, 128, 13}[field] * s->well_power);
                 if (field == 1)
                     g->stasis[i] = fmaxf(g->stasis[i], .65f);
-                if (!field && !((a->mode == 1 || a->mode == 2) && a->battle.boss == i))
+                if ((a->mode == 1 || a->mode == 2) && a->battle.boss == i)
+                    continue;
+                if (field == 3) {
+                    // A foe at the exact center follows the initial cast direction.
+                    Vec outward = len(d) < .001f ? norm(sub(s->well, g->pos)) : norm(sub(u->pos, s->well));
+                    Vec end = move(u->pos, outward, dt * 80);
+                    if (!market_blocked(u->pos, end))
+                        u->pos = end;
+                } else if (!field)
                     u->pos = move(u->pos, norm(d), fminf(len(d), dt * 54));
             }
         if (s->well_tick <= 0)
@@ -567,20 +597,47 @@ void arsenal_hud(App *a) {
 static int module_test(void) {
     App a = {.preview = true, .page = FLIGHT};
     for (int i = 0; i < 4; i++)
-        for (int v = 1; v <= 2; v++) {
-            a.g = (Game){.unit_count = 3};
+        for (int v = 0; v < 4; v++) {
+            a.g = (Game){.unit_count = 3, .energy = 10};
             a.p.module[i] = v;
             for (int j = 0; j < 3; j++)
                 a.g.units[j] = (Unit){.pos = {j == 1 ? 50 : 0, 0, j == 2 ? -80 : 90}, .hp = 500};
             arsenal_start(&a);
+            if (i == 3 && v == 3)
+                a.g.stasis[2] = 1;
             emit(&a, i);
             Unit *u = a.g.units;
-            if (i == 0 && (v == 1 ? (!a.arsenal.split || u[1].hp >= 500) : a.g.energy <= 0))
-                return 1;
-            if (i == 1 && (v == 1 ? u[1].hp >= 500 : u[0].hp > 360 || u[1].hp != 500))
-                return 1;
+            if (i == 0) {
+                if (u[0].hp != (float[]){481, 486, 489, 470}[v])
+                    return 1;
+                if (v == 1 && (!a.arsenal.split || u[1].hp != 489))
+                    return 1;
+                if (v == 2 && a.g.energy <= 10)
+                    return 1;
+                if (v == 3) {
+                    if (a.g.energy != 7)
+                        return 1;
+                    a.g.energy = 2;
+                    emit(&a, i);
+                    if (u[0].hp != 458 || a.g.energy != 2)
+                        return 1;
+                }
+            }
+            if (i == 1) {
+                if (u[0].hp != (float[]){415, 432, 356, 422}[v] || u[1].hp != (v == 1 ? 458 : 500))
+                    return 1;
+                if (v == 3) {
+                    emit(&a, i);
+                    if (u[0].hp != 283 || a.g.stasis[0] != 2.2f)
+                        return 1;
+                }
+            }
             if (i == 2) {
                 arsenal_tick(&a, (Input){0}, .1f);
+                if (v == 0 && (u[1].hp != 488 || u[1].pos.x >= 50))
+                    return 1;
+                if (v == 3 && (u[1].hp != 487 || u[1].pos.x <= 50 || u[0].pos.z <= 90))
+                    return 1;
                 if (v == 1 && !a.g.stasis[1])
                     return 1;
                 if (v == 2) {
@@ -592,8 +649,14 @@ static int module_test(void) {
                         return 1;
                 }
             }
-            if (i == 3 && (v == 1 ? !a.g.stasis[2] : a.g.shield != 18 || a.g.stasis[2]))
-                return 1;
+            if (i == 3) {
+                if (v == 3 && (u[2].hp != 406 || u[0].hp != 480 || a.g.stasis[2]))
+                    return 1;
+                if (v != 3 && (!a.g.stasis[0] || (a.g.stasis[2] > 0) != (v == 1)))
+                    return 1;
+                if (v == 2 && a.g.shield != 18)
+                    return 1;
+            }
         }
     return 0;
 }
@@ -601,9 +664,21 @@ static int module_test(void) {
 static int linked_test(void) {
     App a = {.preview = true, .page = FLIGHT};
     a.p.linked = 1;
-    for (int loadout = 0; loadout < 81; loadout++) {
-        for (int i = 0, n = loadout; i < 4; i++, n /= 3)
-            a.p.module[i] = n % 3;
+    a.p.mask = 10;
+    a.p.module[1] = a.p.module[3] = 3;
+    for (int slot = 0; slot < 4; slot++) {
+        a.g = (Game){.unit_count = 1};
+        a.g.units[0] = (Unit){.pos = {0, 0, 100}, .hp = 500};
+        arsenal_start(&a);
+        a.arsenal.selected = slot;
+        a.arsenal.fire = true;
+        arsenal_tick(&a, (Input){0}, .01f);
+        if (a.g.units[0].hp != 328 || a.g.stasis[0])
+            return 1;
+    }
+    for (int loadout = 0; loadout < 256; loadout++) {
+        for (int i = 0, n = loadout; i < 4; i++, n /= 4)
+            a.p.module[i] = n % 4;
         for (int mask = 1; mask <= 15; mask++) {
             a.g = (Game){0};
             a.p.mask = mask;

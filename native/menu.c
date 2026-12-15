@@ -111,11 +111,15 @@ void back(App *a) {
         a->g.realistic = a->p.realistic;
         a->front_view = a->aft_view = a->cinematic = a->free_look = false;
         page(a, PAUSE);
-    } else if (a->page == FLIGHT)
+    } else if (a->page == FLIGHT) {
+        a->resume_walk = a->walk.active;
+        a->walk.active = false;
         page(a, PAUSE);
-    else if (a->page == PAUSE)
+    } else if (a->page == PAUSE) {
         page(a, FLIGHT);
-    else if (a->page == HOME)
+        a->walk.active = a->resume_walk;
+        a->resume_walk = false;
+    } else if (a->page == HOME)
         a->row = 5;
     else {
         int old = a->page;
@@ -199,7 +203,7 @@ void choose(App *a, int delta) {
             else
                 launch(a);
         } else {
-            a->cruising = false;
+            a->cruising = a->resume_walk = false;
             page(a, HOME);
         }
         break;

@@ -2,7 +2,9 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.2](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.2) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.3](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.3) ・ [日本語の操作ガイド](native/README.md)
+
+[着艦と再出港（19秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-v0.3.3/docs/native-departure.mp4) ・ [格納庫 C でパーツ交換](docs/native-parts.jpg) ・ [入港補助](docs/native-trim.jpg)
 
 [HUD移動と星蝕を見る（8秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-hud.mp4) ・ [自由航行と船内生活を見る（MP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-life.mp4) ・ [操縦席のレーダー](docs/native-radar-bank.jpg) ・ [船窓からの戦闘](docs/native-porthole.jpg)
 
@@ -23,7 +25,7 @@
 
 ![アンブラ港](docs/native-umbra.jpg)
 
-母港で **E → Tab** を押すと[12種類の装備](docs/native-modules.jpg)を組み替えられます。**I** で[連動射撃](docs/native-linked.jpg)、飛行中に **0** で[個別射撃](docs/native-direct.jpg)を有効にすると、左クリックで連射しながら **1～4** で別の装備を使えます。
+母港で **E → Tab** を押すと[16種類の装備](docs/native-modules.jpg)を組み替えられます。**I** で[連動射撃](docs/native-linked.jpg)、飛行中に **0** で[個別射撃](docs/native-direct.jpg)を有効にすると、左クリックで連射しながら **1～4** で別の装備を使えます。
 
 [IRIS](docs/native-iris.jpg) ・ [MOLOCH](docs/native-moloch.jpg) ・ [ZENITH](docs/native-zenith.jpg) ・ [AEGIS](docs/native-aegis.jpg)
 
@@ -33,7 +35,7 @@
 
 格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
 
-v0.3.2 のセーブ形式は **SF10** です。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。旧データの機体改修は全機 MK 1 から始まります。
+v0.3.3 のセーブ形式は **SF10** です。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。旧データの機体改修は全機 MK 1 から始まります。
 
 格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 

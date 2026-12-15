@@ -33,7 +33,7 @@ static bool valid(const Profile *p) {
         if ((unsigned)p->stock[i] > 9 || (unsigned)p->experience[i] > 999)
             return false;
     for (size_t i = 0; i < SDL_arraysize(p->module); ++i)
-        if ((unsigned)p->module[i] > 2)
+        if ((unsigned)p->module[i] > 3)
             return false;
     if ((unsigned)p->structures > 1 || (unsigned)p->wrist_mission > 1)
         return false;
@@ -233,10 +233,10 @@ bool legacy_profile_test(App *a, const char *path) {
         return false;
     // Exercise the SF8 extension before loading the SF7 prefix.
     for (size_t i = 0; i < SDL_arraysize(a->p.module); ++i) {
-        a->p.module[i] = 3;
+        a->p.module[i] = 4;
         if (valid(&a->p))
             return false;
-        a->p.module[i] = 1 + i % 2;
+        a->p.module[i] = 3;
     }
     a->p.refit[0] = 4;
     if (valid(&a->p))

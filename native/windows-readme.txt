@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.2
+STARFALL / ARMADA    Windows x64    0.3.3
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -83,3 +83,7 @@ Third-party notices and package versions are in licenses/.
 
 格納庫で C → 搭乗機のパーツ交換。上下で部位、左右または1～3で選択。Enterで機種ごとに保存、Escで取消。無料です。
 Hangar C opens components for the active hull. Select a slot with Up/Down, choose with Left/Right or 1–3. Enter saves per hull, Esc cancels. Swaps are free.
+母港 E → Tab で攻撃モジュール16種を選択。星痕と反響を連動すると減速を消費して追加ダメージ。
+入港は正面から W 長押し。横滑りの補正は係留前に W を離すと解除できます。
+Home E then Tab opens all 16 modules. Link Brand and Echo to consume slow for extra damage.
+Hold W facing the ring to ease drift. Release W before capture to cancel assistance.

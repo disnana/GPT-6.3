@@ -228,10 +228,16 @@ void audio_close(void) {
 }
 
 void audio_module(int slot, int variant) {
-    if (!device)
+    if (!device || (unsigned)slot >= 4 || (unsigned)variant >= 4)
         return;
-    float note = (float[]){440, 660, 196, 330}[slot] * (float[]){1, 1.25f, 1.5f}[variant];
+    float note = (float[]){440, 660, 196, 330}[slot] * (float[]){1, 1.25f, 1.5f, .75f}[variant];
     SDL_LockAudioDevice(device);
+    if (variant == 3) {
+        float glide = (float[]){480, -310, 190, -150}[slot];
+        tone(note * 1.5f, glide, slot ? .08f : .035f, slot ? .28f : .09f, .06f, .3f, .014f, false);
+        if (slot == 3)
+            tone(note, -80, .065f, .33f, .03f, -.4f, .16f, false);
+    }
     tone(note, variant == 1 ? 320 : -130, slot ? .105f : .05f, slot ? .32f : .12f, .12f, -.15f, 0, false);
     tone(note * .5f, variant == 2 ? 230 : -95, slot ? .09f : .04f, slot ? .44f : .16f, .25f, .28f, .027f,
          false);

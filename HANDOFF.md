@@ -2,9 +2,11 @@
 
 ## ネイティブ移植版
 
+格納庫 C で機種別のパーツ交換（outfitting.c と parts.c）。母港 E → Tab の攻撃モジュールは4系統×4種。新規追加時は profile.c、modules.c、arsenal.c、audio.c、auto.c、module_fx.c の配列とテストを合わせて更新する。手動の入港補助は market.c の trim_inbound、フォーカス復帰は menu.c の resume_walk を参照。
+
 手元と左右パネルの移動は console.c と helm.c。Alt + 上端をドラッグして Profile の hud_x / hud_y に保存。星蝕は engineering.c と eclipse.c。充填と解放後の再起動中は発電を停止する。
 
-v0.3.2 の寄港試験は母港 F8 → リング正面から W で進入 → 係留 → 船尾 E で気圧調整と開扉 → W で下船。帰りは乗船後に船尾で E を押して密閉し、操縦席 E → W で係留解除・発進。walk.c の扉状態と market.c の moored / outbound を区別し、入出港の描画は corridor.c で確認する。母港 F10 からも操縦席 E で発進準備に入れる。
+v0.3.3 の寄港試験は母港 F8 → リング正面から W で進入 → 係留 → 船尾 E で気圧調整と開扉 → W で下船。帰りは乗船後に船尾で E を押して密閉し、操縦席 E → W で係留解除・発進。walk.c の扉状態と market.c の moored / outbound を区別し、入出港の描画は corridor.c で確認する。母港 F10 からも操縦席 E で発進準備に入れる。
 
 自由航行では B で目的地、セミコロンキーで自動航行。voyage.c で宙域の境界を越える際に座標原点を移す。新たなワールド座標を追加したら rebase にも反映する。寄港中の徒歩時は N で星図へ。ops.c の free_flight と passage.c の到着処理で自由航行を維持する。飛行中の F10 で離席してもシミュレーションは進む。船内から F10 または Esc で戻った地点と視線は main.c の deck_pose に記録する。次回 F10 の return_to_deck は機種・港・停泊状態が一致する場合だけ復元する。ops.c の launch_ship で破棄し、セーブには含めない。main.c で離席前の AI 設定を退避し、着席時に復元する。左舷の発電機 G と補給品 1〜3 は engineering.c、港の食堂は bazaar.c、整備ドックは yard.c。
 

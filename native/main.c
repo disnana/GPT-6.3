@@ -156,8 +156,11 @@ static void command(App *a, SDL_Keycode key) {
     if (key == SDLK_F10 && a->page == PAUSE && (a->market.clamp_time > 0 || a->market.moored || a->market.outbound))
         return;
     if (key == SDLK_F10 && (a->page == HOME || a->page == FLIGHT || a->page == PAUSE)) {
-        if (a->page == PAUSE)
+        if (a->page == PAUSE) {
             back(a);
+            if (a->walk.active)
+                return;
+        }
         a->cinematic = a->free_look = false;
         a->front_view = a->aft_view = a->console.pointer = false;
         a->arsenal.held = a->arsenal.tapped = 0;
@@ -1357,7 +1360,7 @@ static bool gallery(App *a) {
     command(&sample, SDLK_TAB);
     command(&sample, SDLK_RIGHT);
     command(&sample, SDLK_RETURN);
-    tap(&sample, 1250, 391, true);
+    tap(&sample, 1080, 391, true);
     tap(&sample, 822, 542, true);
     tap(&sample, 820, 681, true);
     command(&sample, SDLK_4);
@@ -1401,6 +1404,19 @@ static bool gallery(App *a) {
             simulate(&sample, (Input){0}, 1.f / 60);
         if (!sample.arsenal.flash[s] ||
             !frame(&sample, (const char *[]){"", "aurora.ppm", "frost.ppm", "eclipse.ppm"}[s]))
+            return false;
+    }
+    for (int slot = 0; slot < 4; slot++) {
+        sample.p.module[slot] = 3;
+        start_sortie(&sample, 1);
+        sample.time += 1;
+        command(&sample, SDLK_F5);
+        command(&sample, SDLK_1 + slot);
+        simulate(&sample, (Input){.fire = 1}, 1.f / 60);
+        for (int j = 0; j < (slot ? 5 : 1); j++)
+            simulate(&sample, (Input){0}, 1.f / 60);
+        if (!sample.arsenal.flash[slot] ||
+            !frame(&sample, (const char *[]){"comet.ppm", "brand.ppm", "dawn.ppm", "echo.ppm"}[slot]))
             return false;
     }
     a->mode = 2;
@@ -1541,6 +1557,20 @@ static int living_test(void) {
         deck_step(&a, 0, 0, .3f, 0, 1.f / 60);
     if (a.g.time < 2.4f || !a.copilot.last_mask || !a.walk.active)
         return 1;
+    // Losing focus pauses a live walk. Resume through either menu route
+    // without standing up again or overwriting the seated AI preference.
+    for (int i = 0; i < 3; i++) {
+        a.walk.yaw = -1.32f;
+        float z = a.walk.z;
+        int ai = a.copilot.mode;
+        back(&a);
+        if (a.page != PAUSE || a.walk.active)
+            return 1;
+        command(&a, i == 0 ? SDLK_RETURN : i == 1 ? SDLK_F10 : SDLK_ESCAPE);
+        if (a.page != FLIGHT || !a.walk.active || a.walk.yaw != -1.32f ||
+            a.walk.z != z || a.copilot.mode != ai || a.seated_ai)
+            return 1;
+    }
     a.walk.yaw = 1.72f;
     a.walk.pitch = -.28f;
     float previous_z = a.walk.z;
@@ -1576,11 +1606,17 @@ static bool living_gallery(void) {
         if (lane.nav != 3 || !frame(&lane, "voyage.ppm"))
             return false;
     }
+    bool entered = false;
     for (int i = 0; i < 900 && !a.walk.active; i++) {
         a.time += 1.f / 60;
         simulate(&a, (Input){.throttle = 1}, 1.f / 60);
+        if (!entered && a.market.trim && !a.market.approach) {
+            entered = true;
+            if (!frame(&a, "trim.ppm"))
+                return false;
+        }
     }
-    if (!a.walk.active)
+    if (!entered || !a.walk.active)
         return false;
     a.p.credits = 480;
     a.p.staff = 7;
@@ -1826,6 +1862,7 @@ static int test(App *a) {
     CHECK(career)
     CHECK(fleet)
     CHECK(arsenal)
+    CHECK(modules)
     CHECK(market)
     CHECK(battle)
     CHECK(drive)
@@ -2225,9 +2262,6 @@ int main(int argc, char **argv) {
                     a.crew.orders = false;
                     if (a.walk.active && a.walk.docked)
                         break;
-                    if (a.walk.active)
-                        a.copilot = (AutoState){.mode = a.seated_ai};
-                    a.walk.active = false;
                     back(&a);
                 }
                 break;

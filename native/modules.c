@@ -11,26 +11,30 @@
 typedef struct {
     const char *name[2], *effect[2];
 } Module;
-static const Module catalog[4][3] = {
+static const Module catalog[4][4] = {
     {{{"パルス", "Pulse"}, {"連続発射", "Rapid fire"}},
      {{"双星", "Gemini"}, {"近くの別の敵にも反射", "Bounces to another foe"}},
-     {{"吸光", "Siphon"}, {"命中時に電力回復", "Restores energy on hit"}}},
+     {{"吸光", "Siphon"}, {"命中時に電力回復", "Restores energy on hit"}},
+     {{"彗星", "Comet"}, {"3 EN を消費して威力上昇", "3 EN for extra damage"}}},
     {{{"ランス", "Lance"}, {"直線上の敵を貫通", "Pierces foes in a line"}},
      {{"星環", "Halo"}, {"目標の周囲にもダメージ", "Damages nearby foes"}},
-     {{"極光", "Aurora"}, {"単体に大ダメージ・高熱", "Heavy single hit, high heat"}}},
+     {{"極光", "Aurora"}, {"単体に大ダメージ・高熱", "Heavy single hit, high heat"}},
+     {{"星痕", "Brand"}, {"減速付与・減速中は威力上昇", "Slows, bonus vs slowed foes"}}},
     {{{"ノヴァ", "Nova"}, {"周囲の敵を吸い寄せる", "Pulls foes inward"}},
      {{"氷晶", "Frost"}, {"低速場を展開", "Creates a slowing field"}},
-     {{"超新星", "Supernova"}, {"時間差で大爆発", "Delayed detonation"}}},
+     {{"超新星", "Supernova"}, {"時間差で大爆発", "Delayed detonation"}},
+     {{"白夜", "Dawn"}, {"145 m 内の敵を攻撃し押し出す", "145 m   Damage and repel"}}},
     {{{"停滞", "Stasis"}, {"前方の敵を減速", "Slows foes ahead"}},
      {{"月蝕", "Eclipse"}, {"短時間、全周の敵を減速", "Briefly slows nearby foes"}},
-     {{"光輪", "Corona"}, {"前方を減速し防壁を回復", "Slows ahead, restores shield"}}}};
+     {{"光輪", "Corona"}, {"前方を減速し防壁を回復", "Slows ahead, restores shield"}},
+     {{"反響", "Echo"}, {"230 m 範囲攻撃・減速消費で増幅", "230 m   Consume slow for DMG"}}}};
 const char *module_name(int slot, int variant) {
-    if ((unsigned)slot >= 4 || (unsigned)variant >= 3)
+    if ((unsigned)slot >= 4 || (unsigned)variant >= 4)
         return "-";
     return catalog[slot][variant].name[english];
 }
 
-enum { LEFT = 344, TOP = 196, DX = 397, DY = 145, WIDTH = 381, HEIGHT = 130 };
+enum { LEFT = 344, TOP = 196, DX = 296, DY = 145, WIDTH = 284, HEIGHT = 130 };
 
 static void equip(App *a) {
     if (a->p.module[a->cursor] == a->option)
@@ -57,7 +61,7 @@ void modules_key(App *a, SDL_Keycode key) {
         break;
     case SDLK_LEFT:
     case SDLK_RIGHT:
-        a->option = (a->option + (key == SDLK_LEFT ? 2 : 1)) % 3;
+        a->option = (a->option + (key == SDLK_LEFT ? 3 : 1)) % 4;
         break;
     case SDLK_RETURN:
     case SDLK_KP_ENTER:
@@ -90,7 +94,7 @@ void modules_tap(App *a, float x, float y) {
         }
         return;
     }
-    if (x < LEFT || x >= LEFT + 3 * DX || y < TOP || y >= TOP + 4 * DY)
+    if (x < LEFT || x >= LEFT + 4 * DX || y < TOP || y >= TOP + 4 * DY)
         return;
     int slot = (int)(y - TOP) / DY, variant = (int)(x - LEFT) / DX;
     if (x >= LEFT + variant * DX + WIDTH || y >= TOP + slot * DY + HEIGHT)
@@ -100,12 +104,41 @@ void modules_tap(App *a, float x, float y) {
     equip(a);
 }
 
-// Each glyph shares a 72-unit aperture. Keep the silhouettes distinct without motion.
+// Each glyph shares a 72-unit aperture. Keep the silhouettes distinct without
+// motion.
 static void symbol(float x, float y, int slot, int v, Color c, float phase) {
     Color faint = (c & 0xffffff00u) | 75;
     glow(x, y, 56, (c & 0xffffff00u) | 63);
     ring(x, y, 36, 1.2f, faint);
-    if (slot == 0) {
+    if (v == 3 && slot == 0) {
+        tri(x - 24, y + 24, x + 16, y - 4, x + 2, y - 16, c);
+        disk(x + 11, y - 11, 10, c);
+        disk(x + 11, y - 11, 6, PAPER);
+        line(x - 25, y + 10, x - 3, y - 12, 2, c);
+    } else if (v == 3 && slot == 1) {
+        ring(x, y, 19, 2, c);
+        for (int i = -1; i <= 1; i += 2) {
+            line(x + 10 * i, y, x + 27 * i, y, 3, c);
+            line(x, y + 10 * i, x, y + 27 * i, 3, c);
+        }
+        disk(x, y, 5, PAPER);
+    } else if (v == 3 && slot == 2) {
+        for (int j = 0; j < 8; ++j) {
+            float t = j * .78539816f + phase, u = cosf(t), w = sinf(t);
+            line(x + 13 * u, y + 13 * w, x + 26 * u, y + 26 * w, 3, c);
+            tri(x + 31 * u, y + 31 * w, x + 21 * u - 5 * w, y + 21 * w + 5 * u, x + 21 * u + 5 * w,
+                y + 21 * w - 5 * u, c);
+        }
+        disk(x, y, 8, PAPER);
+    } else if (v == 3) {
+        for (int i = -1; i <= 1; i += 2)
+            for (int j = 0; j < 2; ++j) {
+                float u = x + i * (11 + 11 * j);
+                line(u, y - 13 - 6 * j, u + i * 7, y, 3, c);
+                line(u, y + 13 + 6 * j, u + i * 7, y, 3, c);
+            }
+        disk(x, y, 5, PAPER);
+    } else if (slot == 0) {
         if (!v) {
             for (int i = -1; i <= 1; i++) {
                 float u = x + i * 16;
@@ -169,6 +202,11 @@ static void symbol(float x, float y, int slot, int v, Color c, float phase) {
     }
 }
 
+static void fitted_text(float x, float y, float size, float width, Color c, const char *s) {
+    float span = measure(size, s);
+    text(x, y, span > width ? size * width / span : size, c, s);
+}
+
 void modules_draw(App *a) {
     static const Color tones[] = {ICE, 0x8ac5ffff, 0xc2aeffff, 0x8cf8baff};
     box(0, 0, 1600, 900, 0x030c19a3);
@@ -198,12 +236,12 @@ void modules_draw(App *a) {
         char id[32];
         snprintf(id, sizeof id, "SLOT    0%d", r + 1);
         text(109, y + 21, 18, hue, id);
-        text(109, y + 58, 28, PAPER, module_name(r, worn));
+        fitted_text(103, y + 58, 25, 128, PAPER, module_name(r, worn));
         bool member = a->p.mask & (1 << r);
         box(238, y + 18, 76, 92, member && a->p.linked ? 0x16545bff : 0x14283cff);
         text(254, y + 33, 16, member ? ICE : MUTED, "LINK");
         text(259, y + 63, 17, member ? ICE : MUTED, member ? "ON" : "OFF");
-        for (int v = 0; v < 3; v++) {
+        for (int v = 0; v < 4; v++) {
             float x = LEFT + v * DX;
             bool chosen = r == a->cursor && v == a->option;
             bool fitted = v == worn;
@@ -219,20 +257,44 @@ void modules_draw(App *a) {
                 line(x + WIDTH - 30, y + 25, x + WIDTH - 26, y + 29, 2.3f, 0x05162cff);
                 line(x + WIDTH - 26, y + 29, x + WIDTH - 20, y + 21, 2.3f, 0x05162cff);
             }
-            symbol(x + 55, y + 65, r, v, hue, chosen ? a->time * a->p.motion * .055f : 0);
-            text(x + 109, y + 25, 27, chosen ? GOLD : PAPER, module_name(r, v));
-            const char *desc = catalog[r][v].effect[english];
-            float size = 19;
-            float span = measure(size, desc);
-            if (span > 258)
-                size *= 258 / span;
-            text(x + 109, y + 73, size, fitted ? PAPER : MUTED, desc);
+            symbol(x + 52, y + 47, r, v, hue, chosen ? a->time * a->p.motion * .055f : 0);
+            fitted_text(x + 101, y + 30, 25, WIDTH - 140, chosen ? GOLD : PAPER, module_name(r, v));
+            fitted_text(x + 16, y + 91, 18, WIDTH - 32, fitted ? PAPER : MUTED,
+                        catalog[r][v].effect[english]);
         }
     }
     box(84, 789, 244, 64, 0x0b273cf7);
     text(107, 806, 20, ICE, L("TAB    装備強化", "TAB    Upgrades"));
     text(369, 808, 19, PAPER,
          L("上下   スロット     左右   装備     ENTER / クリック   装着",
-           "Up / Down   Slot     Left / Right   Module     Enter / Click   Equip"));
+           "Up / Down   Slot     Left / Right   Module     Enter / Click   "
+           "Equip"));
     text(1351, 808, 19, ICE, L("ESC    戻る", "ESC    Back"));
+}
+
+int modules_test(void) {
+    App a = {.preview = true, .op = 4, .column = 1};
+    for (int slot = 0; slot < 4; ++slot) {
+        for (int v = 0; v < 4; ++v) {
+            float x = LEFT + DX * v, y = TOP + DY * slot;
+            a.p.module[slot] = (v + 1) % 4;
+            modules_tap(&a, x + WIDTH, y + 1);
+            modules_tap(&a, x + 1, y + HEIGHT);
+            if (a.p.module[slot] != (v + 1) % 4)
+                return 1;
+            modules_tap(&a, x + WIDTH / 2, y + HEIGHT / 2);
+            if (a.p.module[slot] != v || a.cursor != slot || a.option != v)
+                return 1;
+            modules_key(&a, SDLK_RIGHT);
+            if (a.option != (v + 1) % 4 || a.p.module[slot] != v)
+                return 1;
+            modules_key(&a, SDLK_LEFT);
+            if (a.option != v)
+                return 1;
+        }
+    }
+    modules_key(&a, SDLK_DOWN);
+    modules_key(&a, SDLK_RIGHT);
+    modules_key(&a, SDLK_RETURN);
+    return a.cursor != 0 || a.p.module[0] != 0 || a.p.module[3] != 3;
 }

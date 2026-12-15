@@ -132,6 +132,13 @@ static int request(const App *a, float dt) {
                    aim > .97f && d < 460 && (cluster || (u->kind == 1 && g->stasis[g->target] <= 0)),
                    d < (a->p.module[3] == 1 ? 180 : 320) &&
                        (restore || (u->kind == 1 && g->stasis[g->target] <= 0))};
+    if (a->p.module[1] == 3 && aim > .997f && d < 230 && a->p.module[3] == 3)
+        use[1] = true;
+    if (a->p.module[3] == 3) {
+        bool branded = g->stasis[g->target] > 0;
+        bool combo = use[1] && a->p.module[1] == 3 && a->arsenal.cooldown[1] <= 0;
+        use[3] = d < 230 && (branded || combo || cluster || u->hp <= 20);
+    }
     int order[4] = {restore ? 3 : 1, cluster ? 2 : 0, restore ? 1 : 3, cluster ? 0 : 2};
     int mask = 0;
     for (int j = 0; j < 4; j++) {
@@ -260,6 +267,21 @@ int auto_test(void) {
     auto_key(&a);
     if (a.copilot.mode != COP_OFF)
         return 1;
+
+    {
+        App combo = a;
+        start_sortie(&combo, 1);
+        combo.p.module[1] = combo.p.module[3] = 3;
+        combo.g.yaw = combo.g.pitch = 0;
+        combo.g.pos = (Vec){0};
+        Unit *foe = &combo.g.units[combo.g.target];
+        foe->pos = (Vec){0, 0, 175};
+        if ((request(&combo, dt) & 10) != 10)
+            return 1;
+        foe->pos.z = 265;
+        if (request(&combo, dt) & 8)
+            return 1;
+    }
 
     // Run the actual game loop, not a special AI-only simulation.
     for (int model = 0; model < 5; ++model)

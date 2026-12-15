@@ -102,7 +102,7 @@ typedef struct {
     Game g;
     int row, mission, reward;
     bool compare_hulls, refit_offer;
-    bool parts_open, wait_throttle_release;
+    bool parts_open, wait_throttle_release, resume_walk;
     int parts_row, parts_draft[3];
     int reel_frame;
     bool aft_view, front_view;

@@ -79,6 +79,7 @@ void career_pay(App *a);
 int grade(const App *a);
 void damage_unit(Game *g, int index, float amount);
 int fleet_active(const App *a);
+int modules_test(void);
 void modules_draw(App *);
 void modules_key(App *, SDL_Keycode);
 void modules_tap(App *, float, float);

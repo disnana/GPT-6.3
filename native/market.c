@@ -164,7 +164,7 @@ void berth_hud(const App *a) {
         box(540,321,520*m->outbound/3,2,ICE);
         return;
     }
-    if (!m->approach && (d >= 104 || a->free_look))
+    if (!m->approach && ((!m->trim && d >= 104) || a->free_look))
         return;
     bool dock = m->clamp_time > 0;
     int s = a->mission;
@@ -176,6 +176,8 @@ void berth_hud(const App *a) {
     text(800 - measure(20, buf) / 2, 243, 20, c, buf);
     const char *action =
         dock ? (english ? "Clamps engaged   /   Pressurizing" : "係留完了   /   連絡口を加圧中")
+        : m->trim && !m->approach
+            ? (english ? "Drift assist   /   Release W to disengage" : "入港補助   /   横滑り補正中    W を離すと解除")
         : m->approach
             ? (english ? "Inbound    ENTER   Cancel" : "入港許可   /   自動誘導中     ENTER   解除")
             : (english ? "W   Enter ring     ENTER   Auto dock" : "W   正面から進入     ENTER   自動着艦");
@@ -468,6 +470,20 @@ static void impact(App *a) {
     }
 }
 
+// Blend out cross-track drift only inside the lit inbound funnel. Keep the
+// pilot's attitude and never accelerate a slow approach to the speed limit.
+static void trim_inbound(Game *g, Vec axis, Vec lateral, float gap, float dt) {
+    const float offset = len(lateral);
+    float proximity = SDL_clamp((285 - gap) / 135, 0, 1);
+    float center = SDL_clamp((42 + .12f * gap - offset) / 18, 0, 1);
+    float blend = 1 - expf(-10 * dt * proximity * proximity * (3 - 2 * proximity) * center);
+    float along = dot(g->vel, axis);
+    float cap = 84 + .48f * fmaxf(0, gap - 100);
+    Vec goal = mul(axis, fminf(along, cap));
+    goal = sub(goal, mul(lateral, fminf(1.8f, 42 / fmaxf(1, offset))));
+    g->vel = add(g->vel, mul(sub(goal, g->vel), blend));
+}
+
 void market_tick(App *a, Input in, float dt) {
     bool piloted = in.throttle > .1f && a->nav == 0;
     marketState *m = &a->market;
@@ -497,10 +513,18 @@ void market_tick(App *a, Input in, float dt) {
     float gap = -dot(rel, axis);
     Vec lateral = add(rel, mul(axis, gap));
     Vec fwd = {sinf(g->yaw) * cosf(g->pitch), sinf(g->pitch), cosf(g->yaw) * cosf(g->pitch)};
-    if (docked && !m->approach && piloted && gap > 25 && gap < 101 && len(lateral) < 23 &&
-        dot(fwd, axis) > .9f && dot(g->vel, axis) > 1 && !completed && !g->hyper && !a->spool &&
-        a->interdict.left <= 0 && dist(g->pos, m->previous) < 35 && !a->walk.active)
-        m->approach = true;
+    float along = dot(g->vel, axis);
+    bool manual = !m->approach && piloted && !completed && !g->hyper && !a->spool &&
+                  a->interdict.left <= 0 && !a->walk.active && !in.brake && !in.boost && !in.track &&
+                  !g->assist && !g->pivot && fabsf(in.strafe) < .1f && fabsf(in.climb) < .1f &&
+                  gap > 25 && gap < 285 && dot(fwd, axis) > .9f && along > 1 &&
+                  along > .75f * len(g->vel) && dist(g->pos, m->previous) < 35;
+    m->trim = manual && len(lateral) < 42 + .12f * gap;
+    if (m->trim) {
+        trim_inbound(g, axis, lateral, gap, dt);
+        if (docked && gap < 101 && len(lateral) < 23)
+            m->approach = true;
+    }
     if (docked && m->approach) {
         m->capture_pos = g->pos;
         m->clamp_time = .001f;
@@ -738,7 +762,42 @@ static int cruise_freight_test(Profile invoice) {
     return a.p.credits != proceeds || a.p.trips != 1 || a.market.cargo;
 }
 
+static int manual_entry_test(void) {
+    App a = {.preview = true, .cruising = true};
+    Game *g = &a.g;
+    Vec axis = mul(haven[0], 1 / len(haven[0]));
+    Vec side = {axis.z, 0, -axis.x};
+    for (int mode = 0; mode < 4; mode++) {
+        start_game(g, 0, 3);
+        g->realistic = mode / 2;
+        g->inertia = mode % 2;
+        align_bay(&a, 1);
+        g->yaw += .14f;
+        g->pos = add(sub(haven[0], mul(axis, 215)), mul(side, 26));
+        g->vel = add(mul(axis, 187), mul(side, 47));
+        a.market = (marketState){.previous = g->pos};
+        Input in = {.throttle = 1};
+        for (int j = 0; j < 180 && !a.market.clamp_time; j++) {
+            step_game(g, in, 1.f / 60);
+            market_tick(&a, in, 1.f / 60);
+        }
+        if (!a.market.clamp_time || len(g->vel) > 125 || fabsf(dot(g->vel, side)) > 30)
+            return 1;
+    }
+    g->pos = sub(haven[0], mul(axis, 90));
+    a.market = (marketState){.previous = g->pos};
+    for (int j = 0; j < 4; j++) {
+        Vec before = g->vel = add(mul(axis, 120), mul(side, j == 0 ? 200 : 20));
+        market_tick(&a, (Input){.throttle = j != 1, .boost = j == 2, .brake = j == 3}, 1.f / 60);
+        if (a.market.trim || a.market.clamp_time || dist(before, g->vel) > .01f)
+            return 1;
+    }
+    return 0;
+}
+
 int market_test(void) {
+    if (manual_entry_test())
+        return 1;
     App a = {.preview = true};
     load_profile(&a);
     a.op = 3;

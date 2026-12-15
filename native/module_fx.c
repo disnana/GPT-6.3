@@ -2,11 +2,11 @@
 #include <math.h>
 
 // Tint and geometry identify each active bank independently, even during linked fire.
-static const Color palette[4][3] = {
-    {0x44edffff, 0xff82edff, 0x4affbfff},
-    {0xffad46ff, 0xffde85ff, 0x78ffedff},
-    {0xad82ffff, 0x77dbffff, 0xff7552ff},
-    {0x64a2ffff, 0xb989ffff, 0xffce5bff},
+static const Color palette[4][4] = {
+    {0x44edffff, 0xff82edff, 0x4affbfff, 0xff684aff},
+    {0xffad46ff, 0xffde85ff, 0x78ffedff, 0xf66acaff},
+    {0xad82ffff, 0x77dbffff, 0xff7552ff, 0xffde91ff},
+    {0x64a2ffff, 0xb989ffff, 0xffce5bff, 0x45ffcbff},
 };
 static const float tau = 6.2831853f;
 static const Color ice = 0xf1fcffff;
@@ -65,6 +65,21 @@ static void pulse(const App *a, Point p, int type, float t, float motion, Color 
         glow(start.x, start.y, 52, fade(c, 1 - t));
         float lead = unit(.28f + t * 1.25f);
         Point tip = along(start, dest, lead);
+        if (type == 3) {
+            // Comet: a white nucleus and two tapered streamers shed from each wing.
+            Point tail = along(start, dest, unit(lead - .52f));
+            float angle = atan2f(tip.y - start.y, tip.x - start.x) + tau * .25f;
+            for (int k = -1; k <= 1; k += 2) {
+                Point edge = polar(tip, angle, k * 7, 1);
+                Point split = polar(tail, angle, k * (6 + 18 * motion), 1);
+                tri(tip.x, tip.y, edge.x, edge.y, split.x, split.y, fade(c, f * .82f));
+                stroke(split, edge, 1.3f, fade(0xffc35aff, f));
+            }
+            ribbon(tail, tip, 4, c, f);
+            disk(tip.x, tip.y, 4.7f, fade(ice, f));
+            glow(tip.x, tip.y, 53, fade(c, f));
+            continue;
+        }
         ribbon(along(start, dest, unit(lead - .42f)), tip, 3.2f, c, f);
         glow(tip.x, tip.y, 24, fade(c, f));
         if (type == 2) {
@@ -109,7 +124,19 @@ static void lance(const App *a, Point p, int type, float t, float motion, float 
             glow(start.x, start.y, 58, fade(c, f));
         }
     }
-    if (type == 1) {
+    if (type == 3) {
+        // Brand: four barbs close into a seal around the marked contact.
+        float r = 16 + fminf(32, 10 * scale) + 36 * f * f * motion;
+        float angle = t * motion * .56f;
+        arc(p, angle, tau, r, 1, 4, 2.8f, fade(c, unit(f * 2)));
+        for (int i = 0; i < 4; i++) {
+            float u = angle + i * tau * .25f;
+            Point tip = polar(p, u, r * .42f, 1), left = polar(p, u - .19f, r * .81f, 1);
+            Point right = polar(p, u + .19f, r * .81f, 1);
+            tri(tip.x, tip.y, left.x, left.y, right.x, right.y, fade(ice, f));
+            arc(p, u - .38f, .76f, r * 1.21f, 1, 6, 2, fade(c, f));
+        }
+    } else if (type == 1) {
         float r = 12 + fminf(144, scale * 92) * (1 - f * f);
         ring(p.x, p.y, r, 3, fade(c, f));
         ring(p.x, p.y, r * .85f, 1.2f, fade(ice, f * .78f));
@@ -127,6 +154,24 @@ static void lance(const App *a, Point p, int type, float t, float motion, float 
 static void field(Point p, int type, float life, float radius, float motion, Color c) {
     float f = unit(life * 5);
     float spin = (1.8f - life) * motion * 2.6f;
+    if (type == 3) {
+        // Dawn: the boundary stays at the gameplay radius; sunlight sweeps outward.
+        arc(p, 0, tau, radius, 1, 48, 1.7f, fade(c, f * .8f));
+        glow(p.x, p.y, radius, fade(c, f * .37f));
+        for (int i = 0; i < 16; i++) {
+            float u = i * tau / 16 + spin * .09f;
+            float phase = fmodf((1.8f - life) * motion * 1.6f + i * .375f, 1);
+            float r = radius * (.24f + .76f * phase);
+            Point left = polar(p, u - .11f, r * .64f, 1), right = polar(p, u + .11f, r * .64f, 1);
+            Point tip = polar(p, u, r, 1);
+            float strength = f * 4 * phase * (1 - phase);
+            tri(left.x, left.y, right.x, right.y, tip.x, tip.y, fade(c, strength * .53f));
+            stroke(left, tip, 1.6f, fade(ice, strength));
+            glow(tip.x, tip.y, 18, fade(c, strength));
+        }
+        ribbon(polar(p, 0, radius * .62f, 1), polar(p, tau * .5f, radius * .62f, 1), 2, c, f);
+        return;
+    }
     if (type == 2 && life <= .35f) {
         float t = 1 - life / .35f;
         float r = radius * (.12f + .88f * sqrtf(t));
@@ -176,7 +221,23 @@ static void field(Point p, int type, float life, float radius, float motion, Col
 static void wave(const App *a, Point p, int type, float t, Color c) {
     float f = 1 - t;
     bool eclipse = type == 1;
-    Point center = eclipse ? (Point){800, (a->p.view == 0 || a->p.view == 2) ? 610 : 450} : p;
+    Point ship = {800, (a->p.view == 0 || a->p.view == 2) ? 610 : 450};
+    if (type == 3) {
+        // Echo: successive crests radiate from the ship, even with the target off screen.
+        for (int j = 0; j < 3; j++) {
+            float r = (118 + 254 * t) * (1 - .23f * j);
+            for (int i = 0; i < 6; i++) {
+                float u = tau * i / 6;
+                arc(ship, u - .46f, .92f, r, .57f, 7, 3 - .6f * j, fade(j == 1 ? ice : c, f));
+                if (j == 0) {
+                    Point node = polar(ship, u, r, .57f);
+                    glow(node.x, node.y, 44, fade(c, f));
+                }
+            }
+        }
+        return;
+    }
+    Point center = eclipse ? ship : p;
     float radius = (eclipse ? 330 : 210) * (.28f + .72f * t);
     float aspect = eclipse ? .48f : .82f;
     int n = eclipse ? 16 : 10;
@@ -203,14 +264,14 @@ void module_fx(const App *a) {
     Point p = {0};
     if (s->well_life > 0 && visible(g, s->well, &p, &depth)) {
         int type = a->p.module[2];
-        float r = fminf(178, focal * (float[]){85, 113, 125}[type] / depth);
+        float r = fminf(178, focal * (float[]){85, 113, 125, 145}[type] / depth);
         field(p, type, s->well_life, r, motion, palette[2][type]);
     }
     for (int slot = 0; slot < 4; slot++) {
         if (s->flash[slot] <= 0)
             continue;
         int type = a->p.module[slot];
-        if (!(slot == 3 && type == 1) && !visible(g, s->beam[slot], &p, &depth))
+        if (!(slot == 3 && (type == 1 || type == 3)) && !visible(g, s->beam[slot], &p, &depth))
             continue;
         Color c = palette[slot][type];
         float t = 1 - unit(s->flash[slot] / (slot == 0 ? .09f : .25f));

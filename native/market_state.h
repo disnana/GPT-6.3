@@ -2,7 +2,7 @@
 typedef struct {
     Vec carrier, track, drift, previous;
     int cargo, raider, salvage, kills, banked;
-    bool raided, stolen, approach;
+    bool raided, stolen, approach, trim;
     float clamp_time;
     bool moored;
     float outbound;
