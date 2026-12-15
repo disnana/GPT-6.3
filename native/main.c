@@ -903,6 +903,24 @@ static bool gallery(App *a) {
     sample.notice_until = 0;
     if (sample.interdict.left <= 0 || !frame(&sample, "ambush.ppm"))
         return false;
+    for (int i = 0; i < 4; i++) {
+        sample = *a;
+        sample.mode = i == 3 ? 0 : 2;
+        sample.wave = 1;
+        sample.p.count = 0;
+        sample.p.view = 3;
+        start_sortie(&sample, i == 3 ? 2 : i);
+        int flagship = i == 3 ? 0 : sample.battle.boss;
+        if (flagship < 0)
+            return false;
+        Vec pos = sample.g.units[flagship].pos;
+        sample.g.pos = (Vec){pos.x - 100, pos.y + 54, pos.z - 76};
+        sample.g.yaw = atan2f(100, 76);
+        sample.g.pitch = -atan2f(54, hypotf(100, 76));
+        sample.time += 1;
+        if (!frame(&sample, (const char *[]){"iris.ppm", "moloch.ppm", "zenith.ppm", "aegis.ppm"}[i]))
+            return false;
+    }
     a->mode = 2;
     a->wave = 1;
     start_sortie(a, 0);
@@ -1172,6 +1190,8 @@ static void reel_tick(App *a, int n) {
     }
     if (n == 0 || n == 450 || n == 720 || n == 1020 || n == 1260 || n == 1500) {
         a->p.model = n < 720 ? 2 : n < 1020 ? 0 : n < 1260 ? 3 : n < 1500 ? 1 : 4;
+        a->mode = n == 1020 ? 2 : 0;
+        a->wave = 1;
         start_sortie(a, n == 0 || n == 1260 ? 2 : n == 720 ? 0 : 1);
         if (n == 450 || n == 1260) {
             command(a, SDLK_F6);
@@ -1196,6 +1216,7 @@ static void reel_tick(App *a, int n) {
         float u = (n - 240) / 210.f;
         a->walk.pitch = -.09f;
         a->walk.yaw = 3.14159265f + .31f * sinf(u * 6.2831853f);
+        a->walk.sprint = n >= 299 && n < 365;
         walk_tick(a, 0, 0, .77f, 0, 1.f / 60);
     } else {
         if (n >= 450 && n < 720) {
@@ -1284,6 +1305,17 @@ int main(int argc, char **argv) {
         }
     }
 
+#ifdef _WIN32
+    // Explorer shortcuts can start the game outside the directory containing its resources.
+    if (!a.preview || reel || bench) {
+        wchar_t path[4096];
+        char *base = SDL_GetBasePath();
+        bool ok = base && wide_path(base, path) && _wchdir(path) == 0;
+        SDL_free(base);
+        if (!ok)
+            return 1;
+    }
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
         SDL_Log("%s", SDL_GetError());
         return 1;
@@ -1298,6 +1330,12 @@ int main(int argc, char **argv) {
     int result = 1;
     if (!w || !pixels || !gpu_init(w, pixels)) {
         SDL_Log("Startup failed. Run in native/ with Vulkan and Pilot.otf available. %s", SDL_GetError());
+        if (!a.preview)
+            SDL_ShowSimpleMessageBox(
+                SDL_MESSAGEBOX_ERROR, "STARFALL",
+                "Vulkan 対応ドライバーと、展開したフォルダーの Pilot.otf・SPV "
+                "ファイルを確認してください。\nCheck your Vulkan driver and extract all game files.",
+                w);
         goto done;
     }
     audio_init();
@@ -1471,7 +1509,8 @@ int main(int argc, char **argv) {
             passage_tick(&a, dt);
         else if (a.walk.active && !a.op) {
             const Uint8 *k = SDL_GetKeyboardState(NULL);
-            float zoom = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+            a.walk.sprint = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+            float zoom = k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL];
             a.walk.zoom += (zoom - a.walk.zoom) * (1 - expf(-dt * 16));
             walk_tick(&a, mx, my, k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
                       k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A], dt);

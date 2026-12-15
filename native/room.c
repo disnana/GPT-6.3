@@ -71,7 +71,7 @@ void room_stream_close(void) {
 }
 
 void room_begin(const App *a, bool adjacent) {
-    camera.eye = (Vec){a->walk.x, 1.62f, a->walk.z};
+    camera.eye = (Vec){a->walk.x, 1.62f + a->walk.bob, a->walk.z};
     camera.adjacent = adjacent;
     camera.room = &rooms[!!a->walk.station];
     camera.sill = a->walk.station ? -10.9f : -5.f - deck_extension(a->p.model);

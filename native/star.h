@@ -32,6 +32,8 @@ void ring(float x, float y, float radius, float width, Color c);
 void glow(float x, float y, float radius, Color c);
 void text(float x, float y, float size, Color c, const char *s); // y top
 float measure(float size, const char *s);
+void capital_ship(float x, float y, float span, float yaw, float pitch, float roll, int type, float thrust,
+                  float time);
 void ship(float x, float y, float span, float yaw, float pitch, float roll, int model, float thrust,
           float time); // yaw,pitch,roll radians, 0 = rear, positive yaw nose to right, pitch up. model 0-2
                        // player,3 enemy,4 ally

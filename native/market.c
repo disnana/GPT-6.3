@@ -465,7 +465,8 @@ void market_field(App *a) {
         }
     }
     if (a->p.carrier && project(g, m->carrier, &x, &y, &z) && z > 16)
-        ship(x, y, fminf(510, g->focal * 84 / z), .73f, .29f, 0, 2, .26f, g->time);
+        capital_ship(x, y, fminf(755, g->focal * 156 / z), .73f - g->yaw, -g->pitch, -g->bank, 3, .26f,
+                     g->time);
 }
 
 static void beacon(App *a, Vec p, const char *name, Color c, bool active) {

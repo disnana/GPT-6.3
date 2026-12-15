@@ -4,6 +4,7 @@ CPPFLAGS += $(shell pkg-config --cflags sdl2 freetype2 vulkan)
 CFLAGS += -std=c11 -Wall -Wextra
 LDLIBS = $(shell pkg-config --libs sdl2 freetype2 vulkan) -lm
 ifeq ($(OS),Windows_NT)
+LDFLAGS += -mwindows
 CPPFLAGS += -DSDL_MAIN_HANDLED -DNOMINMAX
 LDLIBS += -lws2_32 -luserenv -lbcrypt -ladvapi32 -lntdll -lsynchronization -ldbghelp -lkernel32 -luser32 -lshell32
 EXT = .exe
@@ -17,7 +18,7 @@ SHADERS = sky.vert.spv sky.frag.spv ui.vert.spv ui.frag.spv
 all: starfall$(EXT)
 starfall$(EXT): $(OBJ) libsim.a $(SHADERS) Pilot.otf
 	$(CC) $(LDFLAGS) $(OBJ) libsim.a $(LDLIBS) -o $@
-ship.o: hull_detail.inc
+ship.o: hull_detail.inc capital.inc
 %.o: %.c $(wildcard *.h)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c $< -o $@
 libsim.a: sim.rs

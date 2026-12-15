@@ -18,7 +18,7 @@ typedef struct {
     Color paint;
     float unit, beam, roof, engine_x;
     enum { OUTER, PRESSURE, GLASS, SPINE } part;
-    Plate faces[180];
+    Plate faces[320];
 } Hull;
 static const Color white = 0xd5e1eaff, dark = 0x354860ff, iron = 0x647c94ff, black = 0x132035ff;
 static const Color ice = 0x90ffffff;
@@ -57,7 +57,7 @@ static Vec fit_deck(const Hull *h, Vec p) {
 }
 // Depth ordering within each assembly. Draw detached mirrored assemblies far to near.
 static void face(Hull *h, Vec a, Vec b, Vec c, Vec d, Color color, int seam) {
-    if (h->n >= 180)
+    if (h->n >= (int)SDL_arraysize(h->faces))
         return;
     if (h->part != OUTER) {
         a = fit_deck(h, a);
@@ -103,8 +103,9 @@ static void face(Hull *h, Vec a, Vec b, Vec c, Vec d, Color color, int seam) {
     if (brightness < .29f)
         brightness = .29f;
     // Cool bounce from the planet and a hard white key from above.
-    if (color != ice && color != 0xff534aff)
+    if (color != ice && color != 0xff534aff && (color & 255) == 255)
         color = lit(color, brightness);
+    color |= 255;
     h->faces[h->n++] = (Plate){{p, q, r, s}, (p.z + q.z + r.z + s.z) * .25f, color, seam};
 }
 static int compare(const void *a, const void *b) {
@@ -314,7 +315,66 @@ static void center_body(Hull *h, float thrust, float t) {
     h->part = OUTER;
     turbine(h, 0, -36, thrust, t);
 }
+#include "capital.inc"
 #include "hull_detail.inc"
+
+// Keep the full model's stations even for distant escort formations. The
+// compact mesh uses at most 72 faces, including two tapered exhaust cones.
+static void formation_mesh(Hull *h, bool medium, float power) {
+    int m = h->model;
+    float w = h->unit ? 11 * h->beam : 11, roof = h->unit ? h->roof : 8;
+    float nose = m == 1 ? 68 : m == 2 ? 45 : 61;
+    float engine_bow = (float[]){16, 41, 22, 16, 16, 30, 38}[m];
+    float far = h->sy >= 0 ? -1 : 1;
+    for (int i = 0; i < 2; i++) {
+        float s = i ? -far : far;
+        const float *q = foil_tips[m];
+        Vec a = v(5 * s, 0, -32), b = v(q[0] * s, q[1], q[2]), c = v(q[0] * s, q[1], q[3]),
+            d = v(5 * s, 0, 23);
+        Vec up = v(0, 3, 0);
+        face(h, a, b, c, d, iron, 0);
+        face(h, sub(a, up), sub(b, up), sub(c, up), sub(d, up), dark, 0);
+        face(h, a, b, sub(b, up), sub(a, up), dark, 0);
+        face(h, c, d, sub(d, up), sub(c, up), white, 0);
+        face(h, b, c, sub(c, up), sub(b, up), black, 0);
+        face(h, b, v(b.x + 4 * s, b.y + 8, b.z - 7), v(b.x + 4 * s, b.y + 8, b.z - 1), c, h->paint, 0);
+        if (m == 5 || m == 6) {
+            float z = m == 5 ? -50 : 32, x = s * (m == 5 ? 32 : 43);
+            face(h, v(9 * s, 2, 0), v(x, -4, z), v(x + 2 * s, -4, z - 6), v(8 * s, 0, -22), h->paint, 0);
+            face(h, v(9 * s, 2, 0), v(x, -4, z), v(x, -4, z), v(x - 3 * s, 6, z - 9), iron, 0);
+        }
+        if (medium) {
+            FoilPatch foil = {a, b, d, c};
+            foil_plate(h, &foil, .38f, .79f, .1f, .96f, .12f, white);
+            foil_plate(h, &foil, .82f, .9f, .08f, .98f, .15f, h->paint);
+            foil_plate(h, &foil, .58f, .76f, .44f, .78f, .26f, dark);
+            foil_plate(h, &foil, .95f, .98f, .32f, .64f, .19f, s < 0 ? 0xf43326fe : ice);
+        }
+        float x = h->engine_x * s;
+        strut(h, v(x, 0, -44), v(x, 0, -16), 5, 4, 6.7f, 5.8f, dark);
+        strut(h, v(x, 0, -16), v(x, 0, engine_bow), 6.7f, 5.8f, 2, 2, white);
+        if (medium) {
+            block(h, x, 0, -34, 6.2f, 5.1f, 2, h->paint);
+            panel(h, x, 5.98f, -25, 2.8f, 8, black);
+        }
+        Vec jet = v(x, 0, -45 - 16 * power);
+        Vec rim[] = {v(x - 3.7f, 0, -44.1f), v(x, 3, -44.1f), v(x + 3.7f, 0, -44.1f), v(x, -3, -44.1f)};
+        for (int k = 0; k < 4; k++)
+            face(h, rim[k], rim[(k + 1) % 4], jet, jet, m == 3 ? 0xff7048fe : 0x54c5fffe, 0);
+    }
+    strut(h, v(0, 0, -36), v(0, 0, -23), 6, 4, w, roof, dark);
+    strut(h, v(0, 0, -23), v(0, 0, 24), w, roof, w, roof, iron);
+    strut(h, v(0, 0, 24), v(0, 0, nose), w, roof, 1, 1, white);
+    float cab = h->unit ? .22f / h->unit : 1;
+    strut(h, v(0, roof + 1, 13 - 8 * cab), v(0, roof, 13 + 10 * cab), 6 * cab, 3.5f * cab, 3 * cab,
+          1.6f * cab, 0x32648aff);
+    if (medium) {
+        block(h, 0, roof, -17, 4, 1.9f, 10, dark);
+        panel(h, 0, roof + 2, -23, .75f, 12, ice);
+        endcap(h, 0, 0, -36.1f, 3.5f, 2.8f, ice);
+    }
+    flush(h);
+}
 void ship(float x, float y, float span, float yaw, float pitch, float roll, int model, float thrust,
           float time) {
     // IDs 7..11 are allied variants of the five flyable hulls.
@@ -347,43 +407,15 @@ void ship(float x, float y, float span, float yaw, float pitch, float roll, int 
         h.engine_x = fmaxf(h.engine_x, 11 * h.beam + 7.4f);
     }
     h.detail = span > 350;
-    h.paint = model == 3 ? 0xff534aff : model == 4 ? 0x36cedfff : model == 2 ? 0xf76f38ff : 0xffa020ff;
+    h.paint = model == 3 ? 0xff534aff : model == 4 ? 0x36cedfff : model == 2 ? 0xc75c33ff : 0xdf892fff;
     if (model == 5)
-        h.paint = 0xbb8cffff;
+        h.paint = 0x9a80c2ff;
     if (model == 6)
-        h.paint = 0xffdb57ff;
+        h.paint = 0xdbb352ff;
     if (ally)
-        h.paint = (Color[]){0x45cbefff, 0x68efe2ff, 0x4698ffff, 0, 0, 0x9890ffff, 0xa1eeaeff}[model];
-    if ((span < 48 && !full && !medium) || compact) {
-        // A few projected facets without a depth sort or per-panel seams.
-        float aft = model == 3 || model == 5 ? 9 : model == 6 ? -51 : -32;
-        float width = model == 1 ? 39 : 49;
-        Vec nose = project_ship(&h, v(0, 0, 55)), stern = project_ship(&h, v(0, 1, -37));
-        Vec spine = project_ship(&h, v(0, 13, -4));
-        for (int i = -1; i <= 1; i += 2) {
-            Vec tip = project_ship(&h, v(i * width, 2, aft)), rib = project_ship(&h, v(i * 12, 0, -21));
-            tri(nose.x, nose.y, tip.x, tip.y, rib.x, rib.y, h.paint);
-            tri(nose.x, nose.y, rib.x, rib.y, spine.x, spine.y, i == 1 ? iron : white);
-            tri(stern.x, stern.y, rib.x, rib.y, spine.x, spine.y, dark);
-        }
-        if (h.cy > 0)
-            glow(stern.x, stern.y, h.k * 21, model == 3 ? 0xff5325ff : 0x4ceaffff);
-        return;
-    }
-    if (medium || (!full && span < 110)) {
-        // Distant contacts retain a faceted hull, silhouette and engine signature.
-        for (int i = -1; i <= 1; i += 2) {
-            float aft = model == 3 || model == 5 ? 10 : model == 6 ? -51 : -34;
-            face(&h, v(0, 0, 27), v(i * 49, 3, aft + 9), v(i * 48, -2, aft), v(0, -4, -37), h.paint, 0);
-            face(&h, v(0, 0, 20), v(i * 32, 3, aft + 2), v(i * 24, 11, aft - 4), v(0, 0, -30), iron, 0);
-        }
-        Rib low[] = {
-            {-36, 12, 8, 0, dark}, {-6, 14, 11, 0, model == 3 ? h.paint : white}, {54, 1, 1, 0, black}};
-        SHELL((&h), 0, low);
-        flush(&h);
-        Vec p = project_ship(&h, v(0, 0, -36));
-        if (h.cy > 0)
-            glow(p.x, p.y, h.k * 24, model == 3 ? 0xff5325ff : 0x4ceaffff);
+        h.paint = (Color[]){0x6295acff, 0x5a9f99ff, 0x506f96ff, 0, 0, 0x7f799eff, 0x759a8aff}[model];
+    if (compact || medium || (!full && span < 110)) {
+        formation_mesh(&h, !compact && (medium || span >= 48), thrust);
         return;
     }
     float far = h.sy >= 0 ? -1 : 1;

@@ -267,11 +267,31 @@ void fleet_start(App *a) {
         g->part[j] = w->part;
         g->frame[j] = w->model;
     }
+    for (int i = 0; i < g->unit_count; i++)
+        a->attitude[i] = (struct Attitude){.yaw = g->units[i].kind <= 1 ? 3.14159265f : 0, .power = .4f};
 }
 void fleet_tick(App *a, Input input, float dt) {
-    (void)a;
     (void)input;
-    (void)dt;
+    const Game *g = &a->g;
+    if (dt <= 0)
+        return;
+    float turn = 1 - expf(-dt * 5), heavy = 1 - expf(-dt * 1.4f);
+    for (int i = 0; i < g->unit_count; i++) {
+        const Unit *u = &g->units[i];
+        if (u->hp <= 0 || u->kind == 3)
+            continue;
+        bool capital = u->kind == 4 || ((a->mode == 1 || a->mode == 2) && a->battle.boss == i);
+        struct Attitude *r = &a->attitude[i];
+        float flat = hypotf(u->vel.x, u->vel.z), speed = hypotf(flat, u->vel.y);
+        float delta = flat > 1 ? remainderf(atan2f(u->vel.x, u->vel.z) - r->yaw, 6.2831853f) : 0;
+        float response = capital ? heavy : turn;
+        r->yaw = remainderf(r->yaw + delta * response, 6.2831853f);
+        if (speed > 1)
+            r->pitch += (atan2f(u->vel.y, flat) - r->pitch) * response;
+        float limit = capital ? .11f : .69f;
+        r->bank += (SDL_clamp(-delta, -limit, limit) - r->bank) * response;
+        r->power += (SDL_clamp(speed / (capital ? 42 : 155), .12f, 1.f) - r->power) * turn;
+    }
 }
 void fleet_hud(App *a) { (void)a; }
 

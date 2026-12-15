@@ -49,10 +49,11 @@ void walk_enter(App *a, bool docked) {
     a->notice_until = 0;
 }
 
-static void move(Walk *w, float extra, float forward, float strafe, float dt) {
+static void move(Walk *w, float extra, float forward, float strafe, float dt, float motion) {
     float s = sinf(w->yaw), c = cosf(w->yaw);
     float blend = w->station ? SDL_clamp((w->z + 10.9f) * .5f, 0, 1) : 0;
     float speed = 3.7f + 1.3f * blend * blend * (3 - 2 * blend);
+    speed *= 1 + .65f * w->pace;
     float step = dt * speed / fmaxf(1, hypotf(forward, strafe));
     float wall = w->station ? 7.f : 2.35f;
     float seam = w->station ? -10.9f : -5.f - extra;
@@ -75,13 +76,20 @@ static void move(Walk *w, float extra, float forward, float strafe, float dt) {
         doorway = true;
     }
     z = SDL_clamp(z, doorway ? seam - step : rear, w->station ? 10.45f : 3.02f);
-    w->stride += hypotf(x - w->x, z - w->z);
-    float stride = 1.27f + .28f * blend;
-    if (w->stride >= stride) {
+    // Use actual displacement so pushing against a wall cannot sustain a run.
+    float travel = hypotf(x - w->x, z - w->z);
+    bool running = w->sprint && travel > dt * .1f;
+    w->pace += (running - w->pace) * (1 - expf(-dt * (running ? 8 : 13)));
+    // Normalized phase keeps footfalls continuous when gait or surface changes.
+    float stride = (1.27f + .28f * blend) * (1 + .34f * w->pace);
+    w->stride += travel / stride;
+    if (w->stride >= 1) {
         audio_event((w->station ? SOUND_PORT_L : SOUND_DECK_L) + !w->left_foot);
         w->left_foot = !w->left_foot;
-        w->stride -= stride;
+        w->stride -= 1;
     }
+    float bob = -.026f * motion * w->pace * cosf(w->stride * 2 * PI_F) / (1 + w->zoom);
+    w->bob += (bob - w->bob) * (1 - expf(-dt * 24));
     w->x = x;
     w->z = z;
     if (doorway && w->z < seam) {
@@ -103,7 +111,7 @@ void walk_tick(App *a, float dx, float dy, float forward, float strafe, float dt
     w->pitch = SDL_clamp(w->pitch - dy * gain, -1.28f, 1.28f);
     while (dt > 0) {
         float step = fminf(dt, 1.f / 60.f);
-        move(w, deck_extension(a->p.model), forward, strafe, step);
+        move(w, deck_extension(a->p.model), forward, strafe, step, a->p.motion * .1f);
         dt -= step;
     }
 }
@@ -217,11 +225,12 @@ void walk_hud(App *a) {
         box(800 - width / 2, 725, width, 49, INK);
         center(800, 736, 21, GOLD, msg);
     }
-    const char *help = w->station
-                           ? L("WASD   移動     Shift   拡大     E / 左クリック   使用     ESC   自機を向く",
-                               "WASD   Move      Shift   Zoom      E / LMB   Use      ESC   Face ship")
-                           : L("WASD   移動     Shift   拡大     E / 左クリック   使用     ESC   操縦席へ",
-                               "WASD   Move      Shift   Zoom      E / LMB   Use      ESC   Return to seat");
+    const char *help =
+        w->station
+            ? L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   自機を向く",
+                "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Face ship")
+            : L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   操縦席へ",
+                "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Return to seat");
     float width = measure(17, help) + 42;
     box(800 - width / 2, 816, width, 40, INK);
     center(800, 824, 17, WHITE, help);
@@ -249,6 +258,33 @@ int walk_test(void) {
         if (w->station || fabsf(w->z + 4.52f + extra) > .005f)
             return 1;
     }
+    a.p.model = 2;
+    a.p.motion = 10;
+    walk_enter(&a, true);
+    w->sprint = true;
+    w->yaw = PI_F;
+    walk_tick(&a, 0, 0, 1, 0, .1f);
+    if (w->pace < .4f || w->pace > .7f || w->z >= 2.63f || w->z < 2.38f)
+        return 1;
+    walk_tick(&a, 0, 0, 1, 0, 3.4f);
+    if (!w->station || w->pace < .99f || fabsf(w->bob) > .026f)
+        return 1;
+    walk_tick(&a, 0, 0, -1, 0, .45f);
+    if (w->station || w->z < -17 || w->z > -14)
+        return 1;
+    w->sprint = false;
+    walk_tick(&a, 0, 0, 0, 0, .6f);
+    if (w->pace > .001f || fabsf(w->bob) > .001f)
+        return 1;
+    walk_enter(&a, false);
+    a.p.motion = 0;
+    w->sprint = true;
+    walk_tick(&a, 0, 0, -1, 0, 3);
+    if (w->bob || w->pace < .99f)
+        return 1;
+    walk_tick(&a, 0, 0, -1, 0, 1);
+    if (w->station || w->pace > .001f || fabsf(w->z + 16.52f) > .005f)
+        return 1;
     a.p.model = 1;
     walk_enter(&a, true);
     walk_key(&a, SDLK_e);

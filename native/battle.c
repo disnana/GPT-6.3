@@ -67,6 +67,8 @@ static void summon(App *a, int type) {
     b->last_hp = b->maximum;
     Vec offset = {0, 0, g->pos.z > 800 ? -420 : 420};
     b->boss = spawn(g, 1, add(g->pos, offset), b->maximum);
+    if (b->boss >= 0)
+        a->attitude[b->boss] = (struct Attitude){.yaw = offset.z > 0 ? 3.14159265f : 0, .power = .45f};
     b->timer = 1.25f;
     b->phase = 1;
     b->charge = b->flash = b->warning = b->collision = 0;
@@ -358,39 +360,6 @@ static void boss_overlay(const Game *g, const battleState *b) {
         box(483 + 480 * (j ? .68f : .32f), 802, 3, 15, INK);
     float x, y, z;
     bool seen = project(g, u->pos, &x, &y, &z);
-    if (seen && z > 15) {
-        float r = fminf(130, 26 * g->focal / z);
-        // Keep the central silhouette visible under a moving crown of phase armor.
-        if (!b->type) {
-            ring(x, y, r * .89f, 2, tint);
-            for (int i = 0; i < 6; i++) {
-                float a = g->time * .55f + i * 1.0472f;
-                float sx = x + r * .89f * cosf(a), sy = y + r * .89f * sinf(a);
-                glow(sx, sy, r * .46f, 0xffb94da0u);
-                disk(sx, sy, r * .06f, PAPER);
-            }
-        } else if (b->type == 1) {
-            for (int s = -1; s <= 1; s += 2) {
-                float reach = r * (b->charge > 0 ? 1.58f : 1.24f);
-                tri(x + s * r * .38f, y - r * .25f, x + s * reach, y - r * .66f, x + s * r * .64f,
-                    y + r * .48f, 0x772931ebu);
-                line(x + s * reach, y - r * .66f, x + s * r * .64f, y + r * .48f, 3, FIRE);
-            }
-        } else {
-            for (int i = 0; i < 3 + b->phase; i++) {
-                float a = i * 6.283185f / (3 + b->phase) - g->time * .8f;
-                float tip = x + cosf(a) * r * 1.32f, top = y + sinf(a) * r * 1.32f;
-                float ex = x + cosf(a + .42f) * r * .6f, ey = y + sinf(a + .42f) * r * .6f;
-                tri(tip, top, ex, ey, x + cosf(a) * r * .52f, y + sinf(a) * r * .52f, 0xb27cfd77u);
-                line(tip, top, ex, ey, 2, tint);
-            }
-        }
-        for (int j = 0; j < 12; j++) {
-            float a = g->time * .55f + j * .523599f;
-            float dx = cosf(a), dy = sinf(a);
-            line(x + r * dx, y + r * dy, x + (r + 8) * dx, y + (r + 8) * dy, 2, tint);
-        }
-    }
     if (b->warning > 0) {
         snprintf(msg, sizeof msg, "%s     %.1f s", warnings[b->type], b->warning);
         box(578, 149, 444, 44, 0x240f17e8);

@@ -71,11 +71,11 @@ static void cabin_detail(Hull *h, const Rib *ribs) {
     }
 }
 
+static const float foil_tips[][4] = {{50, 1, -36, -26}, {40, 1, -48, -38}, {54, 1, -36, -11}, {50, 7, 2, 12},
+                                     {50, 1, -36, -26}, {44, 10, 7, 24},   {55, -5, -51, -24}};
 static void hull_foil(Hull *h, float side) {
     // tip station, local height, trailing and leading z
-    static const float tips[][4] = {{50, 1, -36, -26}, {40, 1, -48, -38}, {54, 1, -36, -11}, {50, 7, 2, 12},
-                                    {50, 1, -36, -26}, {44, 10, 7, 24},   {55, -5, -51, -24}};
-    const float *q = tips[h->model];
+    const float *q = foil_tips[h->model];
     float x = q[0] * side;
     FoilPatch f = {v(5 * side, 0, -32), v(x, q[1], q[2]), v(5 * side, 0, 23), v(x, q[1], q[3])};
     // Reinforced leading edge: exposed spar, separately painted wear plates.

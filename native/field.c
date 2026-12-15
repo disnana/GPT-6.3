@@ -39,21 +39,7 @@ static void escape_pod(float x, float y, float w, float t) {
     float f = fmodf(t, 1.f);
     ring(x, y, r * (1.2f + f * 1.6f), 1.6f, fade(0xffcb4a00, 1 - f));
 }
-static void carrier(float x, float y, float w, float t) {
-    // Twin armored hangars and chase lights along the landing deck.
-    float k = w / 100;
-    ship(x, y, w, 1.02f, .37f, 0, 2, .24f, t);
-    for (int j = -1; j <= 1; j += 2) {
-        float a = x - 32 * k, b = y + (j * 9 + 5) * k;
-        line(a, b, a + 55 * k, b - 14 * k, 10 * k, 0x20344aff);
-        line(a, b - 2 * k, a + 55 * k, b - 16 * k, 5 * k, 0x91a9bdff);
-        for (int i = 0; i < 13; i++) {
-            float q = (i + fmodf(t * 4, 1)) * 4;
-            disk(a + k * q, b - k * q * .25f, k * .75f, 0x9dffffff);
-        }
-        glow(a, b, k * 14, 0x43dcffff);
-    }
-}
+static bool flagship(const App *a, int i) { return (a->mode == 1 || a->mode == 2) && a->battle.boss == i; }
 static void burst(Contact p, float f, bool dead) {
     float size = dead ? p.w * 1.7f : p.w * .68f;
     float radius = size * (1 - f + .08f);
@@ -135,7 +121,11 @@ void playfield(App *a) {
         if (!project(g, u->pos, &p.x, &p.y, &p.z))
             continue;
         float span = u->kind == 2 ? 112 * hull_scale(g->frame[i]) : (float[]){15, 24, 0, 10, 95}[u->kind];
-        p.w = fminf(span * g->focal / p.z, u->kind == 4 ? 630 : 215);
+        if (flagship(a, i))
+            span = (float[]){112, 142, 126}[a->battle.type];
+        if (u->kind == 4)
+            span = 156;
+        p.w = fminf(span * g->focal / p.z, (u->kind == 4 || flagship(a, i)) ? 755 : 215);
         if (p.x < -p.w || p.x > 1600 + p.w || p.y < -p.w || p.y > 900 + p.w)
             continue;
         contacts[n++] = p;
@@ -150,14 +140,17 @@ void playfield(App *a) {
     for (int i = 0; i < n; i++) {
         Contact p = contacts[i];
         const Unit *u = g->units + p.id;
+        const struct Attitude *rot = &a->attitude[p.id];
+        float heading = rot->yaw - g->yaw;
+        float pitch = rot->pitch * cosf(heading) - g->pitch;
+        float bank = rot->bank - g->bank + rot->pitch * sinf(heading);
         if (u->hp > 0) {
             if (u->kind == 3)
                 escape_pod(p.x, p.y, p.w, g->time);
-            else if (u->kind == 4)
-                carrier(p.x, p.y, p.w, g->time);
+            else if (u->kind == 4 || flagship(a, p.id))
+                capital_ship(p.x, p.y, p.w, heading, pitch, bank, u->kind == 4 ? 3 : a->battle.type,
+                             rot->power, g->time);
             else {
-                float heading = atan2f(u->vel.x, u->vel.z) - g->yaw;
-                float bank = .34f * sinf(g->time * 1.6f + p.id);
                 int model = u->kind == 2 ? 7 + g->frame[p.id] : 3;
                 // Reserve full detail for the nearest contacts and the target.
                 if (n - i > 24 && g->target != p.id)
@@ -179,7 +172,7 @@ void playfield(App *a) {
                     if (!(model & 16))
                         model |= *tier == 2 ? 32 : *tier == 1 ? 64 : 16;
                 }
-                ship(p.x, p.y, p.w, heading, .26f, bank, model, .55f, g->time);
+                ship(p.x, p.y, p.w, heading, pitch, bank, model, rot->power, g->time);
                 if (u->kind == 1 && u->shield > 0)
                     ring(p.x, p.y, p.w * .55f, 1.6f, 0xff6b727a);
             }
