@@ -196,6 +196,8 @@ make -j4 check
 
 ### 任務を手元で確認する
 
+[操縦席を離れ、船尾を向いて配電を切り替える（音声付き動画・10秒）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-wrist-walk.mp4)
+
 初期設定は **前方 HUD**。F2 の[操縦席の任務表示](../docs/native-wrist-settings.jpg)で **手元 HUD** を選ぶと、F6 の[操縦席](../docs/native-wrist-flight.jpg)に入ると左手元に任務パネルが開きます。操縦モードと描画スタイルには依存しません。従来のセーブでは前方 HUD から開始します。
 
 - **F1** で収納・再展開できます。収納中は任務欄が消えて視界が広がります。左の索敵パネルと[同時に表示](../docs/native-workspace.jpg)できます。左を開くと手元は中央下に移動します。
