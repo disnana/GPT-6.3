@@ -11,7 +11,8 @@
 enum Page { HOME, CONTRACT, HANGAR, OPTIONS, GUIDE, FLIGHT, PAUSE, REPORT, HUB };
 typedef struct {
     float x, z, yaw, pitch;
-    bool active, station, docked;
+    float stride, zoom;
+    bool active, station, docked, left_foot;
 } Walk;
 typedef struct {
     int model, chip, part, active, chips, parts;
@@ -32,6 +33,7 @@ typedef struct {
     unsigned char lod[256];
     bool free_look;
     float look_yaw, look_pitch;
+    bool suppress_click;
     Game g;
     int row, mission, reward;
     bool end, preview, save_error, cinematic, flight_settings;

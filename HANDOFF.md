@@ -2,13 +2,13 @@
 
 ## ネイティブ移植版
 
-対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan の21画面を検証する。配布物を作る game ジョブは従来の Godot 版用。
+対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan の32画面を検証する。配布物を作る game ジョブは従来の Godot 版用。
 
-pilot.cfg は --import-godot で初回のみ変換できる。新しいセーブは SF4。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
+pilot.cfg は --import-godot で初回のみ変換できる。刷新版は pilot-rework.dat (SF5) に保存し、未作成なら従来版の pilot.dat を読み込む。SF4 の進行を保持し、視野角や描画設定を補う。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
 
 ## 2026-12-15 JST 更新
 
-作業ブランチは disnana/GPT-6.3 の starfall のみ。main は VESPER。GitHubの最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall) を確認してから開始する。言語は日本語。ユーザーは積極的な並行開発、PCの画質と効率の両立、iPhoneの操作対応を希望。iOSビルドの依頼はない。参考作品の具体的な人物や機体名、固有の場面を移植せず、傭兵生活と機体操作をオリジナルとして設計する。
+刷新版は starfall-rework で作業。従来の starfall とは分離する。main は VESPER。GitHubの最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall-rework) を確認してから開始する。言語は日本語。ユーザーは積極的な並行開発、PCの画質と効率の両立、iPhoneの操作対応を希望。iOSビルドの依頼はない。参考作品の具体的な人物や機体名、固有の場面を移植せず、傭兵生活と機体操作をオリジナルとして設計する。
 
 - まず README.md と DESIGN.md、次に main.gd を読む。前回の基点は 9c98566。今回の主要な統合は eb2d53d（交易・陣形・母船）、4c7b087（録画・負荷計測）、dadfd94（タッチ・海賊・依頼主）、e740d6b（日本語・操縦席・電源系統・レーダー・高速航行）。以降の履歴には飛行補助の切替、シールド突破、無線、冷却優先と慣性飛行を組み合わせた低出力潜航がある。
 - Godot 4.8 stable 標準版。godot --headless --import の後に bash tools/test.sh。通常3作戦の最終自動試験は30,536点。操縦試験と120機のボス撃破シミュレーションは別。headlessの負荷試験は機能確認だけで、FPSは報告しない。
@@ -24,7 +24,7 @@ pilot.cfg は --import-godot で初回のみ変換できる。新しいセーブ
 
 # 次の Astra へ ｜ STARFALL・Armada 開発引き継ぎ
 
-2026-12-15 JST。直近の実装は f8a04f97ba04a7879d87c367fbb44880f6ddb0cf。作業前に GitHub の starfall 最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall) を確認する。ローカル一時領域や前の会話には依存しない。
+2026-12-15 JST。直近の実装は f8a04f97ba04a7879d87c367fbb44880f6ddb0cf。作業前に GitHub の starfall 最新コミットと [Actions](https://github.com/disnana/GPT-6.3/actions/workflows/starfall.yml?query=branch%3Astarfall-rework) を確認する。ローカル一時領域や前の会話には依存しない。
 
 ## ユーザーの意図
 

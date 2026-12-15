@@ -209,6 +209,26 @@ void audio_event(int event) {
         return;
     SDL_LockAudioDevice(device);
     switch (event) {
+    case SOUND_DECK_L:
+    case SOUND_DECK_R:
+    case SOUND_PORT_L:
+    case SOUND_PORT_R: {
+        bool port = event >= SOUND_PORT_L;
+        float side = (event == SOUND_DECK_L || event == SOUND_PORT_L) ? -.22f : .22f;
+        // Short boot contact and a lower resonance from the deck plate.
+        tone(136 + 12 * side, 80, .062f, .075f, 2.1f, side, 0, false);
+        tone(port ? 71 : 94, 45, .091f, port ? .27f : .16f, .56f, side, .018f, false);
+        break;
+    }
+    case SOUND_SEAL:
+        tone(69, 48, .066f, .48f, 2.1f, 0, 0, false);
+        tone(523, 0, .041f, .22f, .1f, -.2f, .04f, false);
+        tone(784, 0, .039f, .36f, .1f, .2f, .14f, false);
+        break;
+    case SOUND_PANEL:
+        tone(238, 84, .06f, .058f, 1.2f, 0, 0, false);
+        tone(880, -44, .048f, .125f, .08f, 0, .045f, false);
+        break;
     case 5:
         tone(622, -134, .068f, .096f, .66f, -.12f, 0, false);
         tone(830, 0, .048f, .125f, .25f, .12f, .064f, false);

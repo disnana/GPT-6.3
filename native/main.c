@@ -243,11 +243,14 @@ static Input sample(App *a, float mx, float my, float dt) {
         mx = my = 0;
     }
     float factor = .0021f * a->p.sensitivity / fmaxf(.002f, dt);
+    bool pressed = (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) != 0;
+    if (!pressed)
+        a->suppress_click = false;
     Input in = {axis(mx * factor + k[SDL_SCANCODE_RIGHT] - k[SDL_SCANCODE_LEFT]),
                 axis(-my * factor + k[SDL_SCANCODE_UP] - k[SDL_SCANCODE_DOWN]),
                 k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
                 k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A],
-                k[SDL_SCANCODE_F] || (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK),
+                k[SDL_SCANCODE_F] || (pressed && !a->suppress_click),
                 k[SDL_SCANCODE_LSHIFT],
                 k[SDL_SCANCODE_SPACE],
                 0,
@@ -362,6 +365,8 @@ static bool frame(App *a, const char *path) {
     draw_glow(a->p.glow * .25f);
     gpu_settings(a->p.vsync, a->p.aa);
     bool walking = a->walk.active && !a->op;
+    if (walking)
+        a->g.focal *= 1 + a->walk.zoom;
     bool live = a->page == FLIGHT && !a->op && !walking;
     if (live && a->cinematic)
         return orbit_frame(a, path);
@@ -971,6 +976,8 @@ int main(int argc, char **argv) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             enum Page before = a.page;
+            bool was_walking = a.walk.active;
+            int before_op = a.op;
             switch (e.type) {
             case SDL_QUIT:
                 a.end = true;
@@ -1005,12 +1012,15 @@ int main(int argc, char **argv) {
             case SDL_MOUSEBUTTONDOWN:
                 if (e.button.button == SDL_BUTTON_RIGHT)
                     command(&a, SDLK_ESCAPE);
-                else if (((!a.walk.active && a.page != FLIGHT) || a.op) && e.button.button == SDL_BUTTON_LEFT)
+                else if (a.walk.active && !a.op && e.button.button == SDL_BUTTON_LEFT) {
+                    a.suppress_click = true;
+                    command(&a, SDLK_e);
+                } else if (((!a.walk.active && a.page != FLIGHT) || a.op) &&
+                           e.button.button == SDL_BUTTON_LEFT)
                     tap(&a, (e.button.x - ox) / scale, (e.button.y - oy) / scale, true);
                 break;
             }
-            if (before != a.page) {
-
+            if (before != a.page || was_walking != a.walk.active || before_op != a.op) {
                 mx = my = 0;
             }
         }
@@ -1024,6 +1034,8 @@ int main(int argc, char **argv) {
             passage_tick(&a, dt);
         else if (a.walk.active && !a.op) {
             const Uint8 *k = SDL_GetKeyboardState(NULL);
+            float zoom = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+            a.walk.zoom += (zoom - a.walk.zoom) * (1 - expf(-dt * 16));
             walk_tick(&a, mx, my, k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S],
                       k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A], dt);
         } else if (a.page == FLIGHT && !a.op)

@@ -52,7 +52,7 @@ static bool valid(const Profile *p) {
     }
     return true;
 }
-void load_profile(App *a) {
+static void defaults(App *a) {
     Profile p = {.owned = 1,
                  .volume = 6,
                  .range = 1,
@@ -75,6 +75,11 @@ void load_profile(App *a) {
     for (int i = 0; i < 2; i++)
         p.wing[i] = (Wing){.active = 1, .chips = 1, .parts = 1};
     a->p = p;
+}
+
+void load_profile(App *a) {
+    defaults(a);
+    Profile p = a->p;
     if (a->preview && !a->dir)
         return;
     if (!a->preview)
@@ -139,7 +144,8 @@ void save_profile(App *a) {
 
 int import_profile(const char *filename) {
     App a = {0};
-    load_profile(&a);
+    defaults(&a);
+    a.dir = SDL_GetPrefPath("Starfall", "Native");
     if (!a.dir || a.save_error) {
         fprintf(stderr, "Profile folder unavailable or profile invalid.\n");
         return 1;
@@ -167,7 +173,22 @@ int import_profile(const char *filename) {
 bool legacy_profile_test(App *a, const char *path) {
     if (!a->preview || !a->dir)
         return false;
-    size_t n = offsetof(Profile, estate);
+    Profile stable = a->p;
+    stable.view = 2;
+    size_t n = offsetof(Profile, realistic);
+    uint32_t check = checksum(&stable, n);
+    FILE *out = profile_file(path, 1);
+    if (!out)
+        return false;
+    bool wrote =
+        fwrite("SF4 ", 1, 4, out) == 4 && fwrite(&stable, n, 1, out) == 1 && fwrite(&check, 4, 1, out) == 1;
+    if (fclose(out) || !wrote)
+        return false;
+    load_profile(a);
+    if (a->save_error || memcmp(&stable, &a->p, n) || a->p.realistic || !a->p.detailed || !a->p.structures ||
+        a->p.fov != 3 || !a->p.adaptive || a->p.preload != 1)
+        return false;
+    n = offsetof(Profile, estate);
     uint32_t sum = checksum(&a->p, n);
     Profile saved = a->p;
     FILE *f = profile_file(path, 1);

@@ -57,13 +57,22 @@ static void move(Walk *w, float forward, float strafe, float dt) {
         x = SDL_clamp(x, -1.149f, 1.149f);
         doorway = true;
     }
+    z = SDL_clamp(z, doorway ? seam - step : rear, w->station ? 10.45f : 3.94f);
+    w->stride += hypotf(x - w->x, z - w->z);
+    float stride = w->station ? 1.55f : 1.27f;
+    if (w->stride >= stride) {
+        audio_event((w->station ? SOUND_PORT_L : SOUND_DECK_L) + !w->left_foot);
+        w->left_foot = !w->left_foot;
+        w->stride -= stride;
+    }
     w->x = x;
-    w->z = SDL_clamp(z, doorway ? seam - step : rear, w->station ? 10.45f : 3.94f);
+    w->z = z;
     if (doorway && w->z < seam) {
         w->x = -w->x;
         w->z = -15.9f - w->z;
         w->yaw = remainderf(w->yaw + PI_F, 2 * PI_F);
         w->station = !w->station;
+        audio_event(SOUND_SEAL);
     }
 }
 
@@ -72,6 +81,7 @@ void walk_tick(App *a, float dx, float dy, float forward, float strafe, float dt
     if (!w->active || a->op)
         return;
     float gain = .0013f + .0003f * SDL_clamp(a->p.sensitivity, 1, 10);
+    gain /= 1 + w->zoom;
     w->yaw = remainderf(w->yaw + dx * gain, 2 * PI_F);
     w->pitch = SDL_clamp(w->pitch - dy * gain, -1.28f, 1.28f);
     while (dt > 0) {
@@ -92,6 +102,8 @@ void walk_key(App *a, SDL_Keycode key) {
     const Console *c = key == SDLK_ESCAPE ? &consoles[4] : focus(w);
     if ((key != SDLK_ESCAPE && key != SDLK_e) || !c)
         return;
+    if (c->op != DOOR)
+        audio_event(SOUND_PANEL);
     if (c->op == SEAT) {
         w->active = false;
     } else if (c->op == DOOR) {
@@ -181,10 +193,11 @@ void walk_hud(App *a) {
         box(800 - width / 2, 725, width, 49, INK);
         center(800, 736, 21, GOLD, msg);
     }
-    const char *help = w->station ? L("WASD   移動     マウス   視点     E   使用     ESC   自機を向く",
-                                      "WASD   Move      Mouse   Look      E   Use      ESC   Face ship")
-                                  : L("WASD   移動     マウス   視点     E   使用     ESC   操縦席へ",
-                                      "WASD   Move      Mouse   Look      E   Use      ESC   Return to seat");
+    const char *help = w->station
+                           ? L("WASD   移動     Shift   拡大     E / 左クリック   使用     ESC   自機を向く",
+                               "WASD   Move      Shift   Zoom      E / LMB   Use      ESC   Face ship")
+                           : L("WASD   移動     Shift   拡大     E / 左クリック   使用     ESC   操縦席へ",
+                               "WASD   Move      Shift   Zoom      E / LMB   Use      ESC   Return to seat");
     float width = measure(17, help) + 42;
     box(800 - width / 2, 816, width, 40, INK);
     center(800, 824, 17, WHITE, help);

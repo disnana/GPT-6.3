@@ -1,5 +1,13 @@
 # STARFALL / ARMADA
 
+**starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
+
+![環を望むブリッジ](docs/native-bridge.jpg)
+
+母港で **F10** を押して乗船し、振り返って船尾の連絡口へ。船から歩いて港に降り、そのまま交易所やギルドを利用できます。飛行中は **F6 → F4** で操縦席を見回せます。
+
+[船内デッキ](docs/native-cabin.jpg) ・ [動力炉](docs/native-reactor.jpg) ・ [連絡口](docs/native-airlock.jpg) ・ [港湾ステーション](docs/native-station.jpg) ・ [交易端末](docs/native-trade-counter.jpg) ・ [HAVEN 外観](docs/native-haven.jpg)
+
 **[Windows / Linux ネイティブ版の起動・セーブ移行・操作](native/README.md)**
 
 C11・Rust・Vulkan で飛ぶ宇宙傭兵の世界。5機種から愛機を選び、最大120機の僚機を率いて救助や護衛、討伐連戦に挑む。3港を結ぶ交易で稼ぎ、母船を配備できる。[母港](docs/native-home.jpg) ・ [艦隊編成](docs/native-fleet.jpg) ・ [環境設定](docs/native-settings.jpg)

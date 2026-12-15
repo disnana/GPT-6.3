@@ -89,7 +89,8 @@ bool project(const Game *g, Vec p, float *x, float *y, float *depth); // false i
 void hud(const Game *g, int view, int range);                         // view 1 cockpit, range meters
 void audio_init(void);
 void audio_update(const Game *game, float volume); // NULL menu
-void audio_event(int event);                       // 0 hover 1 accept 2 launch 3 victory 4 defeat
+enum { SOUND_SEAL = 6, SOUND_PANEL, SOUND_DECK_L, SOUND_DECK_R, SOUND_PORT_L, SOUND_PORT_R };
+void audio_event(int event); // 0 hover 1 accept 2 launch 3 victory 4 defeat
 void audio_close(void);
 extern Vertex batch[MAX_VERTS];
 extern int used;
