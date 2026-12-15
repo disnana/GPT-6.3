@@ -6,6 +6,7 @@ uniform sampler2D bloom;
 uniform int pass;
 uniform float hit;
 uniform float flash;
+uniform float slicer;
 // Limit the reconstruction to high-contrast edges (brass trim and silhouettes).
 float luma(vec3 c){return dot(c,vec3(.299,.587,.114));}
 vec3 antialias(vec2 uv,vec2 px){
@@ -47,6 +48,16 @@ void main(){
         c=c*(.978+.1*c)+light*.64;
         c*=1.-.67*edge;
         c+=vec3(.51,.015,.04)*hit*edge*2.+flash*vec3(.35,.21,.08);
+        if(slicer>0.) {
+            float weight=smoothstep(0.,.09,slicer)*(1.-smoothstep(.78,.98,slicer));
+            vec3 cold=vec3(.39,.61,.98)*luma(c);
+            c=mix(c,cold,.78*weight*(1.-smoothstep(.4,1.,max(c.r,c.b))));
+            c*=1.-weight*edge*.9;
+            float split=smoothstep(.94,.985,slicer);
+            vec2 q=uv-.5;
+            float cut=abs(abs(q.y)-abs(q.x)*.67);
+            c+=split*vec3(1.,.72,.34)*exp(-cut*120.);
+        }
         finalColor=vec4(c,1.);
     }
 }

@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { HZ = 32000, TABLE = 2048, SCORE = 52, VOICES = 96, EFFECTS = 27 };
+enum { HZ = 32000, TABLE = 2048, SCORE = 52, VOICES = 96, EFFECTS = 31 };
 enum Timbre { FUND, CELLO, CHANT, GLASS, BRASS, AIR };
 
 typedef struct {
@@ -22,7 +22,7 @@ typedef struct {
   Voice notes[VOICES];
   Pipe hall[4];
   uint32_t seed, pulse;
-  int countdown, cooldown[EFFECTS];
+  int countdown, cooldown[EFFECTS], duck;
   float drive, music, fx;
 } Ensemble;
 
@@ -161,7 +161,8 @@ static void fx_note(int wave, float hz, float end, float gain, float attack,
 static void effect(int id) {
   static const int interval[] = {55,  60,  65,  48,  115, 55,  64,  165,  210,
                                  120, 500, 500, 500, 100, 100, 190, 1200, 800,
-                                 84,  144, 700, 700, 400, 255, 145, 180, 800};
+                                 84,  144, 700, 700, 400, 255, 145, 180, 800,
+                                 900, 900, 900, 900};
   _Static_assert(sizeof interval / sizeof interval[0] == EFFECTS &&
                      EFFECTS <= 32,
                  "Each event needs one interval and one request bit");
@@ -354,6 +355,60 @@ static void effect(int id) {
     fx_note(CHANT, 435, 440, .16f, .083f, 1.26f, -.23f, .31f);
     fx_note(CHANT, 590, 587.33f, .16f, .083f, 1.26f, .23f, .31f);
     break;
+  case 27: {
+    // A frozen clock winds down to silence before the two sides charge up.
+    band.duck = HZ * 154 / 100;
+    fx_note(AIR, 5500, 160, .54f, .002f, .18f, 0, 0);
+    fx_note(FUND, 312, 41, .58f, .002f, .57f, 0, 0);
+    fx_note(GLASS, 1760, 220, .32f, .002f, .53f, 0, 0);
+    for (int i = -1; i <= 1; i += 2) {
+      Voice *v = sound_note(true, GLASS, 110, 587 + i * 4, .16f, .86f,
+                            .05f, .49f, .69f * i, .34f);
+      v->glide = 1.f / (HZ * .35f);
+    }
+    fx_note(AIR, 290, 3200, .31f, .98f, .26f, 0, .43f);
+    break;
+  }
+  case 28: {
+    // Spread the choir across the nave. The high voice resolves to D.
+    band.duck = HZ * 196 / 100;
+    const int chord[] = {38, 50, 57, 65, 69};
+    for (int i = 0; i < 5; ++i) {
+      float hz = pitch(chord[i]);
+      Voice *v = sound_note(true, CHANT, hz * .978f, hz, .19f, .2f + i * .04f,
+                            1.08f, 1.24f, (i - 2) * .36f, i * .046f);
+      v->wobble = (4.3f + i * .22f) * TABLE / HZ;
+    }
+    fx_note(GLASS, 880, 880, .24f, .006f, 1.7f, .37f, 0);
+    fx_note(GLASS, 1175, 1175, .21f, .01f, 1.6f, -.37f, .57f);
+    fx_note(FUND, 139, 73.42f, .39f, .009f, 1.95f, 0, 0);
+    break;
+  }
+  case 29:
+    // Alternating cuts accelerate into a short rest before the drop.
+    band.duck = HZ * 189 / 100;
+    for (int i = 0; i < 10; ++i) {
+      float side = i & 1 ? .63f : -.63f;
+      float at = i * (.255f - .008f * i);
+      fx_note(AIR, 470, 5200, .43f, .034f, .14f, side, at);
+      fx_note(CELLO, 510 + 48 * i, 79, .29f, .002f, .22f, -side, at + .035f);
+      fx_note(GLASS, 1610 + 75 * i, 880 + 33 * i, .17f, .001f, .34f, -side,
+              at + .036f);
+    }
+    break;
+  case 30: {
+    // Descending blade and a gust that cuts out just before event 10.
+    band.duck = HZ * 161 / 100;
+    fx_note(GLASS, 1175, 1175, .27f, .004f, 1.32f, 0, 0);
+    for (int i = -1; i <= 1; i += 2) {
+      Voice *v = sound_note(true, BRASS, 620 + i * 10, 43, .21f, .32f, .93f,
+                            .32f, .59f * i, 0);
+      v->glide = 1.f / (HZ * .43f);
+      fx_note(AIR, 960, 3250, .39f, 1.23f, .27f, .72f * i, .11f);
+    }
+    fx_note(FUND, 147, 50, .49f, .96f, .3f, 0, .39f);
+    break;
+  }
   }
 }
 
@@ -440,7 +495,13 @@ static void render_audio(void *output, unsigned int frames) {
   }
   for (unsigned int f = 0; f < frames; f++) {
     band.drive += (drive - band.drive) * .000055f;
-    band.music += (music - band.music) * .002f;
+    // Each cue ducks the score independently so an interrupted scene recovers.
+    float score = music;
+    if (band.duck > 0) {
+      --band.duck;
+      score *= 1.f - .88f * fx;
+    }
+    band.music += (score - band.music) * .002f;
     band.fx += (fx - band.fx) * .002f;
     if (band.countdown <= 0)
       score_step();

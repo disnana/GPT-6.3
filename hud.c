@@ -207,6 +207,22 @@ static void oath_panel(const Game *g) {
 }
 
 void hud(Game *g, V aim, int autoaim) {
+  if (cinematic(g)) {
+    float u = g->judgment < 0 ? 1 - g->fx[72].life / 7.f : 1;
+    DrawRectangle(0, 0, 1600, 65, BLACK);
+    DrawRectangle(0, 803, 1600, 97, BLACK);
+    label("ゴッドスライサー", 45, 18, 22, brass, -1);
+    label(g->judgment < 0 ? "ENTER   演出をスキップ" : "討伐完了", 1555, 18, 20,
+          ink, 1);
+    const char *chapter = u < .22f   ? "壱   /   時の封印"
+                          : u < .50f ? "弐   /   十八天剣"
+                          : u < .77f ? "参   /   千刃乱舞"
+                          : u < 1    ? "終   /   神  断"
+                                     : "全 敵  殲 滅";
+    label(chapter, 800, 830, 34, brass, 0);
+    meter(0, 802, 1600, 3, u, brass, 1);
+    return;
+  }
   if (g->phase == 8) {
     DrawRectangle(0, 0, 1600, 80, dusk);
     DrawRectangle(0, 745, 1600, 155, dusk);

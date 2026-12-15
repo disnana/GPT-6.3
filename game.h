@@ -48,6 +48,10 @@ int cost(const Game *, V);
 int abi(void);
 void draw_mirror(Vector3 pos, float t, float hp, float hit, float attack,
                  float death);
+static inline int cinematic(const Game *g) {
+  return g->judgment == -1 ||
+         (g->phase == 3 && g->fx[72].kind == 34 && g->fx[72].life > 0);
+}
 static inline int duel(const Game *g) { return g->mirror; }
 void draw_god(Vector3 pos, int stage, float t, float hp, float hit,
               float attack, float death);

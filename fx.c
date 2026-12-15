@@ -510,26 +510,10 @@ static void fracture(Vector3 p, float r, float v) {
   }
 }
 
-static void godslayer(Vector3 hero, Vector3 p, float r, float u) {
-  float charge = sat(u / .4f), v = sat((u - .4f) / .6f);
-  float height = 8.5f * (1 - charge * charge * charge);
+static void godslayer_burst(Vector3 p, float r, float v) {
   float fade = 1 - sat((v - .14f) * 5);
-  // Project slightly toward the viewer so the descending blade reads against
-  // the boss silhouette. The point lands at the actual strike coordinate.
-  Vector3 view = Vector3Normalize(Vector3Subtract((Vector3){0, 29, 38}, p));
-  Vector3 point = add(lift(p, height), view, 2.9f);
-  if (u < .4f) {
-    arc(p, 2.13f, .064f, sun, charge, 0, 2 * PI);
-    crest(p, 2.1f, charge, holy, charge, 10);
-    Vector3 source = lift(hero, 1.24f);
-    Vector3 spark = Vector3Lerp(source, point, ease(charge));
-    glint(source, .73f, holy, 1 - charge);
-    glint(spark, .9f, pearl, sinf(PI * charge));
-    ray(point, lift(point, 7), .17f, sun, charge);
-  }
-  celestial_blade(point, 1, 0, ease(charge), fade);
-  if (u < .4f)
-    return;
+  Vector3 point = add(p, eye, 2.9f);
+  celestial_blade(point, 1.35f, 0, 1, fade);
   float k = 1 - v;
   fracture(p, Clamp(r, 4.8f, 7.4f), v);
   Vector3 heart = lift(point, 2.8f);
@@ -800,6 +784,98 @@ static void mirror_hazard(int kind, Vector3 p, Vector3 end, float r, float u,
           1);
   }
 }
+// Draw each summoned blade in the additive pass, reserving the solid,
+// articulated sword for the execution itself.
+static void host_blade(Vector3 tip, Vector3 target, float k) {
+  Vector3 axis = Vector3Normalize(Vector3Subtract(tip, target));
+  Vector3 side = Vector3Normalize(Vector3CrossProduct(axis, eye));
+  Vector3 guard = add(tip, axis, 2.55f);
+  facet(guard, tip, Vector3Scale(side, .23f), holy, frost, k);
+  ray(tip, guard, .028f, pearl, k);
+  ray(add(guard, side, -.58f), add(guard, side, .58f), .045f, sun, k);
+  ray(guard, add(guard, axis, .69f), .057f, holy, k);
+  for (int s = -1; s <= 1; s += 2)
+    facet(guard, add(add(guard, side, .71f * s), axis, .46f),
+          Vector3Scale(axis, .13f), sun, holy, k);
+  glint(guard, .7f, pearl, k);
+}
+
+static void execution_cut(Vector3 p, float angle, float r, float w, float u,
+                          Color c) {
+  if (u <= 0 || u >= 1)
+    return;
+  float k = 1 - u * u;
+  Vector3 dir = dial((Vector3){0}, cosf(angle), sinf(angle));
+  Vector3 cross = dial((Vector3){0}, -sinf(angle), cosf(angle));
+  Vector3 a = add(p, dir, -r), b = add(p, dir, r * (2 * ease(sat(u * 4)) - 1));
+  facet(a, b, Vector3Scale(cross, w * 4 * (1 - u)), c, c, k * .45f);
+  ray(a, b, w * k, c, k);
+  ray(a, b, w * k * .31f, pearl, k);
+  glint(b, 1.65f * k, holy, k);
+}
+static void execution(Vector3 hero, Vector3 boss, float u) {
+  Vector3 heart = add(lift(boss, 3.2f), eye, 2.4f);
+  if (u < .5f) {
+    float k = sat(u * 13) * sat((.5f - u) * 5);
+    float radius = 3.65f * ease(sat(u * 6));
+    for (int j = 0; j < 3; j++) {
+      float r = radius * (1 - .22f * j), phase = (j == 1 ? -11 : 9) * u;
+      arc(hero, r, .043f, j == 1 ? frost : sun, k, 0, 2 * PI);
+      crest(hero, r, phase, j == 1 ? pearl : holy, k, 12);
+      for (int i = 0; i < 6; i++) {
+        float a = phase + i * PI / 3;
+        ray(radial(hero, a, r), radial(hero, a + 2 * PI / 3, r), .018f, holy,
+            k * .69f);
+      }
+    }
+    for (int i = 0; i < 32; i++) {
+      float v = fmodf(5 * u + i * .618f, 1);
+      Vector3 q = radial(hero, 2.4f * i + v, radius * (.92f - .7f * v));
+      q.y += 6 * v;
+      ray(q, lift(q, -.75f), .023f, i % 2 ? sun : frost, k * sinf(PI * v));
+      glint(q, .32f, holy, k * sinf(PI * v));
+    }
+  }
+  if (u > .22f && u < .78f) {
+    for (int i = 0; i < 18; i++) {
+      float start = .22f + .012f * (i / 2), launch = .50f + .012f * i;
+      float v = sat((u - launch) / .047f),
+            k = sat((u - start) * 20) * (1 - v * v);
+      if (k <= 0)
+        continue;
+      int s = i % 2 ? 1 : -1;
+      float f = (i / 2) / 8.f;
+      Vector3 rest = lift(boss, 4.3f + 3.4f * f + .27f * sinf(27 * u + i));
+      rest.x += s * (10.5f - 9 * f);
+      rest.z += 3.6f + 3 * f;
+      Vector3 tip = Vector3Lerp(rest, heart, v * v);
+      host_blade(tip, heart, k);
+      ray(tip, Vector3Lerp(rest, tip, .28f), .082f, frost, k);
+    }
+  }
+  if (u > .5f && u < .88f) {
+    for (int i = 0; i < 18; i++) {
+      float v = (u - .533f - i * .012f) / .105f;
+      Vector3 p = dial(heart, 1.48f * sinf(7 * i), 1.72f * cosf(11 * i));
+      execution_cut(p, 2.4f * i + .49f, 6.2f + i % 4, .07f, v,
+                    i % 2 ? frost : sun);
+      if (v > 0 && v < 1)
+        sparks(p, 2.1f, v, holy, 12);
+    }
+  }
+  if (u > .77f) {
+    float v = sat((u - .77f) / .17f);
+    Vector3 tip = add(lift(boss, 8.5f * (1 - v * v * v)), eye, 2.9f);
+    float scale = ease(sat(v * 3));
+    arc(boss, 4.5f - 2.4f * v, .083f, sun, scale, 0, 2 * PI);
+    crest(boss, 4.5f - 2.4f * v, 3 * v, holy, scale, 16);
+    celestial_blade(tip, 1.35f * scale, 0, ease(v), 1);
+    glint(tip, 1.45f, holy, scale);
+    for (int s = -1; s <= 1; s += 2)
+      execution_cut(heart, s * .52f, 27, .182f,
+                    (u - .94f - (s + 1) * .007f) / .125f, s > 0 ? sun : frost);
+  }
+}
 void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
                  float t) {
   float u = sat(age), fade = 1 - u, r = fmaxf(.15f, radius);
@@ -824,7 +900,12 @@ void draw_effect(int kind, Vector3 from, Vector3 to, float radius, float age,
     counterlight(q, p, r, u);
     break;
   case 22:
-    godslayer(q, p, r, u);
+    execution(q, p, u);
+    break;
+  case 34:
+    godslayer_burst(p, r, u);
+    arc(p, 13 * ease(u), .12f, holy, 1 - u, 0, 2 * PI);
+    sparks(lift(p, 3), 7, u, frost, 45);
     break;
   case 23:
     godslayer_loot(p, u);

@@ -182,7 +182,7 @@ static int menus(float t) {
       return 1;
     label(TextFormat("星晶  %d     /     最高討伐数  %d", shards, best), 112,
           837, 22, gold, -1);
-    label("F11    全画面切替     /     0.5.1", 1547, 840, 18, fog, 1);
+    label("F11    全画面切替     /     0.5.2", 1547, 840, 18, fog, 1);
     break;
   }
   case HEROES: {
@@ -520,7 +520,7 @@ static void play(V aim, float dt, float t) {
             49, 431, 19, aqua, -1);
     }
   }
-  for (int j = 0; j < 27; j++)
+  for (int j = 0; j < 31; j++)
     if (g.events & (1 << j))
       sfx(j);
   g.events = 0;
@@ -553,7 +553,20 @@ static void showcase(int frame) {
                        .spell = j == 163},
                1.f / 60);
   }
-  if (frame >= 21) {
+  if (frame >= 28) {
+    if (frame == 28) {
+      reset(&g, 71, 0, 0, 0);
+      action(&g, 7);
+      g.phase = 0;
+      g.judgment = g.slayer = 1;
+      g.hero.p = (V){-2, 1};
+      screen = PLAY;
+    }
+    int steps = (int[]){47, 108, 112, 94, 49, 32}[frame - 28];
+    for (int j = 0; j < steps; j++)
+      simulate(&g, (Input){.smite = frame == 28 && j == 0}, 1.f / 60);
+  }
+  if (frame >= 21 && frame < 28) {
     rehearsal((int[]){1, 32, 51, 60, 68, 85, 100}[frame - 21]);
     for (int j = 0; j < 50; j++)
       simulate(&g, (Input){0}, 1.f / 60);
@@ -635,6 +648,9 @@ static void showcase(int frame) {
                        .sanctuary = j == 178},
                1.f / 60);
     }
+    if (frame == 17)
+      for (int j = 0; j < 400; j++)
+        simulate(&g, (Input){0}, 1.f / 60);
     if (frame == 15) {
       g.phase = 5;
       g.stage = 3;
@@ -659,7 +675,7 @@ int main(int argc, char **argv) {
 #endif
   boot_begin();
   SetTraceLogCallback(boot_log);
-  TraceLog(LOG_INFO, "GODBREAK 0.5.1 / startup / safe %d", safe_mode);
+  TraceLog(LOG_INFO, "GODBREAK 0.5.2 / startup / safe %d", safe_mode);
   if (!capture)
     load();
   if (safe_mode)
@@ -698,7 +714,9 @@ int main(int argc, char **argv) {
       "junction.png", "raid.png",       "moon.png",    "roads.png",
       "slayer.png",   "judgment.png",   "usurper.png", "timing.png",
       "counter.png",  "clock.png",      "blaze.png",   "beacon.png",
-      "dash.png",     "seal.png",       "hunt.png",    "finale.png"};
+      "dash.png",     "seal.png",       "hunt.png",    "finale.png",
+      "awaken.png",   "legion.png",     "flurry.png",  "descent.png",
+      "cleave.png",   "wings.png"};
   for (int frame = 0; !stop && !WindowShouldClose(); frame++) {
     if (capture)
       showcase(frame);

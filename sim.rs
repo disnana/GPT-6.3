@@ -188,7 +188,7 @@ impl Game {
     }
     fn fx(&mut self, k: i32, a: V, b: V, r: f32, t: f32) {
         // Hazard and healing lifetimes drive gameplay. Never overwrite them with particles.
-        let idx = if matches!(k, 10 | 12 | 18 | 19 | 20 | 21 | 22 | 23 | 28..=33) {
+        let idx = if matches!(k, 10 | 12 | 18 | 19 | 20 | 21 | 23 | 28..=33) {
             let Some(j) = self.fx[..72].iter().position(|f| f.life <= 0.) else {
                 return;
             };
@@ -292,21 +292,30 @@ impl Game {
             self.emit(17);
         }
         self.phase = 3;
-        for e in &mut self.fx[..72] {
-            if e.kind != 22 {
-                *e = Effect::default();
-            }
-        }
+        self.fx[..72].fill(Effect::default());
         self.fx(9, self.god.p, self.god.p, 7., 2.5);
         self.emit(10);
         self.shake = 1.;
     }
     // Reserve one effect slot for the time stop, even in a full arena.
     fn slice(&mut self, dt: f32) {
+        let before = self.fx[72].life;
         self.fx[72].life -= dt;
-        if self.fx[72].life > 0.75 {
+        let left = self.fx[72].life;
+        for (threshold, event) in [(5.46, 28), (3.5, 29), (1.61, 30)] {
+            if before > threshold && left <= threshold {
+                self.emit(event);
+            }
+        }
+        if left > 0. {
             return;
         }
+        self.fx[72] = Effect {
+            kind: 34,
+            duration: 1.7,
+            life: 1.7,
+            ..self.fx[72]
+        };
         for j in 0..48 {
             if self.mob[j].hp > 0. {
                 let p = self.mob[j].p;
@@ -971,6 +980,12 @@ impl Game {
 }
 #[no_mangle]
 pub extern "C" fn action(g: &mut Game, key: i32) {
+    if g.judgment == -1 {
+        if key == 5 {
+            g.fx[72].life = 0.;
+        }
+        return;
+    }
     match (g.phase, key) {
         (1, 7) if g.stage == 1 && g.picks == 2 => {
             g.mirror = 1;
@@ -1102,15 +1117,19 @@ pub extern "C" fn simulate(g: &mut Game, i: Input, dt: f32) {
     if g.phase == 0 && g.slayer > 0 && g.practice == 0 {
         if i.smite != 0 && g.judgment == 1 {
             g.judgment = -1;
+            g.fx.fill(Effect::default());
+            g.shake = 0.;
+            g.condition = 0;
+            g.hero.yaw = g.hero.p.yaw(g.god.p);
             g.fx[72] = Effect {
                 kind: 22,
                 a: g.hero.p,
                 b: g.god.p,
                 radius: 7.,
-                duration: 1.25,
-                life: 1.25,
+                duration: 7.,
+                life: 7.,
             };
-            g.emit(21);
+            g.emit(27);
         }
         if g.judgment == -1 {
             g.slice(dt);
@@ -1524,7 +1543,7 @@ mod tests {
         g.spawn = 100.;
         g.cd = 100.;
         g.mob[0].tier = 2;
-        for tick in 0..140 {
+        for tick in 0..740 {
             simulate(
                 &mut g,
                 Input {
@@ -1533,7 +1552,7 @@ mod tests {
                 },
                 0.01,
             );
-            if tick == 45 {
+            if tick == 690 {
                 assert_eq!(g.age, 3.);
                 assert_eq!(g.god.hp, 1050.);
             }
@@ -1789,7 +1808,7 @@ mod tests {
         g.core.hp = 1.;
         g.fx(10, g.hero.p, g.hero.p, 5., 0.001);
         g.fx(10, g.core.p, g.core.p, 5., 0.001);
-        for _ in 0..60 {
+        for _ in 0..720 {
             simulate(
                 &mut g,
                 Input {
@@ -1803,5 +1822,37 @@ mod tests {
             (g.phase, g.god.hp, g.gold, g.core.hp, g.hero.hp),
             (3, 0., 195, 1., 1.)
         );
+    }
+
+    #[test]
+    fn skip_preserves_all_rewards() {
+        for seed in [5, 10] {
+            let run = |skip: bool| {
+                let mut g = arrive(seed);
+                while g.phase == 8 {
+                    simulate(&mut g, Input::default(), 0.01);
+                }
+                simulate(
+                    &mut g,
+                    Input {
+                        smite: 1,
+                        ..Input::default()
+                    },
+                    0.01,
+                );
+                if skip {
+                    action(&mut g, 5);
+                }
+                for _ in 0..710 {
+                    simulate(&mut g, Input::default(), 0.01);
+                    if g.phase == 3 {
+                        break;
+                    }
+                }
+                assert_eq!((g.god.hp, g.phase, g.fx[72].kind), (0., 3, 34));
+                (g.gold, g.mana, g.kills, g.hero.hp, g.core.hp)
+            };
+            assert_eq!(run(true), run(false));
+        }
     }
 }

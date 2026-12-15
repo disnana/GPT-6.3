@@ -90,6 +90,35 @@ static void auxiliary(unsigned texture) {
   rlActiveTextureSlot(0);
 }
 
+static float ramp(float v, float a, float b) {
+  float x = Clamp((v - a) / (b - a), 0, 1);
+  return x * x * (3 - 2 * x);
+}
+static Camera3D finale_camera(Game *g) {
+  float u = g->judgment < 0 ? 1 - g->fx[72].life / 7 : 1;
+  Vector3 hero = point(g->hero.p, 1.4f);
+  float side = hero.x > 0 ? -1 : 1;
+  float angle = (.82f - u * 4.f) * side;
+  Vector3 eye =
+      Vector3Add(hero, (Vector3){7 * sinf(angle), 3.6f, 7 * cosf(angle)});
+  Vector3 mid = {side * 5.f, 14.5f, 19};
+  float widen = ramp(u, .13f, .31f);
+  Vector3 focus = Vector3Lerp(hero, (Vector3){0, 3, -4}, widen);
+  eye = Vector3Lerp(eye, mid, widen);
+  float attack = ramp(u, .40f, .60f);
+  Vector3 orbit = {8.f * sinf(7.f * (u - .65f)) * side, 7, 7};
+  eye = Vector3Lerp(eye, orbit, attack);
+  focus = Vector3Lerp(focus, (Vector3){0, 4, -9}, attack);
+  float drop = ramp(u, .72f, .92f);
+  eye = Vector3Lerp(eye, (Vector3){0, 9, 14}, drop);
+  focus.y += 1.2f * drop;
+  float pull = g->judgment < 0 ? 0 : ramp(g->death, .28f, 1.7f);
+  eye = Vector3Lerp(eye, (Vector3){0, 29, 38}, pull);
+  focus = Vector3Lerp(focus, (Vector3){0, 2, -1.8f}, pull);
+  float tilt = .09f * sinf(u * 4 * PI) * side;
+  return (Camera3D){
+      eye, focus, {tilt, 1, 0}, 42 - 13.5f * pull, CAMERA_PERSPECTIVE};
+}
 static Camera3D camera(Game *g, float t, int title) {
   if (title) {
     float x = -4.8f + 1.6f * sinf(t * .19f);
@@ -99,6 +128,8 @@ static Camera3D camera(Game *g, float t, int title) {
                       43.5f,
                       CAMERA_PERSPECTIVE};
   }
+  if (cinematic(g))
+    return finale_camera(g);
   if (g->phase == 8) {
     float zoom = sinf(PI * g->death / 1.8f);
     return (Camera3D){{-4 * zoom, 29 - 22 * zoom, 38 - 32 * zoom},
@@ -192,7 +223,7 @@ static void placement(Game *g, V p, float t) {
 }
 
 static void particles(Game *g, float t, int title) {
-  if (!title && g->phase == 0)
+  if (!title && g->phase == 0 && !cinematic(g))
     for (int i = 0; i < 48; i++) {
       Unit u = g->mob[i];
       if (u.hp <= 0 || u.tier != 2)
@@ -269,11 +300,13 @@ static void bars(Game *g, Camera3D cam, int w, int h) {
 
 V scene_draw(Game *g, float t, int title, Vector2 mouse) {
   Camera3D cam = camera(g, t, title);
+  if (!title && g->judgment < 0)
+    t = g->time;
   Ray ray = GetScreenToWorldRayEx(mouse, cam, 1600, 900);
   Vector3 target =
       Vector3Add(ray.position, Vector3Scale(ray.direction,
                                             -ray.position.y / ray.direction.y));
-  V aim = {target.x, target.z};
+  V aim = cinematic(g) ? g->god.p : (V){target.x, target.z};
   running = hypotf(last.x - g->hero.p.x, last.z - g->hero.p.z) > .0001f
                 ? 1.f
                 : running * .82f;
@@ -289,7 +322,7 @@ V scene_draw(Game *g, float t, int title, Vector2 mouse) {
       placement(g, aim, t);
     particles(g, t, title);
     EndMode3D();
-    if (!title)
+    if (!title && !cinematic(g))
       bars(g, cam, w, h);
     return aim;
   }
@@ -346,11 +379,13 @@ V scene_draw(Game *g, float t, int title, Vector2 mouse) {
   }
   int w = GetScreenWidth(), h = GetScreenHeight();
   auxiliary(glow[0].texture.id);
+  scalar(post, "slicer",
+         !title && g->judgment < 0 ? 1 - g->fx[72].life / 7 : 0);
   scalar(post, "hit", title ? 0 : g->hero.hit);
   scalar(post, "flash", title ? 0 : g->shake * g->shake * .64f);
   composite(frame.texture, 0, w, h);
   auxiliary(0);
-  if (!title)
+  if (!title && !cinematic(g))
     bars(g, cam, w, h);
   return aim;
 }
