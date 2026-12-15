@@ -578,7 +578,7 @@ int main(int argc, char **argv) {
         char name[4096];
         bool ok =
             args && n == 3 &&
-            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, args[2], -1, name, sizeof name, NULL, NULL);
+            WideCharToMultiByte(CP_UTF8, 0, args[2], -1, name, sizeof name, NULL, NULL);
         if (args)
             LocalFree(args);
         return ok ? import_profile(name) : 1;
