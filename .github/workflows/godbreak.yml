@@ -85,3 +85,25 @@ jobs:
           path: |
             Godbreak-Windows-x64.zip
             Godbreak-Windows-x64.zip.sha256
+
+  release-windows:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/godbreak' && github.event.head_commit.message == 'Release GODBREAK Windows x64 v0.1.0'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Godbreak-Windows-x64
+      - name: Verify archive and stage playtest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c Godbreak-Windows-x64.zip.sha256
+          unzip -tq Godbreak-Windows-x64.zip
+          unzip -Z1 Godbreak-Windows-x64.zip
+          gh release create godbreak-v0.1.0 Godbreak-Windows-x64.zip Godbreak-Windows-x64.zip.sha256 \
+            --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title 'GODBREAK 神墜戦線 v0.1.0 — Windows x64' --notes '日本語プレイテスト版'
