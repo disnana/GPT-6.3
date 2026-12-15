@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 
-// SF2 through SF9 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
+// SF2 through SF10 use a fixed sequence of little endian 32-bit words. Both supported targets are x86-64.
 _Static_assert(sizeof(int) == 4 && sizeof(Wing) == 24 && SDL_BYTEORDER == SDL_LIL_ENDIAN,
                "unsupported profile ABI");
 static uint32_t checksum(const Profile *p, size_t size) {
@@ -22,6 +22,13 @@ static void clamp_layout(Profile *p) {
     }
 }
 static bool valid(const Profile *p) {
+    for (size_t i = 0; i < SDL_arraysize(p->parts); ++i)
+        for (size_t j = 0; j < SDL_arraysize(p->parts[i]); ++j)
+            if ((unsigned)p->parts[i][j] > 2)
+                return false;
+    for (size_t i = 0; i < SDL_arraysize(p->refit); ++i)
+        if ((unsigned)p->refit[i] > 3 || (p->refit[i] && !(p->owned & (1 << i))))
+            return false;
     for (int i = 0; i < 3; i++)
         if ((unsigned)p->stock[i] > 9 || (unsigned)p->experience[i] > 999)
             return false;
@@ -131,11 +138,14 @@ void load_profile(App *a) {
                       : (ok && !memcmp(magic, "SF6 ", 4)) ? offsetof(Profile, wrist_mission)
                       : (ok && !memcmp(magic, "SF7 ", 4)) ? offsetof(Profile, module)
                       : (ok && !memcmp(magic, "SF8 ", 4)) ? offsetof(Profile, stock)
+                      : (ok && !memcmp(magic, "SF9 ", 4)) ? offsetof(Profile, refit)
                                                           : sizeof p;
-        if (ok && size == sizeof p) {
-            // The first SF9 builds ended after experience. Check the envelope length
-            // before reading the payload so its checksum never becomes a HUD offset.
-            ok = !memcmp(magic, "SF9 ", 4) && fseek(f, 0, SEEK_END) == 0;
+        if (ok && size == sizeof p)
+            ok = !memcmp(magic, "SF10", 4);
+        else if (ok && size == offsetof(Profile, refit)) {
+            // Early SF9 builds omitted HUD offsets. Select the exact prefix
+            // before checking its checksum.
+            ok = fseek(f, 0, SEEK_END) == 0;
             if (ok && ftell(f) == (long)(sizeof magic + offsetof(Profile, hud_x) + sizeof sum))
                 size = offsetof(Profile, hud_x);
             ok = ok && fseek(f, sizeof magic, SEEK_SET) == 0;
@@ -170,7 +180,7 @@ void save_profile(App *a) {
         return;
     uint32_t sum = checksum(&a->p, sizeof a->p);
     bool ok =
-        fwrite("SF9 ", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
+        fwrite("SF10", 1, 4, f) == 4 && fwrite(&a->p, sizeof a->p, 1, f) == 1 && fwrite(&sum, 4, 1, f) == 1;
     if (fclose(f) == 0 && ok && replace_file(tmp, path) == 0)
         a->save_error = false;
 }
@@ -228,6 +238,17 @@ bool legacy_profile_test(App *a, const char *path) {
             return false;
         a->p.module[i] = 1 + i % 2;
     }
+    a->p.refit[0] = 4;
+    if (valid(&a->p))
+        return false;
+    a->p.refit[0] = 3;
+    for (size_t i = 0; i < SDL_arraysize(a->p.parts); ++i)
+        for (size_t j = 0; j < SDL_arraysize(a->p.parts[i]); ++j) {
+            a->p.parts[i][j] = j == 1 ? -1 : 3;
+            if (valid(&a->p))
+                return false;
+            a->p.parts[i][j] = 1 + (i + j) % 2;
+        }
     a->p.hud_x[0] = -1500;
     a->p.hud_x[1] = 1500;
     a->p.hud_x[2] = -125;
@@ -252,7 +273,12 @@ bool legacy_profile_test(App *a, const char *path) {
     load_profile(a);
     if (a->save_error || memcmp(&saved, &a->p, sizeof saved))
         return false;
-    if (!load_fixture(a, path, "SF9 ", offsetof(Profile, hud_x)))
+    const int empty[5][3] = {{0}};
+    if (!load_fixture(a, path, "SF9 ", offsetof(Profile, refit)) || a->p.refit[0] ||
+        memcmp(a->p.parts, empty, sizeof empty))
+        return false;
+    a->p = saved;
+    if (!load_fixture(a, path, "SF9 ", offsetof(Profile, hud_x)) || a->p.refit[0])
         return false;
     for (int i = 0; i < 3; ++i)
         if (a->p.hud_x[i] || a->p.hud_y[i])

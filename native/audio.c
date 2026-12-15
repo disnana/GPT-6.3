@@ -12,6 +12,7 @@ static bool own_audio;
 typedef struct {
     int age, length;
     float phase, freq, sweep, detune, amplitude, decay, noise, pan;
+    float attack, release, drift;
     bool pad;
 } Voice;
 static struct {
@@ -28,8 +29,8 @@ static float hz(int note) { return 440.f * exp2f((note - 69) / 12.f); }
 
 // Sweep and amplitude decay are expressed per sample. Reserve quiet tails
 // for voice stealing; unplayed arpeggio notes count at their full amplitude.
-static void tone(float freq, float sweep, float gain, float seconds, float air, float pan, float delay,
-                 bool pad) {
+static Voice *tone(float freq, float sweep, float gain, float seconds, float air, float pan, float delay,
+                   bool pad) {
     // Independent pools prevent a busy firefight from dropping the melody.
     int base = mix.scoring ? 0 : VOICES / 2;
     Voice *v = &mix.voices[base];
@@ -51,6 +52,17 @@ static void tone(float freq, float sweep, float gain, float seconds, float air, 
                  .noise = air,
                  .pan = pan,
                  .pad = pad};
+    return v;
+}
+
+// Hydraulic and turbine sweeps follow the full motion rather than the
+// short pitch transient used for impacts. Negative air selects a low roar.
+static void motor(float start, float end, float gain, float air, float pan, float drift, float delay,
+                  float duration, float attack, float release) {
+    Voice *v = tone(start, end - start, gain, duration, air, pan, delay, false);
+    v->attack = 1.f / (attack * RATE);
+    v->release = 1.f / (release * RATE);
+    v->drift = drift;
 }
 
 static void bell(int note, float gain, float pan, float delay) {
@@ -121,7 +133,17 @@ static void SDLCALL render(void *unused, Uint8 *stream, int bytes) {
                 continue;
             float p = v->phase;
             float y;
-            if (v->pad) {
+            float pan = v->pan;
+            if (v->attack > 0) {
+                float t = (float)age / v->length;
+                float speed = t * t * (3 - 2 * t);
+                float envelope = clamp01(age * v->attack) * clamp01((v->length - age) * v->release);
+                float air = v->noise < 0 ? -v->noise * (4 * mix.rumble + .38f * mix.air)
+                                         : v->noise * (mix.air - mix.rumble);
+                y = (sinf(p) + .17f * sinf(2 * p) + air) * v->amplitude * envelope;
+                pan += speed * v->drift;
+                v->phase += v->freq + speed * v->sweep;
+            } else if (v->pad) {
                 float swell = sinf(3.14159265f * age / v->length);
                 y = (.58f * sinf(p) + .42f * sinf(v->detune) + .19f * sinf(2 * p)) * swell * swell *
                     v->amplitude;
@@ -134,12 +156,13 @@ static void SDLCALL render(void *unused, Uint8 *stream, int bytes) {
                 v->amplitude *= v->decay;
                 v->sweep *= .9991f;
             }
-            v->phase += v->freq + v->sweep;
+            if (!v->attack)
+                v->phase += v->freq + v->sweep;
             if (v->phase > tau)
                 v->phase -= tau;
             int bus = i >= VOICES / 2;
-            stereo[bus][0] += y * (1 - v->pan);
-            stereo[bus][1] += y * (1 + v->pan);
+            stereo[bus][0] += y * (1 - pan);
+            stereo[bus][1] += y * (1 + pan);
             if (v->age >= v->length)
                 v->length = 0;
         }
@@ -219,6 +242,36 @@ void audio_event(int event) {
         return;
     SDL_LockAudioDevice(device);
     switch (event) {
+    case SOUND_PRESSURE:
+        // Solenoid, filtered air rushing across the lock, regulator settling.
+        tone(226, 381, .086f, .086f, 1.87f, -.23f, 0, false);
+        motor(0, 0, .32f, 1, -.34f, .59f, .024f, 1.076f, .064f, .83f);
+        motor(117, 60, .052f, -1.7f, .13f, -.19f, .044f, .92f, .12f, .65f);
+        tone(283, 93, .056f, .09f, .91f, .19f, .945f, false);
+        break;
+    case SOUND_HATCH:
+        // Twin sliding leaves travel outwards before hitting the stops.
+        tone(101, 198, .117f, .122f, 1.4f, 0, 0, false);
+        motor(128, 69, .077f, 2.4f, -.05f, -.69f, .036f, .48f, .075f, .108f);
+        motor(251, 142, .048f, 1.2f, .05f, .69f, .047f, .49f, .068f, .112f);
+        tone(86, 98, .119f, .17f, .86f, -.57f, .51f, false);
+        tone(120, 132, .101f, .145f, 1.19f, .57f, .535f, false);
+        break;
+    case SOUND_RELEASE:
+        // Sequential port and starboard clamp impacts, resonating hull.
+        tone(181, 311, .139f, .11f, 1.78f, -.65f, 0, false);
+        tone(72, 118, .156f, .38f, .64f, -.36f, .012f, false);
+        tone(195, 295, .132f, .12f, 1.78f, .65f, .125f, false);
+        tone(64, 125, .164f, .51f, .69f, .36f, .14f, false);
+        motor(0, 0, .135f, 1, .32f, -.41f, .16f, .49f, .026f, .43f);
+        break;
+    case SOUND_LAUNCH:
+        // The compressor climbs to E as the bass wash takes over.
+        motor(83, 330, .058f, .72f, -.42f, .56f, 0, 1.28f, .43f, .64f);
+        motor(126, 494, .034f, .61f, .47f, -.64f, .052f, 1.16f, .48f, .52f);
+        motor(39, 82, .186f, -1.73f, 0, 0, .10f, 1.55f, .63f, .73f);
+        tone(51, 108, .146f, .93f, 1.64f, 0, .60f, false);
+        break;
     case SOUND_DEPLOY:
         // A central release, two sliding rails and staggered left/right detents.
         tone(154, 312, .114f, .095f, 1.8f, 0, 0, false);

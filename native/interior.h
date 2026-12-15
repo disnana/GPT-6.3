@@ -6,6 +6,7 @@ void room_begin_space(const App *);
 void architectural_detail(const App *);
 void habitat_draw(const App *, Vec center, Color accent);
 void display_panel(const App *, int id);
+void quarters_panel(const App *, int role);
 void bridge_panel(const App *, int id);
 void room_monitors(const App *);
 void room_begin(const App *, bool adjacent);

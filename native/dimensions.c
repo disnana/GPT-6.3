@@ -5,7 +5,7 @@ static const struct {
     float length, extension, mesh_length, mesh_width;
 } hulls[] = {
     {32, 4, 105.1f, 108}, // KITE
-    {25, 0, 123, 88},     // SWIFT
+    {25, 3, 123, 88},     // SWIFT
     {44, 12, 89.1f, 116}, // ATLAS
     {30, 3, 120, 96},     // MIRAGE
     {39, 8, 119, 118},    // HELIOS

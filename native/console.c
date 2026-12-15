@@ -28,13 +28,18 @@ void telemetry_sample(App *a) {
     t->time = fmaxf(t->time + .1f, g->time + .001f);
 }
 bool wrist_mission_active(const App *a) {
-    return !a->cruising && a->p.wrist_mission && a->page == FLIGHT && a->p.view == 1 && !a->aft_view && !a->front_view &&
-           !a->cinematic && !a->walk.active;
+    if (a->cruising || !a->p.wrist_mission || a->page != FLIGHT)
+        return false;
+    if (a->walk.active)
+        return !a->walk.station && !a->walk.yard && ((a->console.mask & 4) || a->console.travel[2] > 0);
+    return a->p.view == 1 && !a->aft_view && !a->front_view && !a->cinematic;
 }
 void console_tick(App *a, float dt) {
     ConsoleState *c = &a->console;
     bool show = wrist_mission_active(a);
-    if (show != c->wrist_auto) {
+    // Walking past the airlock is not a change of seated camera. Preserve the
+    // pilot's open/closed choice, including a manually retracted mission leaf.
+    if (!a->walk.active && show != c->wrist_auto) {
         if (show) {
             c->wrist_manual = (c->mask & 4) != 0;
             c->mask |= 4;
@@ -292,10 +297,8 @@ static void panel(const App *a, int id, float x, float y, bool remote) {
         center(x + 230, y + 490, 20, ink, s);
     }
 }
-void console_draw(const App *a) {
-    const Game *g = &a->g;
+static void projected_panels(const App *a) {
     const ConsoleState *c = &a->console;
-    bool deployed = c->travel[0] > 0 || c->travel[1] > 0;
     for (int n = 0; n < 3; n++) {
         int i = layer(c,n);
         if (i == 2) {
@@ -312,6 +315,24 @@ void console_draw(const App *a) {
             box(18, 64 + 400 * t, 425, 2, A);
         glass_project(a, i, start);
     }
+}
+
+void console_deck(const App *a) {
+    if (!a->walk.active || a->page != FLIGHT || a->walk.station || a->walk.yard || mesh_count >= MAX_MESHES)
+        return;
+    // Share the physical monitors' read-only depth test. The seat, bulkheads
+    // and other equipment can occlude the glass without clipping its text.
+    int first = used;
+    projected_panels(a);
+    if (used > first)
+        meshes[mesh_count++] = (MeshRun){first, used - first, true};
+}
+
+void console_draw(const App *a) {
+    const Game *g = &a->g;
+    const ConsoleState *c = &a->console;
+    bool deployed = c->travel[0] > 0 || c->travel[1] > 0;
+    projected_panels(a);
     if (a->free_look)
         return;
     if (deployed) {
@@ -323,8 +344,8 @@ void console_draw(const App *a) {
                  g->hp, g->shield, g->heat, g->boost);
         center(800, 117, 18, g->heat > 80 ? G : W, s);
         center(800, 147, 16, A,
-               L("K  収納    ALT + 上端ドラッグ  移動    DEL  配置リセット",
-                 "K   Close     ALT + Drag header   Move     DEL   Reset layout"));
+               L("K  収納    - または ALT + 上端ドラッグ  移動    DEL  配置リセット",
+                 "K   Close     - or ALT + Drag header   Move     DEL   Reset layout"));
     } else if (g->time < 8) {
         center(800, 114, 16, A,
                L("INS  戦闘AI    ENTER  着艦    9  指示    F1  手元    K  計器    F12  副画面",
@@ -362,7 +383,7 @@ void repeater_draw(const App *a) {
     for (int i = 0; i < 22; i++)
         box(0, i * 42, 1600, 1, 0x65b2ed0e);
     text(68, 51, 32, W, "STARFALL    /    FLIGHT LINK");
-    bool live = a->page == FLIGHT && !a->walk.active && !a->op && !a->crew.open;
+    bool live = a->page == FLIGHT && !(a->walk.active && a->walk.docked) && !a->op && !a->crew.open;
     bool sortie = a->page == FLIGHT || a->page == PAUSE || a->flight_settings;
     const char *status = live ? "LIVE" : sortie ? "HOLD" : "STANDBY";
     disk(1330, 77, 6, live ? A : G);
@@ -476,6 +497,21 @@ int console_test(void) {
             return 1;
     }
     if (a.console.mask != 7)
+        return 1;
+    a.walk = (Walk){.active = true, .z = 3};
+    console_tick(&a, .3f);
+    if (!wrist_mission_active(&a) || a.console.mask != 7 || wrist_height(&a) <= 0)
+        return 1;
+    a.walk.station = true;
+    console_tick(&a, .3f);
+    if (wrist_mission_active(&a) || a.console.mask != 7)
+        return 1;
+    a.walk.station = false;
+    console_key(&a, SDLK_F1);
+    console_tick(&a, .3f);
+    a.walk.active = false;
+    console_tick(&a, .3f);
+    if (a.console.mask != 3 || a.console.travel[2])
         return 1;
     return 0;
 }

@@ -10,6 +10,10 @@ typedef struct {
 } Eye;
 static Eye eye(const App *a) {
     float yaw = a->free_look ? a->look_yaw : 0, pitch = a->free_look ? a->look_pitch : 0;
+    if (a->walk.active) {
+        yaw = a->walk.yaw;
+        pitch = a->walk.pitch;
+    }
     return (Eye){a->g.focal > 1 ? a->g.focal : 730, cosf(yaw), sinf(yaw), cosf(pitch), sinf(pitch)};
 }
 Vec helm_ray(const App *a, float x, float y) {
@@ -25,7 +29,8 @@ typedef struct {
 // User offsets are the displacement of the panel centre in the unzoomed
 // forward view. Keep them independent of head turns and magnification.
 static float base_focal(const App *a) {
-    return (a->g.focal > 1 ? a->g.focal : 730) / (a->free_look ? 1 + a->helm.zoom : 1);
+    float zoom = a->walk.active ? a->walk.zoom : a->free_look ? a->helm.zoom : 0;
+    return (a->g.focal > 1 ? a->g.focal : 730) / (1 + zoom);
 }
 static Glass resting_glass(const App *a, int side, float base) {
     if (side != 2) {
@@ -85,7 +90,15 @@ static Glass glass(const App *a, int side) {
     constrain_glass(a, side, b, base, &x, &y);
     b.x += x * b.z / base;
     b.y -= y * b.z / base;
-    return deploy_glass(a, side, b);
+    b = deploy_glass(a, side, b);
+    // Deployment is relative to the seat. Move the eye only after resolving the
+    // hinge and saved layout, using the same origin as room_begin().
+    if (a->walk.active) {
+        b.x -= a->walk.x;
+        b.y -= a->walk.bob;
+        b.z += 3 - a->walk.z;
+    }
+    return b;
 }
 
 void glass_move(App *a, int side, float u, float v, float x, float y) {
@@ -100,9 +113,10 @@ void glass_move(App *a, int side, float u, float v, float x, float y) {
     // the pointer ray at the grabbed texel's depth, not the bezel centre.
     float h = (u - 230) * b.scale;
     float k = (b.half - v) * (.3f + .7f * a->console.travel[side]) * b.scale;
-    float z = b.z + h * b.tilt + k * b.slope;
-    float dx = (d.x * z / d.z - b.x - h) * base / b.z;
-    float dy = (b.y + k - d.y * z / d.z) * base / b.z;
+    Vec origin = a->walk.active ? (Vec){a->walk.x, a->walk.bob, a->walk.z - 3} : (Vec){0};
+    float z = b.z + h * b.tilt + k * b.slope - origin.z;
+    float dx = (origin.x + d.x * z / d.z - b.x - h) * base / b.z;
+    float dy = (b.y + k - origin.y - d.y * z / d.z) * base / b.z;
     constrain_glass(a, side, rest, base, &dx, &dy);
     a->p.hud_x[side] = (int)roundf(dx);
     a->p.hud_y[side] = (int)roundf(dy);
@@ -114,6 +128,8 @@ bool glass_uv(const App *a, int side, float x, float y, float *u, float *v) {
     if (den <= .001f)
         return false;
     float t = (b.z - b.tilt * b.x - b.slope * b.y) / den;
+    if (t <= 0)
+        return false;
     *u = 230 + (d.x * t - b.x) / b.scale;
     *v = b.half - (d.y * t - b.y) / (b.scale * (.3f + .7f * a->console.travel[side]));
     return *u >= 0 && *u < 460 && *v >= (side == 2 ? -wrist_height(a) : 0) && *v < 2 * b.half;
@@ -124,6 +140,9 @@ void glass_project(const App *a, int side, int first) {
     float t = a->console.travel[side], height = .3f + .7f * t;
     int end = used;
     used = first;
+    // A one-sided projection must not appear mirrored from behind the glass.
+    if (a->walk.active && b.z - b.tilt * b.x - b.slope * b.y <= 0)
+        return;
     for (int i = first; i < end; i += 3) {
         Vertex tri[3];
         bool show = true;
@@ -440,5 +459,35 @@ int helm_test(void) {
                 return 1;
         }
     }
+    // Aim from an offset aisle position at exactly the same physical pixel
+    // at two magnifications. The panel must not follow the observer.
+    a.g.focal = 730;
+    Glass b = glass(&a, 0);
+    a.walk = (Walk){.active = true, .x = .67f, .z = 1.3f, .bob = .024f};
+    float dx = b.x - a.walk.x, dy = b.y - a.walk.bob, dz = b.z + 3 - a.walk.z;
+    a.walk.yaw = atan2f(dx, dz);
+    a.walk.pitch = atan2f(dy, hypotf(dx, dz));
+    int before = used;
+    for (int zoom = 0; zoom < 2; ++zoom) {
+        a.walk.zoom = zoom;
+        a.g.focal = 730 * (1 + zoom);
+        box(230, b.half, 1, 1, 0xffffffff);
+        glass_project(&a, 0, before);
+        bool centered = used > before && fabsf(batch[before].x - 800) < .01f &&
+                        fabsf(batch[before].y - 450) < .01f &&
+                        fabsf(batch[before].u + 2 + hypotf(dy, hypotf(dx, dz))) < .001f;
+        used = before;
+        if (!centered)
+            return 1;
+    }
+    glass_move(&a, 0, 230, b.half, 902, 410);
+    float u, v;
+    if (!glass_uv(&a, 0, 902, 410, &u, &v) || fabsf(u - 230) > 1 || fabsf(v - b.half) > 1)
+        return 1;
+    a.walk = (Walk){.active = true, .z = 5, .yaw = 3.14159265f};
+    box(230, b.half, 1, 1, 0xffffffff);
+    glass_project(&a, 0, before);
+    if (used != before)
+        return 1;
     return 0;
 }

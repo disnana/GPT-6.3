@@ -20,7 +20,7 @@ static bool enemy(const Game *g, int i) {
 }
 static float power(const App *a) {
     static const float impact[] = {1, .9f, 1.05f, .96f, 1.23f};
-    return impact[a->g.model] * (1 + .12f * a->p.gear[0]) * (a->p.gear[5] ? 1.25f : 1) *
+    return impact[a->g.model] * (1 + .12f * a->g.gear[0]) * (a->p.gear[5] ? 1.25f : 1) *
            (a->g.overdrive > 0 ? 1.55f : 1);
 }
 
@@ -539,7 +539,7 @@ void arsenal_hud(App *a) {
     }
     snprintf(buf, sizeof buf, "R   放電  %.0f%%", s->charge);
     text(30, 850, 17, s->charge >= 100 ? amber : white, buf);
-    if (a->p.gear[5]) {
+    if (!a->cruising && a->p.gear[5]) {
         float t = g->overdrive > 0 ? g->overdrive : s->core_cd;
         if (t > 0)
             snprintf(buf, sizeof buf, "B   %s  %.1fs", g->overdrive > 0 ? "覚醒中" : "再使用", t);

@@ -63,7 +63,7 @@ static void power(const App *a) {
     middle(145, 223, 27, tint, "EN");
     bool stopped = !dock && (a->eclipse_charge > 0 || a->eclipse_lock > 0);
     text(286, 79, 25, COOL, stopped ? L("Offline", "発電停止") : L("Rated output", "定格出力"));
-    snprintf(b, sizeof b, "%d EN/s", stopped ? 0 : 5 + 2 * (dock ? a->p.reactor : g->reactor));
+    snprintf(b, sizeof b, "%d EN/s", stopped ? 0 : 5 + 2 * (dock ? installed_reactor(&a->p) : g->reactor));
     text(286, 110, 43, PALE, b);
     text(286, 179, 25, COOL, L("Heat", "熱量"));
     snprintf(b, sizeof b, "%d%%", dock ? 0 : (int)g->heat);

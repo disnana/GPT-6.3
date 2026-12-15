@@ -17,7 +17,7 @@ static const char *codes[] = {"BLUE MERIDIAN", "AFTERGLOW", "AEGIS"};
 static const char *brief[] = {"救命ポッドを3基回収し、敵を全滅させる。",
                               "僚機と連携して敵の編隊を全滅させる。", "母船が撃沈される前に敵を全滅させる。"};
 static const int fees[] = {400, 560, 750};
-static const int rows[] = {6, 4, 7, 6, 1, 0, 3, 2, 7};
+static const int rows[] = {6, 4, 8, 6, 1, 0, 3, 2, 7};
 static const char *head[] = {"", "作戦契約", "格納庫",   "環境設定", "操縦ガイド",
                              "", "一時停止", "作戦報告", "母港施設"};
 static const char *tag[] = {"", "CONTRACTS", "HANGAR",  "PREFERENCES",     "FLIGHT MANUAL",
@@ -26,7 +26,50 @@ static const char *home[] = {"出撃する", "格納庫", "母港施設", "環�
 static const char *sub[] = {"SORTIE", "HANGAR", "OPERATIONS", "SETTINGS", "FLIGHT MANUAL", "QUIT"};
 static const char *pause_rows[] = {"飛行を再開", "再出撃", "作戦を離脱"};
 static const int upgrades[] = {260, 540, 900, 0};
+// Refits belong to the hull. Build the effective stats afresh every launch
+// so shared equipment, switching ships and restarting a mission cannot stack them.
+static const int refit_price[] = {900, 1800, 3200};
+static const struct {
+    int gear, gain;
+    const char *ja, *en, *unit;
+} specialty[] = {
+    {-1, 2, "発電量", "Reactor", " EN/s"},
+    {3, 25, "ブースト回復", "Boost recovery", "%"},
+    {2, 15, "防壁強度", "Shield strength", ""},
+    {4, 35, "僚機攻撃力", "Wing damage", "%"},
+    {1, 20, "冷却速度", "Cooling", "%"},
+};
+
+void refit_apply(App *a) {
+    int i = a->p.model, tier = a->p.refit[i], slot = specialty[i].gear;
+    a->g.reactor = installed_reactor(&a->p);
+    for (int k = 0; k < 6; k++)
+        a->g.gear[k] = a->p.gear[k] + (k == 0 || k == slot ? tier : 0) + component_bonus(&a->p, k);
+}
+
+static void refit_buy(App *a) {
+    Profile *p = &a->p;
+    int i = p->model, tier = p->refit[i];
+    if (!(p->owned & (1 << i)) || (unsigned)tier >= SDL_arraysize(refit_price))
+        return;
+    int cost = refit_price[tier];
+    if (p->credits < cost) {
+        notify(a, english ? "Insufficient credits" : "所持金が不足しています");
+        return;
+    }
+    if (!a->refit_offer) {
+        a->refit_offer = true;
+        return;
+    }
+    a->refit_offer = false;
+    p->credits -= cost;
+    p->refit[i]++;
+    save_profile(a);
+    notify(a, english ? "Hull refit installed" : "機体改修が完了しました");
+}
+
 static void page(App *a, enum Page p) {
+    a->refit_offer = false;
     a->page = p;
     a->row = p == HANGAR ? a->p.model : p == CONTRACT ? a->mission : 0;
     a->entered = a->time;
@@ -57,6 +100,10 @@ void finish(App *a) {
     audio_event(a->g.status == 1 ? 3 : 4);
 }
 void back(App *a) {
+    if (a->page == HANGAR && a->refit_offer) {
+        a->refit_offer = false;
+        return;
+    }
     if (a->page == OPTIONS && a->flight_settings) {
         a->flight_settings = false;
         if (a->g.realistic != a->p.realistic)
@@ -77,6 +124,7 @@ void back(App *a) {
     }
 }
 void move_row(App *a, int delta) {
+    a->refit_offer = false;
     int n = rows[a->page];
     if (!n)
         return;
@@ -114,6 +162,11 @@ void choose(App *a, int delta) {
         }
         break;
     case HANGAR:
+        if (i == 6) {
+            refit_buy(a);
+            break;
+        }
+        a->refit_offer = false;
         if (i == 5) {
             if (p->reactor < 3 && p->credits >= upgrades[p->reactor]) {
                 p->credits -= upgrades[p->reactor++];
@@ -121,7 +174,7 @@ void choose(App *a, int delta) {
             }
             break;
         }
-        if (i == 6) {
+        if (i == 7) {
             back(a);
             break;
         }
@@ -165,15 +218,17 @@ static float top(enum Page p) {
            : p == REPORT  ? 537
            : p == HOME    ? 337
            : p == HUB     ? 280
-           : p == HANGAR  ? 270
+           : p == HANGAR  ? 259
            : p == OPTIONS ? 290
                           : 340;
 }
+static int row_step(enum Page page) { return page == HANGAR ? 68 : 74; }
 int pick(const App *a, float x, float y) {
+    int step = row_step(a->page);
     float d = y - top(a->page);
-    if (x < 94 || x > 552 || d < 0 || d >= rows[a->page] * 74 || fmodf(d, 74) > 64)
+    if (x < 94 || x > 552 || d < 0 || d >= rows[a->page] * step || fmodf(d, step) > 64)
         return -1;
-    return (int)d / 74;
+    return (int)d / step;
 }
 static void right(float x, float y, float size, Color c, const char *s) {
     text(x - measure(size, s), y, size, c, s);
@@ -217,7 +272,7 @@ static void logo(float x, float y) {
     }
 }
 static void item(const App *a, int i, const char *name, const char *info) {
-    float x = 96, y = top(a->page) + i * 74;
+    float x = 96, y = top(a->page) + i * row_step(a->page);
     bool active = a->row == i;
     Color fg = active ? INK : PAPER;
     if (active) {
@@ -292,7 +347,52 @@ static void compare_fleet(const App *a) {
     right(1504, 817, 18, DIM,
           english ? "Passage measured from pilot seat to airlock" : "船内通路は操縦席から連絡口までの距離");
 }
+static void refit_panel(const App *a) {
+    const Profile *p = &a->p;
+    int i = p->model, tier = p->refit[i], next = SDL_min(tier + 1, 3);
+    int balance = p->credits - (tier == 3 ? 0 : refit_price[tier]);
+    char buf[144];
+    box(578, 573, 438, 217, 0x05111ff5);
+    box(578, 573, 4, 217, ICE);
+    snprintf(buf, sizeof buf, "%s   /   MK %d", models[i], next + 1);
+    text(600, 587, 23, ICE, buf);
+    for (int k = 0; k < 3; k++)
+        box(872 + 40 * k, 602, 32, 6, k < tier ? ICE : k == tier ? GOLD : 0x284959ff);
+    int old = p->gear[0] + tier + component_bonus(p, 0);
+    if (tier == 3)
+        snprintf(buf, sizeof buf, english ? "Damage    %+d%%" : "攻撃力    %+d%%", 12 * old);
+    else
+        snprintf(buf, sizeof buf, english ? "Damage    %+d%%  →  %+d%%" : "攻撃力    %+d%%  →  %+d%%",
+                 12 * old, 12 * (old + 1));
+    text(600, 632, 20, PAPER, buf);
+    int k = specialty[i].gear, base = k < 0 ? p->reactor : p->gear[k];
+    base += component_bonus(p, k);
+    int start = k < 0 ? 5 : 0, gain = specialty[i].gain;
+    const char *unit = specialty[i].unit;
+    const char *label = english ? specialty[i].en : specialty[i].ja;
+    const char *sign = k < 0 || base + tier < 0 ? "" : "+";
+    if (tier == 3)
+        snprintf(buf, sizeof buf, "%s    %s%d%s", label, sign, start + gain * (base + tier), unit);
+    else
+        snprintf(buf, sizeof buf, "%s    %s%d%s  →  %s%d%s", label, sign, start + gain * (base + tier),
+                 unit, k < 0 ? "" : "+", start + gain * (base + next), unit);
+    text(600, 665, 20, PAPER, buf);
+    box(600, 704, 388, 1, 0x355572ff);
+    if (tier == 3)
+        text(600, 730, 21, ICE, english ? "MK 4   /   Fully upgraded" : "MK 4   /   改修完了");
+    else {
+        snprintf(buf, sizeof buf, english ? "Balance after refit     %d CR" : "改修後の残高     %d CR", balance);
+        text(600, 713, 18, balance < 0 ? GOLD : DIM, buf);
+        text(600, 748, 19, GOLD,
+             balance < 0 ? (english ? "Insufficient credits" : "所持金が不足しています")
+             : a->refit_offer ? (english ? "ENTER   Install      ESC   Cancel" : "ENTER   改修を確定      ESC   取消")
+                              : (english ? "ENTER   Review refit" : "ENTER   改修内容を確認"));
+    }
+}
+
 void menu(App *a) {
+    if (a->row != 6 || a->compare_hulls)
+        a->refit_offer = false;
     if (a->page == HANGAR && a->compare_hulls) {
         compare_fleet(a);
         return;
@@ -409,6 +509,15 @@ void menu(App *a) {
             else
                 snprintf(buf, sizeof buf, "%d CR", upgrades[a->p.reactor]);
         }
+        if (p == HANGAR && j == 6) {
+            int tier = a->p.refit[a->p.model];
+            name = a->refit_offer ? (english ? "Confirm refit" : "改修を確定")
+                                  : (english ? "Hull refit" : "搭乗機改修");
+            if (tier == 3)
+                strcpy(buf, "MK 4   /   MAX");
+            else
+                snprintf(buf, sizeof buf, "%s   /   %d CR", models[a->p.model], refit_price[tier]);
+        }
         if (p == PAUSE)
             name = a->cruising && j ? (j == 1 ? (english ? "Restart free flight" : "自由航行をやり直す")
                                               : (english ? "Return home" : "母港へ戻る"))
@@ -436,8 +545,10 @@ void menu(App *a) {
     }
     if (p == HOME || p == REPORT)
         journal_banner(a);
-    if (p == HANGAR)
+    if (p == HANGAR && i < 6)
         box(578, 680, 438, 110, 0x06121fea);
+    if (p == HANGAR && i == 6)
+        refit_panel(a);
     if (p == HANGAR && i == 5) {
         snprintf(buf, sizeof buf, "発電量  %d EN / s    ・    全機共通", 5 + 2 * a->p.reactor);
         text(600, 695, 24, ICE, buf);
@@ -449,12 +560,16 @@ void menu(App *a) {
     if (p == HANGAR && i < 5) {
         bool poor = !(a->p.owned & (1 << i)) && a->p.credits < price[i];
         text(600, 695, 24, poor ? GOLD : ICE, poor ? "クレジット不足" : roles[i]);
+        snprintf(buf, sizeof buf, "MK %d", a->p.refit[i] + 1);
+        right(991, 699, 20, GOLD, buf);
         text(600, 742, 20, PAPER,
              (const char *[]){"扱いやすく、あらゆる作戦に対応。", "速度を生かして救助や追撃を行う。",
                               "母船を守る防御ドームを展開。", "分身で敵の攻撃を引きつける。",
                               "太陽嵐で周囲の敵に損害を与える。"}[i]);
     }
     if (p == HANGAR) {
+        box(1024, 565, 477, 52, 0x123342ed);
+        text(1048, 577, 20, ICE, english ? "C    Components" : "C    パーツ交換");
         box(1024, 627, 477, 52, INK);
         snprintf(buf, sizeof buf,
                  english ? "TAB   Compare      /      Length  %.0f m"
@@ -476,4 +591,42 @@ void menu(App *a) {
                        : "↑ ↓   選択        ENTER   決定        ESC   戻る        F3   EN / 日本語");
     snprintf(buf, sizeof buf, "任務達成    %03d      /      ORBIT   07", a->p.missions);
     right(1501, 839, 17, DIM, buf);
+}
+
+int refit_test(void) {
+    for (int i = 0; i < 5; i++) {
+        App a = {.preview = true, .page = HANGAR, .row = 6};
+        load_profile(&a);
+        a.p.owned = 31;
+        a.p.model = i;
+        a.p.credits = 899;
+        choose(&a, 1);
+        if (a.refit_offer || a.p.refit[i] || a.p.credits != 899)
+            return 1;
+        a.p.credits = 10000;
+        choose(&a, 1);
+        back(&a);
+        if (a.page != HANGAR || a.refit_offer || a.p.refit[i] || a.p.credits != 10000)
+            return 1;
+        for (int k = 0; k < 3; k++) {
+            choose(&a, 1);
+            if (!a.refit_offer || a.p.refit[i] != k)
+                return 1;
+            choose(&a, 1);
+        }
+        choose(&a, 1);
+        if (a.p.refit[i] != 3 || a.p.credits != 4100 || a.refit_offer)
+            return 1;
+        a.p.gear[0] = 2;
+        refit_apply(&a);
+        refit_apply(&a);
+        int slot = specialty[i].gear;
+        if (a.g.gear[0] != 5 || a.p.gear[0] != 2 || (slot < 0 ? a.g.reactor : a.g.gear[slot]) != 3)
+            return 1;
+        a.p.model = (i + 1) % 5;
+        refit_apply(&a);
+        if (a.g.gear[0] != 2 || a.g.reactor || a.g.gear[5])
+            return 1;
+    }
+    return 0;
 }

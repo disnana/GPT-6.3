@@ -393,7 +393,7 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
     if (side > 0)
         h = (Vec){-h.x, -h.y, -h.z};
     Vec v = camera.axis[1];
-    if (id >= 6 && id != GANTRY) {
+    if (id >= 6 && id < GANTRY) {
         Mount m = instrument((id - 6) % 5);
         h = offset(offset(offset((Vec){0}, camera.axis[0], m.right.x), camera.axis[1], m.right.y),
                    camera.axis[2], m.right.z);
@@ -405,6 +405,8 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
     int first = used;
     if (id == GANTRY)
         transit_board(a, side == 2);
+    else if (id > GANTRY)
+        quarters_panel(a, id - GANTRY);
     else if (id < 6)
         display_panel(a, id);
     else if (id < 11)
@@ -421,7 +423,7 @@ static void monitor(const App *a, int id, Vec center, int side, float width, flo
     }
     int stop = used;
     used = first;
-    float canvas = id == GANTRY ? 150.f : id < 6 ? 330.f : id < 11 ? 220.f : 40.f;
+    float canvas = id == GANTRY ? 150.f : (id < 6 || id > GANTRY) ? 330.f : id < 11 ? 220.f : 40.f;
     for (int i = first; i < stop; i += 3) {
         Vertex tri[3];
         bool keep = true;
@@ -456,8 +458,10 @@ void room_monitors(const App *a) {
         if (hall) {
             monitor(a, s < 0 ? 2 : 4, (Vec){x, 1.6f, -3.23f}, s, 1.16f, .64f);
             monitor(a, s < 0 ? 3 : 5, (Vec){x, 1.6f, 4.77f}, s, 1.16f, .64f);
-        } else
+        } else {
             monitor(a, s < 0 ? 0 : 1, (Vec){x, 1.6f, -.23f}, s, 1.16f, .64f);
+            monitor(a, GANTRY + (s > 0 ? 1 : 2), (Vec){s * 1.91f, 1.493f, 4.28f}, 0, 1.08f, .594f);
+        }
     }
     if (!hall)
         for (int i = 0; i < 5; i++) {

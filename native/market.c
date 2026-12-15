@@ -14,6 +14,8 @@ static const char *bonus[] = {"冷却強化", "推進回復", "蓄電強化"};
 static const Color tint[] = {ICE, SUN, 0xcb9bffff};
 static const int cost[] = {35, 50, 65}, demand[] = {28, 42, 55};
 static const Vec haven[] = {{-325, -219, 552}, {408, 119, 536}, {-320, 170, 591}};
+Vec berth_center(const App *a) { return haven[a->mission]; }
+Vec berth_position(int zone) { return haven[zone]; }
 static const struct Rock {
     Vec p;
     float r;
@@ -68,10 +70,50 @@ void berth_request(App *a) {
     audio_event(SOUND_DEPLOY);
 }
 
+// The craft faces the exit while the pilot is ashore. Stay clamped until
+// the pilot deliberately advances the throttle after returning to the helm.
+static void align_bay(App *a, float sign) {
+    Vec p = haven[a->mission];
+    a->g.yaw = atan2f(sign*p.x, sign*p.z);
+    a->g.pitch = atan2f(sign*p.y, hypotf(p.x,p.z));
+    a->g.bank = a->g.roll = 0;
+}
+void launch_tick(App *a, Input in, float dt) {
+    marketState *m = &a->market;
+    Game *g = &a->g;
+    if (m->moored) {
+        if (in.throttle <= .1f || a->walk.active)
+            return;
+        m->moored = false;
+        a->walk = (Walk){0};
+        a->notice_until = 0;
+        audio_event(SOUND_RELEASE);
+    }
+    const float unlatch = .65f, duration = 3;
+    align_bay(a, -1);
+    if (m->outbound < unlatch && m->outbound + dt >= unlatch)
+        audio_event(SOUND_LAUNCH);
+    m->outbound = fminf(duration, m->outbound + dt);
+    float t = fmaxf(0, (m->outbound-unlatch)/(duration-unlatch));
+    Vec dock = haven[a->mission], axis = mul(dock,-1/len(dock));
+    g->pos = add(dock,mul(axis,160*t*t));
+    g->vel = mul(axis,320*t/(duration-unlatch));
+    m->previous = g->pos;
+    a->stick.z = t*.75f;
+    if (m->outbound >= duration) {
+        m->outbound = 0;
+        notify(a, english ? "Clear of station   /   You have control" : "出港完了   /   操縦を移管");
+    }
+}
 #define BERTH_TIME 1.65f
 void berth_tick(App *a, float dt) {
     marketState *m = &a->market;
     Game *g = &a->g;
+    Vec axis = haven[a->mission];
+    float turn = atan2f(axis.x,axis.z) - g->yaw;
+    float k = 1-expf(-5*dt);
+    g->yaw += atan2f(sinf(turn),cosf(turn))*k;
+    g->pitch += (atan2f(axis.y,hypotf(axis.x,axis.z))-g->pitch)*k;
     m->clamp_time = fminf(BERTH_TIME, m->clamp_time + dt);
     float t = m->clamp_time / BERTH_TIME;
     Vec offset = sub(m->capture_pos, haven[a->mission]);
@@ -84,22 +126,44 @@ void berth_tick(App *a, float dt) {
     if (t < 1)
         return;
     m->clamp_time = 0;
+    m->moored = true;
+    align_bay(a,-1);
+    a->stick = (Vec){0};
+    a->pedals = 0;
+    a->nav = 0;
+    a->g.assist = 0;
     m->approach = false;
     g->vel = (Vec){0};
     a->arsenal.held = a->arsenal.tapped = 0;
     a->crew.orders = false;
     a->suppress_click = true;
-    if (a->walk.active && !a->walk.docked)
+    if (a->walk.active) {
+        // Keep the pilot's position, view and cabin switches. Docking only
+        // unlocks the sealed hatch; the pilot decides when to open it.
         a->copilot = (AutoState){.mode = a->seated_ai};
-    walk_enter(a, true);
-    a->walk.z = -3.55f - deck_extension(a->p.model);
-    a->walk.yaw = 3.14159265f;
+        a->walk.docked = true;
+        notify(a, english ? "Docked   /   E at the aft airlock" : "着艦完了   /   船尾の連絡口で E");
+    } else {
+        walk_enter(a, true);
+        a->walk.z = -3.15f - deck_extension(a->p.model);
+        a->walk.yaw = 3.14159265f;
+    }
     audio_event(SOUND_SEAL);
 }
 
 void berth_hud(const App *a) {
     const marketState *m = &a->market;
     float d = dist(a->g.pos, haven[a->mission]);
+    if (m->moored || m->outbound > 0) {
+        const char *status = m->moored
+            ? (english ? "W   Launch     F10   Return to deck" : "W   係留解除・発進     F10   船内に戻る")
+            : m->outbound < .65f ? (english ? "Releasing clamps" : "係留アーム解除中")
+            : (english ? "Outbound   /   Clearing the bay" : "発進   /   誘導灯に沿って出港中");
+        box(540, 270, 520, 53, PANEL);
+        text(800 - measure(20,status)/2,283,20,ICE,status);
+        box(540,321,520*m->outbound/3,2,ICE);
+        return;
+    }
     if (!m->approach && (d >= 104 || a->free_look))
         return;
     bool dock = m->clamp_time > 0;
@@ -172,7 +236,8 @@ void market_key(App *a, SDL_Keycode key) {
         a->p.destination = route(a);
         a->p.freight = amount(a);
         a->p.credits -= bill;
-        a->mission = a->p.destination;
+        if (!a->cruising)
+            a->mission = a->p.destination;
         save_profile(a);
         open_ops(a, 0);
         notify(a, "積載完了　出撃後に P で納品");
@@ -339,7 +404,7 @@ static void carrier(App *a, float dt) {
         return;
     if (a->nav != 2) {
         Vec desired = add(g->pos, (Vec){165, -68, -94});
-        if (len(desired) > 1280)
+        if (!a->cruising && len(desired) > 1280)
             desired = mul(desired, 1280 / len(desired));
         Vec travel = sub(desired, m->carrier);
         m->carrier = add(m->carrier, mul(travel, fminf(1, 74 * dt / fmaxf(.1f, len(travel)))));
@@ -479,7 +544,7 @@ void market_tick(App *a, Input in, float dt) {
         if (!docked)
             revenue = (revenue * 5 + 2) / 4;
         m->salvage = 0;
-        if (docked && m->cargo) {
+        if (docked && m->cargo && (!a->cruising || s == a->p.destination)) {
             revenue += price(a, s) * m->cargo;
             if (a->cruising)
                 a->p.freight = 0;
@@ -597,6 +662,8 @@ void market_hud(App *a) {
     marketState *m = &a->market;
     Game *g = &a->g;
     int s = a->mission;
+    if (m->moored || m->outbound || m->clamp_time)
+        return;
     beacon(a, haven[s], "HAVEN", tint[s], a->nav == 1);
     if (a->p.carrier)
         beacon(a, m->carrier, "AEGIS", ICE, a->nav == 2);

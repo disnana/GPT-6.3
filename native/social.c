@@ -19,8 +19,8 @@ static const struct {
     const char *name[2], *trait[2], *lesson[2];
 } crew[] = {
     {0,
-     2.60f,
-     3.18f,
+     1.62f,
+     -2.45f,
      0x75eafffe,
      {"イロ  /  航法士", "Iro  /  Navigator"},
      {"追いつくまでの距離を短くできる。次の便も舵を任せて。",
@@ -46,6 +46,33 @@ static const struct {
      {"港のラジオ、今夜は生演奏だって。食堂にも流そうか？",
       "The port radio has live music tonight. Want it on in the mess?"}},
 };
+// The room model, intercom and activity label all use the same assignment.
+typedef enum { READING, BERTH, WATCH } Post;
+typedef struct {
+    Post post;
+    float x, z, yaw;
+} Position;
+static Position position(const App *a, int i) {
+    bool assigned = a->p.seat[crew[i].seat] == 2;
+    if (assigned && (i || a->walk.active))
+        return (Position){WATCH, i == 1 ? -1.91f : i == 2 ? 1.91f : 0, i ? 3.56f : 3.10f, 0};
+    float yaw = crew[i].x > 0 ? -1.5707963f : 1.5707963f;
+    if (a->walk.active && i && deck_extension(a->p.model) >= 3)
+        return (Position){BERTH, i == 1 ? -2.32f : 2.32f, -6.55f, yaw};
+    return (Position){READING, crew[i].x, crew[i].z, yaw};
+}
+
+static const char *duty(const App *a, int i) {
+    Post post = position(a, i).post;
+    if (post == BERTH)
+        return L("休憩中   /   居室", "Resting   /   Quarters");
+    if (post == READING)
+        return L("非番   /   資料確認", "Off duty   /   Reading");
+    if (a->walk.docked)
+        return L("出航点検", "Preflight checks");
+    return crew_activity(a, crew[i].seat);
+}
+
 static bool available(const App *a) {
     return a->walk.active && (!a->walk.station || (a->walk.x > 5 && fabsf(a->walk.z - 5) < 2.0f));
 }
@@ -72,8 +99,11 @@ void social_key(App *a, SDL_Keycode key) {
         for (int j = 0; j < 3; j++) {
             if (!(a->p.staff & (1 << j)))
                 continue;
-            float x = crew[j].x - a->walk.x, z = crew[j].z - a->walk.z;
+            Position loc = position(a, j);
+            float x = loc.x - a->walk.x, z = loc.z - a->walk.z;
             float dot = (x * sinf(a->walk.yaw) + z * cosf(a->walk.yaw)) / fmaxf(.01f, hypotf(x, z));
+            // Favour a nearby person over one at the far end of the ship.
+            dot -= .027f * hypotf(x, z);
             if (dot > best) {
                 best = dot;
                 a->speaker = j;
@@ -94,6 +124,24 @@ void social_key(App *a, SDL_Keycode key) {
 
 static const char *line_for(const App *a, int i) {
     const Game *g = &a->g;
+    Post post = position(a, i).post;
+    if (a->dialogue == 1 && (a->walk.docked || (g->hp >= 60 && g->heat < 70 && g->energy >= 35))) {
+        if (post == BERTH)
+            return i == 1 ? L("休憩中でも機関の音は聞こえてる。異常があればすぐに戻るよ。",
+                              "I can hear the generator from my bunk. I'll be there if it falters.")
+                          : L("ここの照明を落とすと、端末の星図が天井まで広がるみたい。",
+                              "Dim these lights and my star chart almost fills the ceiling.");
+        if (post == WATCH && a->walk.docked) {
+            if (!i)
+                return L("針路確認、操縦桿も正常。船長、いつでも出せるよ。",
+                         "Course checked, controls responsive. Ready when you are, Captain.");
+            if (i == 1)
+                return L("配電盤の点検は終わったよ。発電機、起動できる。",
+                         "Power buses checked. The generator is clear to start.");
+            return L("港の管制と通信確認。出航の合図を待ってる。",
+                     "Port control is on the line. Standing by for departure.");
+        }
+    }
     if (a->walk.docked) {
         if (a->dialogue == 2 && a->p.experience[i] >= 3)
             return crew[i].trait[english];
@@ -161,8 +209,7 @@ void social_hud(App *a) {
     Color c = crew[i].color;
     char info[144];
     snprintf(info, sizeof info, "%s     LV %d     XP %d     /     %s", crew[i].name[english],
-             1 + SDL_min(4, xp / 3), xp,
-             a->p.seat[crew[i].seat] == 2 ? crew_activity(a, crew[i].seat) : L("非番", "Off duty"));
+             1 + SDL_min(4, xp / 3), xp, duty(a, i));
     box(350, 630, 900, 80, 0x031325f0);
     box(350, 630, 4, 80, c);
     text(375, 636, 17, c, info);
@@ -172,16 +219,44 @@ void social_hud(App *a) {
     box(350, 709, 900 * SDL_clamp((a->chat_until - a->time) / 6, 0, 1), 2, c);
 }
 
+// A segment follows its two endpoints, so rolls, pedal travel and key
+// presses never disconnect a glove from its arm.
+static void segment(Vec from, Vec to, float width, float height, Color color) {
+    float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    float h = hypotf(dx, dz);
+    angled_box((Vec){(from.x + to.x) * .5f, (from.y + to.y) * .5f, (from.z + to.z) * .5f},
+               (Vec){width, height, hypotf(h, dy) + .022f}, atan2f(dx, dz), atan2f(dy, h), 0, color);
+}
+
+static Vec control(const App *a, int i, int k, float t) {
+    if (!i) {
+        // Mirror the two gimbal transforms in grips.c at the palm contact.
+        Vec axis = a->walk.docked ? (Vec){0} : a->stick;
+        if (k > 0)
+            return mounted(basis_at((Vec){.245f, .968f, 3.35f}, 0, .225f * axis.y - .035f, -.155f * axis.x),
+                           0, .135f, 0);
+        return mounted(basis_at((Vec){-.250f, .940f, 3.36f}, 0, -axis.z * .448f, 0), 0, .239f, 0);
+    }
+    float phase = t * (i == 1 ? 4.25f : 5.2f) + k * 1.25f;
+    float key = .035f * sinf(phase);
+    return (Vec){(i == 1 ? -1.91f : 1.91f) + k * .153f + key, 1.047f + .013f * cosf(phase * 3),
+                 4.036f + .023f * cosf(phase)};
+}
+
 // Pressure suits share a neutral shell, with the role stripe repeated on the
 // shoulder plates, visor, gloves and slate. +Z in this basis faces the aisle.
 static void watch(const App *a, int i) {
     float t = a->time * (a->p.motion * .1f);
-    float yaw = crew[i].x > 0 ? -1.5707963f : 1.5707963f;
+    Position loc = position(a, i);
+    bool working = loc.post == WATCH, seated = loc.post != READING;
+    float yaw = loc.yaw;
+    if (hypotf(a->walk.x - loc.x, a->walk.z - loc.z) < .46f)
+        return;
     float breath = .008f * sinf(t * 2 + i * 1.9f);
     bool talking = a->speaker == i && a->chat_until > a->time;
     float nod = talking ? .054f * sinf(7 * t) : -.10f + .038f * sinf(t * 1.1f + i);
     Color trim = crew[i].color;
-    Mount body = basis_at((Vec){crew[i].x, 0, crew[i].z}, yaw, 0, 0);
+    Mount body = basis_at((Vec){loc.x, seated ? -.30f : 0, loc.z}, yaw, 0, 0);
     mount_box(body, 0, .92f, 0, .349f, .20f, .234f, SUIT);
     mount_box(body, 0, .991f, 0, .375f, .077f, .264f, SEAL);
     mount_box(body, 0, 1, .14f, .12f, .052f, .025f, METAL);
@@ -193,21 +268,61 @@ static void watch(const App *a, int i) {
     for (int j = 0; j < 3; j++)
         mount_box(body, 0, 1.06f + j * .056f, .114f, .295f, .026f, .021f, METAL);
     mount_box(body, 0, 1.35f + breath, .149f, .226f, .021f, .006f, trim);
-    mount_box(body, 0, 1.25f, -.168f, .282f, .391f, .104f, METAL);
+    if (!working)
+        mount_box(body, 0, 1.25f, -.168f, .282f, .391f, .104f, METAL);
+    else {
+        mount_box(body, 0, 1.38f, -.131f, .27f, .052f, .014f, trim);
+        mount_box(body, 0, 1.35f, .151f, .132f, .042f, .014f, trim);
+    }
     mount_box(body, 0, 1.474f + breath, 0, .278f, .079f, .246f, SEAL);
     for (int k = -1; k <= 1; k += 2) {
         float x = k * .116f, z = .032f * k;
-        mount_box(body, x, .145f, z, .176f, .196f, .174f, SEAL);
-        mount_box(body, x, .077f, z + .052f, .185f, .121f, .298f, SUIT);
-        mount_box(body, x, .038f, z + .052f, .193f, .045f, .305f, SEAL);
-        mount_box(body, x, .318f, z, .153f, .315f, .153f, METAL);
-        mount_box(body, x, .361f, z + .072f, .121f, .164f, .043f, CERAMIC);
-        mount_box(body, x, .505f, z, .145f, .127f, .16f, SEAL);
-        mount_box(body, x, .5f, z + .082f, .139f, .127f, .063f, METAL);
-        mount_box(body, x, .70f, z, .165f, .309f, .195f, SUIT);
-        mount_box(body, x, .613f, z, .17f, .037f, .199f, trim);
+        if (seated) {
+            Vec hip = mounted(body, x, .913f, 0);
+            Vec knee = mounted(body, x, .837f, .375f);
+            Vec foot = mounted(body, x, .414f, .413f);
+            if (working && !i) {
+                float press = a->walk.docked ? 0 : -k * a->pedals;
+                knee = mounted(body, x, 1.033f, .24f);
+                foot = (Vec){.087f * k, .474f, 3.433f + .044f * press};
+            }
+            segment(hip, knee, .177f, .176f, SUIT);
+            segment(knee, foot, .146f, .156f, METAL);
+            Mount cap = basis_at(knee, yaw, 0, 0);
+            mount_box(cap, 0, 0, 0, .166f, .161f, .162f, SEAL);
+            mount_box(cap, 0, .008f, .076f, .135f, .125f, .033f, CERAMIC);
+            mount_box(cap, 0, -.078f, 0, .158f, .032f, .164f, trim);
+            Mount boot = basis_at(foot, yaw, working && !i ? .37f : 0, 0);
+            mount_box(boot, 0, 0, .021f, .17f, .167f, .219f, SEAL);
+            mount_box(boot, 0, -.063f, .03f, .17f, .051f, .224f, SUIT);
+        } else {
+            mount_box(body, x, .145f, z, .176f, .196f, .174f, SEAL);
+            mount_box(body, x, .077f, z + .052f, .185f, .121f, .298f, SUIT);
+            mount_box(body, x, .038f, z + .052f, .193f, .045f, .305f, SEAL);
+            mount_box(body, x, .318f, z, .153f, .315f, .153f, METAL);
+            mount_box(body, x, .361f, z + .072f, .121f, .164f, .043f, CERAMIC);
+            mount_box(body, x, .505f, z, .145f, .127f, .16f, SEAL);
+            mount_box(body, x, .5f, z + .082f, .139f, .127f, .063f, METAL);
+            mount_box(body, x, .70f, z, .165f, .309f, .195f, SUIT);
+            mount_box(body, x, .613f, z, .17f, .037f, .199f, trim);
+        }
         mount_box(body, k * .19f, .889f, 0, .085f, .19f, .176f, METAL);
         // Shoulders and elbows support a hand-held maintenance slate.
+        if (working) {
+            Vec hand = control(a, i, k, t);
+            Vec joint = mounted(body, k * .272f, i ? 1.187f : 1.122f, i ? .18f : .027f);
+            Vec shoulder = mounted(body, k * .239f, 1.339f + breath, 0);
+            segment(shoulder, joint, .143f, .153f, SUIT);
+            segment(joint, hand, .111f, .113f, METAL);
+            mount_box(body, k * .239f, 1.36f + breath, 0, .156f, .118f, .194f, CERAMIC);
+            mount_box(body, k * .239f, 1.309f + breath, 0, .164f, .029f, .198f, trim);
+            room_box(joint.x, joint.y, joint.z, .141f, .12f, .132f, SEAL);
+            room_box(hand.x, hand.y, hand.z, .113f, .089f, .118f, SEAL);
+            room_box(hand.x, hand.y + .045f, hand.z, .075f, .008f, .063f, trim);
+            for (int n = -1; n <= 1; n++)
+                room_box(hand.x + n * .029f, hand.y - .021f, hand.z + .063f, .023f, .044f, .057f, SUIT);
+            continue;
+        }
         float elbow = 1.084f + breath;
         mount_box(body, k * .242f, elbow + .153f, .021f, .136f, .289f, .151f, SUIT);
         angled_box(mounted(body, k * .232f, 1.389f + breath, 0), (Vec){.169f, .096f, .20f}, yaw, 0,
@@ -220,17 +335,19 @@ static void watch(const App *a, int i) {
         mount_box(arm, 0, 0, .09f, .128f, .132f, .023f, trim);
         mount_box(arm, 0, 0, .162f, .114f, .123f, .107f, SEAL);
     }
-    Mount slate = basis_at(mounted(body, 0, 1.174f + breath, .321f), yaw, .35f, 0);
-    mount_box(slate, 0, 0, 0, .349f, .032f, .214f, SEAL);
-    mount_box(slate, 0, 0, .108f, .289f, .014f, .005f, trim);
-    mount_box(slate, 0, .019f, 0, .307f, .009f, .185f, SEAL);
-    for (int row = 0; row < 4; row++) {
-        float w = .11f + .09f * sinf(t + row);
-        mount_box(slate, w * .5f - .134f, .025f, .054f - .039f * row, w, .005f, .008f, trim);
+    if (!working) {
+        Mount slate = basis_at(mounted(body, 0, 1.174f + breath, .321f), yaw, .35f, 0);
+        mount_box(slate, 0, 0, 0, .349f, .032f, .214f, SEAL);
+        mount_box(slate, 0, 0, .108f, .289f, .014f, .005f, trim);
+        mount_box(slate, 0, .019f, 0, .307f, .009f, .185f, SEAL);
+        for (int row = 0; row < 4; row++) {
+            float w = .11f + .09f * sinf(t + row);
+            mount_box(slate, w * .5f - .134f, .025f, .054f - .039f * row, w, .005f, .008f, trim);
+        }
     }
     float look = .134f * sinf(.9f * t + i);
     if (talking) {
-        float dx = a->walk.x - crew[i].x, dz = a->walk.z - crew[i].z;
+        float dx = a->walk.x - loc.x, dz = a->walk.z - loc.z;
         look = SDL_clamp(remainderf(atan2f(dx, dz) - yaw, 6.2831853f), -.68f, .68f);
     }
     Mount head = basis_at(mounted(body, 0, 1.666f + breath, 0), yaw + look, nod, 0);
@@ -258,7 +375,7 @@ static void watch(const App *a, int i) {
     mount_box(head, -.108f, -.088f, .17f, .087f, .03f, .032f, talking ? trim : METAL);
 }
 void social_room(const App *a) {
-    if (!a->walk.active || a->walk.station)
+    if (a->walk.station || (!a->walk.active && a->page != FLIGHT))
         return;
     for (int i = 0; i < 3; i++)
         if (a->p.staff & (1 << i))
@@ -276,6 +393,9 @@ int social_test(void) {
     social_reward(&a);
     if (a.p.experience[2] != 999)
         return 1;
+    if (position(&a, 2).post != WATCH || position(&a, 1).post != BERTH || position(&a, 0).post != READING)
+        return 1;
+    a.walk.yaw = atan2f(crew[0].x, crew[0].z);
     social_key(&a, SDLK_t);
     if (a.speaker != 0 || a.chat_until <= a.time)
         return 1;
@@ -294,6 +414,8 @@ int social_test(void) {
     a.walk.active = false;
     a.p.staff = 7;
     a.p.seat[0] = a.p.seat[2] = 2;
+    if (position(&a, 0).z >= 0 || position(&a, 1).post != WATCH || position(&a, 2).post != WATCH)
+        return 1;
     a.p.experience[1] = a.p.experience[0] = 12;
     start_game(&a.g, 0, 1);
     a.g.unit_count = 1;

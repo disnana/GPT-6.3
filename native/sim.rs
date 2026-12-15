@@ -294,7 +294,10 @@ impl Game {
         let offset = destination - self.pos;
         for u in &mut self.units[..self.unit_count as usize] {
             if u.kind == 2 {
-                u.pos = (u.pos + offset).limit(1380.);
+                u.pos = u.pos + offset;
+                if self.mission != 3 {
+                    u.pos = u.pos.limit(1380.);
+                }
             }
         }
         self.pos = destination;
@@ -366,7 +369,7 @@ impl Game {
             }
             6 if self.warp_cd == 0. && self.hyper == 0. => {
                 let destination = self.pos + self.basis().2 * 240.;
-                if destination.len() < 1380. {
+                if self.mission == 3 || destination.len() < 1380. {
                     self.anchor = self.pos;
                     self.momentum = self.vel;
                     self.anchor_yaw = self.yaw;
@@ -541,7 +544,7 @@ impl Game {
             )
         };
         self.pos = self.pos + self.vel * dt;
-        if self.pos.len() > 1400. {
+        if self.mission != 3 && self.pos.len() > 1400. {
             let n = self.pos.norm();
             self.pos = n * 1399.;
             self.vel = n * (-80.);
@@ -556,7 +559,10 @@ impl Game {
             return;
         }
         let u = &mut self.units[i];
+        // Elite shielding belongs only to hostile craft, never to escorts or pods.
+        let elite = self.difficulty == 4 && matches!(u.kind, 0 | 1);
         let damage = amount
+            * if elite { 0.8 } else { 1. }
             * match u.kind {
                 1 => 0.72,
                 4 => 0.48,
@@ -779,8 +785,13 @@ impl Game {
                     };
                     if u.kind == 1 {
                         self.units[i].since_hit += dt;
-                        if u.since_hit >= 5. {
-                            self.units[i].shield = (u.shield + 8. * dt).min(35.);
+                        let (delay, rate, cap) = if level == 4 {
+                            (3.5, 12., 45.)
+                        } else {
+                            (5., 8., 35.)
+                        };
+                        if u.since_hit >= delay {
+                            self.units[i].shield = (u.shield + rate * dt).min(cap);
                         }
                     }
                     let mut delta = goal - u.pos;
@@ -789,7 +800,10 @@ impl Game {
                     }
                     let dist = delta.len();
                     let heavy = u.kind == 1;
-                    let speed = if heavy { 54. } else { 93. };
+                    // Keep the existing escort timing so an unmodified ship
+                    // still has time to protect the convoy on ECLIPSE.
+                    let ace = level == 4 && self.mission != 2;
+                    let speed = if heavy { 54. } else { 93. } * if ace { 1.15 } else { 1. };
                     let radial = delta.norm();
                     let side = v(-radial.z, 0., radial.x) * if i % 2 == 0 { 1. } else { -1. };
                     let mut lateral = if level > 0 && u.flash > 0.2 {
@@ -797,11 +811,18 @@ impl Game {
                     } else {
                         [10., 29., 48., 55., 60.][level]
                     };
+                    if ace {
+                        lateral *= 1.16;
+                    }
                     if dist > 480. {
                         lateral *= 0.5;
                     }
-                    let period =
-                        (if heavy { 2.15 } else { 1.62 }) * [1.28, 1., 0.92, 0.85, 0.79][level];
+                    let period = (if heavy { 2.15 } else { 1.62 })
+                        * if ace {
+                            0.73
+                        } else {
+                            [1.28, 1., 0.92, 0.85, 0.79][level]
+                        };
                     if dist < 515. && (bomber || !hidden) && beat(period) {
                         if self.units[i].flash <= 0. {
                             self.units[i].flash = -1.;
@@ -950,7 +971,10 @@ impl Game {
             };
             let unit = &mut self.units[i];
             unit.vel = u.vel.blend(desired, 1. - (-dt * 4.).exp());
-            unit.pos = (u.pos + unit.vel * dt).limit(1330.);
+            unit.pos = u.pos + unit.vel * dt;
+            if self.mission != 3 {
+                unit.pos = unit.pos.limit(1330.);
+            }
         }
     }
 
@@ -972,6 +996,9 @@ impl Game {
         ] {
             *cooldown = (*cooldown - dt).max(0.);
         }
+        // Both the C module resolver and the Rust simulation pulse shot for
+        // 100 ms. Integrate only the active fraction, even on a partial tick.
+        let pulse = (self.shot * 0.1).min(dt);
         self.shot = (self.shot - 10. * dt).max(0.);
         self.hurt = (self.hurt - 3. * dt).max(0.);
         let priority = self.priority as usize;
@@ -1004,24 +1031,30 @@ impl Game {
             [29., 29., 42., 18.][priority]
         };
         self.heat = (self.heat - cooling * dt * (1. + self.gear[1] as f32 * 0.2)).max(0.);
+        let previous_shield = self.shield;
         if self.quiet == 0. {
             self.shield = (self.shield + dt * [7., 3.5, 7., 12.][priority]).min(100.);
         }
         if self.cold == 0 {
             self.contact = self.pos;
         }
-        if self.hyper == 0. && self.cold == 0 && self.recharge_delay == 0. {
+        // Thermal pumps draw more above 65 heat. Only actual shield
+        // restoration costs energy. Core flight and basic attacks remain
+        // available on the emergency bus when the reserve is spent.
+        let pumps = (self.heat - 65.).clamp(0., 25.) * 0.1;
+        let load = 9. * pulse + dt * pumps + (self.shield - previous_shield) * 0.35;
+        let generation = if self.hyper == 0. && self.cold == 0 && self.recharge_delay == 0. {
             let rate = 5. + self.reactor as f32 * 2.;
-            self.energy = (self.energy
-                + rate
-                    * dt
-                    * if input.boost != 0 || self.heat > 70. {
-                        0.4
-                    } else {
-                        1.
-                    })
-            .min(100.);
-        }
+            rate * dt
+                * if input.boost != 0 || self.heat > 70. {
+                    0.4
+                } else {
+                    1.
+                }
+        } else {
+            0.
+        };
+        self.energy = (self.energy + generation - load).clamp(0., 100.);
         if input.fire != 0 {
             self.fire();
         }
@@ -1214,6 +1247,72 @@ mod tests {
         g.units[6].since_hit = 5.;
         step_game(&mut g, Input::default(), 0.2);
         assert!(g.units[6].shield > 1.);
+    }
+
+    #[test]
+    fn reactor_load_accounts_for_active_time_and_actual_shield_gain() {
+        for hz in [30, 60, 144, 240] {
+            let mut g = new_game(0, 3);
+            g.energy = 50.;
+            g.shield = 99.;
+            g.shot = 1.;
+            for _ in 0..hz {
+                step_game(&mut g, Input::default(), 1. / hz as f32);
+            }
+            assert_eq!(g.shield, 100.);
+            // +5 passive, -0.9 for 100 ms of activity, -0.35 for one shield point.
+            assert!((g.energy - 53.75).abs() < 0.005, "{hz} Hz: {}", g.energy);
+        }
+    }
+
+    #[test]
+    fn sustained_combat_uses_reserves_and_idle_recovers() {
+        let mut g = new_game(0, 3);
+        for _ in 0..10 {
+            g.shot = 1.;
+            g.heat = 95.;
+            step_game(&mut g, Input::default(), 0.1);
+        }
+        // 40% generation under load, full pulse and peak cooling demand.
+        assert!((g.energy - 90.5).abs() < 0.01);
+        g.energy = 0.1;
+        g.shot = 1.;
+        g.recharge_delay = 0.5;
+        step_game(&mut g, Input::default(), 0.1);
+        assert_eq!(g.energy, 0.);
+        for _ in 0..30 {
+            step_game(&mut g, Input::default(), 0.1);
+        }
+        assert!(g.energy > 9.);
+    }
+
+    #[test]
+    fn elite_resistance_applies_only_to_hostiles_on_eclipse() {
+        for level in 0..=4 {
+            let mut g = new_game(0, 1);
+            g.difficulty = level;
+            let wing = g.unit_count as usize - 1;
+            g.hit(0, 50.);
+            g.hit(wing, 50.);
+            assert_eq!(g.units[0].hp, if level == 4 { 60. } else { 50. });
+            assert_eq!(g.units[wing].hp, 50.);
+        }
+    }
+
+    #[test]
+    fn eclipse_heavies_rebuild_shields_earlier() {
+        for level in 0..=4 {
+            let mut g = new_game(0, 1);
+            g.difficulty = level;
+            g.units[3].shield = 0.;
+            g.units[3].since_hit = 3.5;
+            step_game(&mut g, Input::default(), 0.1);
+            assert_eq!(g.units[3].shield > 1., level == 4);
+            g.units[3].since_hit = 6.;
+            g.units[3].shield = 34.9;
+            step_game(&mut g, Input::default(), 0.1);
+            assert_eq!(g.units[3].shield > 35., level == 4);
+        }
     }
 
     #[test]

@@ -221,7 +221,7 @@ void navigation_draw(App *a) {
     text(998, 523, 20, PALE, spec[p->drive]);
     text(998, 560, 17, DIM,
          L("非同期の機影が 70 m 以内にあると起動不可", "Fails if an unsynced contact is within 70 m."));
-    int rate = 5 + 2 * p->reactor;
+    int rate = 5 + 2 * installed_reactor(p);
     snprintf(buf, sizeof buf,
              L("充填 %.1f 秒    /    発電 %d EN毎秒    /    発電所要 %.1f 秒",
                "Spool %.1f s   /   %d EN/s   /   Refill %.1f s"),

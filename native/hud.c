@@ -370,7 +370,7 @@ void hud(const App *a, int view, int range) {
         box(55, 40, 372, 86, 0x031323e0);
         text(74, 51, 22, 0x79fff1ff, english ? "FREE FLIGHT" : "自由航行");
         text(74, 89, 16, 0xf3f8ffff,
-             english ? "W   Fly into ring     F10   Walk" : "W   リングへ進入     F10   船内を歩く");
+             english ? "B  Port    ;  Autopilot    F10  Walk" : "B  目的港    ;  自動航行    F10  離席");
     }
     bool show_mission = !a->cruising && !a->mode && !wrist_mission_active(a);
     bool boss = (a->mode == 1 || a->mode == 2) && g->target >= 0 && g->target == a->battle.boss &&

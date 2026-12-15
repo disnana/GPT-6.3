@@ -118,16 +118,16 @@ vec3 coast(vec3 n) {
 
 // Intersect a tilted equatorial sheet. Reject points behind the projected
 // sphere and dim those in the planet's cylindrical shadow.
-vec3 ringSystem(vec3 ray,vec3 axis,vec3 base,float edge,float pixel) {
+vec3 ringSystem(vec3 ray,vec3 axis,vec3 base,float edge,float pixel,float radius) {
     const vec3 pole=normalize(vec3(.32,1.,-.12));
     float denom=dot(pole,ray);
     if(abs(denom)<.001) return base;
     float t=dot(pole,axis)/denom;
     if(t<0. || (edge<0. && t>dot(axis,ray))) return base;
-    vec3 p=(t*ray-axis)/.445;
+    vec3 p=(t*ray-axis)/radius;
     float r=length(p);
     if(r<1.16 || r>2.19) return base;
-    float footprint=pixel*t/(abs(denom)*.445);
+    float footprint=pixel*t/(abs(denom)*radius);
     float fine=1.-smoothstep(.009,.05,footprint);
     float gaps=smoothstep(.014,.032,abs(r-1.74))*mix(1.,smoothstep(.003,.011,abs(r-2.04)),fine);
     float dust=.51+.35*field(vec2(r*22.,.49));
@@ -238,6 +238,16 @@ void main() {
         c=cos(pc.yaw); s=sin(pc.yaw);
         ray.xz=mat2(c,-s,s,c)*ray.xz;
     }
+    // The fractional scene component carries the eased cruise distance.
+    // Keep a finite projected radius through the fade, then skip all local
+    // bodies in the shared deep-space region on both sides of a zone change.
+    float travel=menu?0.:clamp(fract(pc.scene)*2.5,0.,1.);
+    float fade=smoothstep(.64,.995,travel);
+    if(fade>=1.) {
+        outColor=vec4(galaxy(ray,pixel),1.);
+        return;
+    }
+    float scale=(1.-.94*travel)/(1.+3.*travel);
     vec2 p=screen+vec2(800.,450.);
     vec2 world=(p-vec2(1710.,1130.))/1130.;
     vec2 lunar=(p-vec2(693.,192.))/53.;
@@ -247,18 +257,24 @@ void main() {
     if(!menu) {
         vec3 right=normalize(cross(vec3(0.,1.,0.),axis));
         vec3 down=cross(right,axis);
-        world=dot(ray,axis)>0.?vec2(dot(ray,right),dot(ray,down))/(ringed?.445:(eclipsed?.452:.87)):vec2(3.);
-        lunar=ray.z>0.?(ray.xy*vec2(1.,-1.)-vec2(-.23,-.36))/.062:vec2(3.);
+        world=dot(ray,axis)>0.?vec2(dot(ray,right),dot(ray,down))/(scale*(ringed?.445:(eclipsed?.452:.87))):vec2(3.);
+        lunar=ray.z>0.?(ray.xy*vec2(1.,-1.)-vec2(-.23,-.36))/(.062*scale):vec2(3.);
         vec3 sun=ringed?normalize(vec3(-.74,.21,.72)):normalize(vec3(.73,.31,.83));
         if(eclipsed) {
             // Just behind the northwest limb, a grazing sunrise.
-            sun=normalize(axis*sqrt(1.-.45*.45)-(.8*right+.6*down)*.45);
+            float limb=.45*scale;
+            sun=normalize(axis*sqrt(1.-limb*limb)-(.8*right+.6*down)*limb);
         }
         vec3 delta=ray-sun;
-        light=vec2(length(delta.xz),delta.y);
+        light=vec2(length(delta.xz),delta.y)/scale;
     }
     float edge=length(world)-1.;
-    vec3 col;
+    // Reuse the unmodified background for fading the local lighting, rings
+    // and sector colour grade. Avoid sampling stars behind opaque surfaces.
+    bool body=edge<0. || dot(lunar,lunar)<1.;
+    vec3 stars=vec3(0.);
+    if(!body || fade>0.) stars=galaxy(ray,pixel);
+    vec3 col=stars;
     if(edge<0.) {
         vec3 n=vec3(world,sqrt(max(0.,1.-dot(world,world))));
         if(pc.scene>2.5) {
@@ -268,8 +284,6 @@ void main() {
         else col=natural?coast(n):ocean(n);
     } else if(dot(lunar,lunar)<1.) {
         col=moon(lunar);
-    } else {
-        col=galaxy(ray,pixel);
     }
     // Keep the sun disc and the physical atmosphere visible at zero bloom.
     float halo=.36+.64*pc.glow;
@@ -285,10 +299,10 @@ void main() {
         // Rayleigh blue halo under a thin, nearly white aerosol layer.
         col+=haze*(.047+.52*phase)*exp(-height*64.)*halo;
         col+=mix(haze,vec3(1.),.48)*(.15+.67*phase)*exp(-height*335.);
-        if(ringed) col=ringSystem(ray,axis,col,edge,pixel);
+        if(ringed) col=ringSystem(ray,axis,col,edge,pixel,.445*scale);
         float separation=length(light);
         vec3 sunlight=vec3(1.,.91,.76);
-        float visible=eclipsed?smoothstep(-pixel,pixel,edge*.452):1.;
+        float visible=eclipsed?smoothstep(-pixel,pixel,edge*.452*scale):1.;
         if(eclipsed && edge>0. && edge<.8) {
             float rays=medium==0. ? .5 : mix(.5,clouds(normalize(world)*8.+edge*.48),medium);
             col+=vec3(.34,.22,.57)*exp(-edge*10.)*(.25+1.7*rays*rays)*halo;
@@ -311,5 +325,5 @@ void main() {
         col+=vec3(.57,.82,1.)*pc.glow*exp(-abs(light.y)*560.-dist*8.);
     }
     if(menu) col*=.22+.78*smoothstep(.12,.51,uv.x);
-    outColor=vec4(col,1.);
+    outColor=vec4(mix(col,stars,fade),1.);
 }

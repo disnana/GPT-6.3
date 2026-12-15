@@ -40,20 +40,106 @@ static void screen(Wall wall, float u, float y, float v, float w, float h, Color
             panel(wall, u + i * (w * .5f - .016f), y + j * (h * .5f - .017f), v + .04f, .015f, .015f, .013f,
                   SEAL);
 }
-static void hatch(float z, float time, float width, float height, bool docked) {
-    float side = (width - 2.30f) * .5f;
-    if (docked) {
-        for (int s = -1; s <= 1; s += 2) {
-            room_box(s * (1.15f + side * .5f), height * .5f, z - .05f, side, height, .10f, PLATE);
-            room_box(s * 1.31f, 1.38f, z + .08f, .32f, 2.76f, .22f, STEEL);
-            room_box(s * 1.21f, 1.30f, z + .20f, .044f, 2.60f, .04f, ICE);
+// Both rooms share one sill. The adjacent pass turns the ship through
+// 180 degrees, so only the ship builds the leaves, with trim on both faces.
+static void pressure_doors(float z, float travel, Color status) {
+    if (travel >= 1)
+        return;
+    for (int side = -1; side <= 1; side += 2) {
+        float x = side * (.575f + 1.17f * travel);
+        // Leave a real vision slit at eye level. Nothing painted on the
+        // viewport: the next room is visible through the paired apertures.
+        room_box(x, .74f, z, 1.15f, 1.48f, .068f, STEEL);
+        room_box(x, 2.20f, z, 1.15f, .8f, .068f, STEEL);
+        for (int j = -1; j <= 1; j += 2)
+            room_box(x + j * .463f, 1.64f, z, .224f, .32f, .068f, STEEL);
+        for (int face = -1; face <= 1; face += 2) {
+            float rail = x - side * .519f;
+            room_box(rail, 1.3f, z + face * .042f, .106f, 2.6f, .022f, VOID);
+            room_box(rail, 1.3f, z + face * .057f, .026f, 2.26f, .011f, status);
+            room_box(x, .825f, z + face * .04f, .88f, 1.12f, .028f, PLATE);
+            room_box(x, 2.152f, z + face * .04f, .88f, .54f, .028f, PLATE);
+            for (int j = -1; j <= 1; j += 2) {
+                room_box(x, 1.64f + j * .184f, z + face * .051f, .794f, .06f, .048f, VOID);
+                room_box(x + j * .375f, 1.64f, z + face * .051f, .048f, .31f, .048f, VOID);
+                room_box(x, 1.64f + j * .197f, z + face * .079f, .614f, .014f, .009f, LIGHT);
+                room_box(x + j * .406f, .838f, z + face * .06f, .021f, .975f, .016f, STEEL);
+                // Direction arrows, physically recessed into both skins.
+                angled_box((Vec){x, 1.025f + j * .066f, z + face * .067f}, (Vec){.202f, .038f, .012f}, 0, 0,
+                           -side * j * .76f, status);
+            }
+            room_box(x, 2.15f, z + face * .058f, .673f, .207f, .016f, SEAL);
+            for (int k = -2; k <= 2; k++) {
+                room_box(x + .112f * k, 2.15f, z + face * .07f, .066f, .124f, .013f, STEEL);
+                angled_box((Vec){x + .151f * k, .199f, z + face * .053f}, (Vec){.077f, .106f, .02f}, 0, 0,
+                           side * .52f, SAFETY);
+            }
+            for (int k = 0; k < 3; k++)
+                room_box(x, .49f + k * .09f, z + face * .058f, .56f, .031f, .019f, SEAL);
         }
-        room_box(0, (height + 2.60f) * .5f, z - .05f, 2.30f, height - 2.60f, .10f, PLATE);
-        room_box(0, 2.69f, z + .08f, 2.30f, .18f, .23f, STEEL);
-        room_box(0, 2.68f, z + .21f, 2.48f, .044f, .04f, WHITE);
-        room_box(0, -.015f, z, 2.30f, .031f, .20f, PLATE);
+    }
+}
+
+static void airlock(const App *a, float z, float width, float height) {
+    const Walk *w = &a->walk;
+    float f = SDL_clamp(w->hatch, 0.f, 1.f);
+    bool cycle = w->equalize > 0, moving = f > 0 && f < 1;
+    Color status = cycle || moving ? GOLD : f >= 1 ? LIME : RED;
+    float pressure = SDL_clamp(w->equalize / .85f, 0.f, 1.f);
+    float progress = cycle ? (w->opening ? 1 - pressure : pressure) : f;
+    float wing = (width - 2.30f) * .5f;
+    int pulse = (int)fmodf(a->time * 11, 10);
+    if (!w->station) {
+        pressure_doors(z, f, status);
+        room_box(0, .006f, z, 2.30f, .012f, .39f, SEAL);
+        for (int k = -5; k <= 5; ++k)
+            room_box(k * .2f, .014f, z, .16f, .006f, .035f, status);
+    }
+    for (int s = -1; s <= 1; s += 2) {
+        // The skins leave a 196mm pocket between rooms for the door tracks.
+        room_box(s * (1.15f + wing * .5f), height * .5f, z + .128f, wing, height, .06f, PLATE);
+        room_box(s * 1.318f, 1.38f, z + .194f, .336f, 2.76f, .111f, SEAL);
+        room_box(s * 1.316f, 1.33f, z + .25f, .202f, 2.6f, .032f, STEEL);
+        room_box(s * 1.206f, 1.321f, z + .259f, .029f, 2.53f, .031f, status);
+        for (int k = 0; k < 10; k++) {
+            bool lamp = (cycle || moving) ? (w->opening ? k : 9 - k) == pulse : k % 3 == 0;
+            room_box(s * 1.33f, .151f + .249f * k, z + .279f, .115f, .124f, .035f, VOID);
+            room_box(s * 1.33f, .151f + .249f * k, z + .299f, .081f, .028f, .011f, lamp ? status : PLATE);
+        }
+        // Guarded request plate, physical illuminated key and equalizer gauge.
+        room_box(s * 1.347f, 1.399f, z + .31f, .276f, .51f, .087f, LIGHT);
+        room_box(s * 1.347f, 1.399f, z + .356f, .246f, .481f, .022f, VOID);
+        room_box(s * 1.347f, 1.584f, z + .373f, .19f, .052f, .018f, status);
+        room_box(s * 1.347f, 1.33f, z + .38f, .178f, .172f, .044f, PLATE);
+        room_box(s * 1.347f, 1.33f, z + .413f, .125f, .12f, .031f, status);
+        room_box(s * 1.347f, 1.33f, z + .431f, .081f, .077f, .01f, SEAL);
+        room_box(s * 1.347f, 1.33f, z + .439f, .048f, .043f, .009f, status);
+        for (int k = 0; k < 6; k++)
+            room_box(s * (1.267f + .032f * k), 1.48f, z + .375f, .021f, .062f, .014f,
+                     k + .5f < progress * 6 ? ICE : STEEL);
+    }
+    room_box(0, (height + 2.6f) * .5f, z + .128f, 2.30f, height - 2.60f, .06f, PLATE);
+    room_box(0, 2.788f, z + .208f, 2.93f, .376f, .146f, STEEL);
+    room_box(0, 2.799f, z + .292f, 2.67f, .251f, .046f, VOID);
+    for (int k = -8; k <= 8; k++) {
+        float value = (cycle ? 1 - pressure : w->opening ? f : 1 - f);
+        room_box(k * .148f, 2.646f, z + .297f, .134f, .037f, .025f,
+                 (!cycle && !moving) || fabsf((float)k) <= value * 8 ? status : SEAL);
+    }
+    const char *label =
+        cycle    ? (english ? "EQUALIZING" : "気圧調整中")
+        : moving ? (w->opening ? (english ? "OPENING" : "開放中") : (english ? "CLOSING" : "閉鎖中"))
+        : f >= 1 ? (english ? "AIRLOCK   /   OPEN" : "連絡口   /   開放")
+                 : (english ? "AIRLOCK   /   SEALED" : "連絡口   /   密閉");
+    room_sign(0, 2.799f, z + .32f, label, status);
+}
+
+static void hatch(const App *a, float z, float width, float height) {
+    if (a->walk.docked) {
+        airlock(a, z, width, height);
         return;
     }
+    float time = a->time;
     room_box(0, height * .5f, z - .10f, width, height, .20f, PLATE);
     Wall w = {0, z, 0};
     panel(w, 0, 1.4f, .07f, 2.8f, 2.8f, .16f, STEEL);
@@ -142,10 +228,13 @@ static void aft_deck(const App *a, int length) {
             room_box(1.42f * s, 1.44f, z, .05f, 2.29f, .05f, accent);
             room_box(.7f * s, 2.89f, z, 1.41f, .43f, .26f, STEEL);
             room_box(.7f * s, 2.66f, z, 1.21f, .031f, .14f, WHITE);
+            // The first bay belongs to the walkable crew quarters.
+            if (j == 0)
+                continue;
             Wall w = {s * 2.99f, z - .5f * pitch, s};
             // Build the bays into the walls, facing the clear aisle.
 
-            if ((s < 0 && j == 0) || (a->p.model == 2 && j == 1))
+            if (a->p.model == 2 && j == 1)
                 quarters(w, accent);
             else
                 stores(w, accent);
@@ -189,7 +278,7 @@ static void generator(const App *a, Wall w, Color signal) {
         return;
     bool live = a->page == FLIGHT;
     float energy = live ? a->g.energy : 100;
-    float rate = live && !a->walk.docked ? 1.25f + .28f * a->p.reactor : .18f;
+    float rate = live && !a->walk.docked ? 1.25f + .28f * a->g.reactor : .18f;
     bool boost = live && a->generator > 0;
     // An integral number of extra turns over the boost keeps the rotor aligned
     // with its baseline position when the regulator disengages.
@@ -248,7 +337,7 @@ static void cabin(const App *a) {
         aft_deck(a, extra);
     room_box(0, -.105f, -extra * .5f, 6.62f, .19f, 10.2f + extra, VOID);
     room_box(0, 3.41f, -extra * .5f, 6.62f, .20f, 10.2f + extra, SEAL);
-    hatch(-5 - extra, t, 6.62f, 3.30f, docked);
+    hatch(a, -5 - extra, 6.62f, 3.30f);
     room_box(0, .49f, 5.10f, 6.62f, .98f, .20f, STEEL);
     room_box(0, 3.12f, 5.10f, 6.62f, .36f, .20f, STEEL);
     for (int j = -extra; j < 10; j++) {
@@ -318,7 +407,8 @@ static void cabin(const App *a) {
     canopy_draw(a);
     room_sign(-2.60f, 2.40f, 0, english ? "REACTOR" : "動力炉", GOLD);
     room_sign(2.60f, 2.40f, 0, english ? "NAVIGATION" : "航路図", ICE);
-    room_sign(0, 2.88f, -4.63f - extra, english ? "AIRLOCK" : "エアロック", WHITE);
+    if (!docked)
+        room_sign(0, 2.88f, -4.63f - extra, english ? "AIRLOCK" : "エアロック", WHITE);
 }
 
 static void counter(int side, float z, int id, float t) {
@@ -356,10 +446,11 @@ static void counter(int side, float z, int id, float t) {
     room_sign(side * 7.57f, 2.91f, z, english ? en[id] : jp[id], c);
 }
 
-static void concourse(float t, bool docked) {
+static void concourse(const App *a) {
+    float t = a->time;
     room_box(0, -.085f, 0, 16.2f, .15f, 22.2f, VOID);
     room_box(0, 6.10f, 0, 16.2f, .2f, 22.2f, SEAL);
-    hatch(-10.90f, t, 16.20f, 6, docked);
+    hatch(a, -10.90f, 16.20f, 6);
     for (int i = 0; i < 11; i++) {
         float z = i * 2 - 10;
         for (int j = -1; j <= 1; j++)
@@ -423,7 +514,7 @@ static void concourse(float t, bool docked) {
 }
 void interior_draw(App *a) {
     if (a->walk.station)
-        concourse(a->time, a->walk.docked);
+        concourse(a);
     else
         cabin(a);
     if (a->p.structures)

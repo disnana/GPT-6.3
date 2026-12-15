@@ -63,15 +63,18 @@ static void move(Walk *w, float extra, float forward, float strafe, float dt, fl
     // The bridge narrows at its aft machinery bulkhead. Slide along
     // the wall until clear instead of snapping the pilot to the aisle.
     if (extra && !w->station) {
+        float low = -5.f - fminf(extra, 4.f) + .45f, high = -5.45f;
+        bool cabin = w->z >= low && w->z <= high;
         if (w->z < -4.36f)
-            x = SDL_clamp(x, -1.29f, 1.29f);
+            x = SDL_clamp(x, cabin ? -1.91f : -1.29f, cabin ? 1.91f : 1.29f);
         if (fabsf(x) > 1.29f)
-            z = fmaxf(z, -4.36f);
+            z = cabin ? SDL_clamp(z, low, high) : fmaxf(z, -4.36f);
     }
     // The two room frames share a sill and differ by half a turn. Preserve
     // lateral displacement, view direction, and the remainder of this step.
-    bool doorway = w->docked && fabsf(x) < 1.15f;
-    if (w->z < rear && !doorway && w->docked) {
+    bool clear = w->docked && w->hatch >= 1 && w->opening;
+    bool doorway = clear && fabsf(x) < 1.15f;
+    if (w->z < rear && !doorway && clear) {
         x = SDL_clamp(x, -1.149f, 1.149f);
         doorway = true;
     }
@@ -97,10 +100,51 @@ static void move(Walk *w, float extra, float forward, float strafe, float dt, fl
         w->z = -15.9f - extra - w->z;
         w->yaw = remainderf(w->yaw + PI_F, 2 * PI_F);
         w->station = !w->station;
-        audio_event(SOUND_SEAL);
+        audio_event(SOUND_PORT_L);
     }
 }
 
+static void hatch_tick(Walk *w, float dt) {
+    if (!w->docked)
+        return;
+    if (w->equalize > 0) {
+        w->equalize = fmaxf(0, w->equalize - dt);
+        if (!w->equalize)
+            audio_event(w->opening ? SOUND_HATCH : SOUND_SEAL);
+    } else if (w->opening && w->hatch < 1) {
+        w->hatch = fminf(1, w->hatch + dt / .65f);
+    } else if (!w->opening && w->hatch > 0) {
+        w->hatch = fmaxf(0, w->hatch - dt / .65f);
+        if (!w->hatch) {
+            w->equalize = .85f;
+            audio_event(SOUND_PRESSURE);
+        }
+    }
+}
+static bool sealed(const Walk *w) { return !w->opening && !w->hatch && !w->equalize; }
+static bool too_close(const App *a) {
+    float seam = a->walk.station ? -10.9f : -5 - deck_extension(a->p.model);
+    return a->walk.z < seam + .48f;
+}
+
+static void take_seat(App *a, bool launch) {
+    Walk *w = &a->walk;
+    if (w->docked && !sealed(w)) {
+        notify(a, L("船尾で E    エアロックを閉じてください", "Seal the aft airlock with E first"));
+        return;
+    }
+    w->active = false;
+    if (w->docked && launch && a->page == HOME) {
+        int port = a->p.port;
+        free_flight(a);
+        a->mission = port;
+        a->g.pos = berth_center(a);
+        a->market.previous = a->g.pos;
+        a->market.moored = true;
+        a->g.yaw = atan2f(-a->g.pos.x, -a->g.pos.z);
+        a->g.pitch = atan2f(-a->g.pos.y, hypotf(a->g.pos.x, a->g.pos.z));
+    }
+}
 void walk_tick(App *a, float dx, float dy, float forward, float strafe, float dt) {
     Walk *w = &a->walk;
     if (!w->active || a->op)
@@ -111,6 +155,7 @@ void walk_tick(App *a, float dx, float dy, float forward, float strafe, float dt
     w->pitch = SDL_clamp(w->pitch - dy * gain, -1.28f, 1.28f);
     while (dt > 0) {
         float step = fminf(dt, 1.f / 60.f);
+        hatch_tick(w, step);
         move(w, deck_extension(a->p.model), forward, strafe, step, a->p.motion * .1f);
         dt -= step;
     }
@@ -185,18 +230,30 @@ void walk_key(App *a, SDL_Keycode key) {
     if (!w->active || a->op)
         return;
     if (key == SDLK_ESCAPE && !w->station) {
-        w->active = false;
+        take_seat(a, false);
         return;
     }
+    if (!w->station && quarters_key(a, key))
+        return;
     const Console *c = key == SDLK_ESCAPE ? &consoles[4] : focus(a);
     if ((key != SDLK_ESCAPE && key != SDLK_e) || !c)
         return;
     if (c->op != DOOR)
         audio_event(SOUND_PANEL);
     if (c->op == SEAT) {
-        w->active = false;
+        take_seat(a, true);
     } else if (c->op == DOOR) {
-        if (w->docked) {
+        if (w->docked && key == SDLK_e) {
+            if (w->equalize || (w->opening ? w->hatch < 1 : w->hatch > 0))
+                return;
+            if (w->opening && too_close(a)) {
+                notify(a, L("扉から少し離れてください", "Step clear of the hatch"));
+                return;
+            }
+            w->opening = !w->opening;
+            w->equalize = w->opening ? .85f : 0;
+            audio_event(w->opening ? SOUND_PRESSURE : SOUND_HATCH);
+        } else if (w->docked) {
             w->yaw = atan2f(-w->x, console_z(c, deck_extension(a->p.model)) - w->z - .3f);
             w->pitch = 0;
         }
@@ -261,7 +318,7 @@ void walk_hud(App *a) {
     const Walk *w = &a->walk;
     if (!w->active || a->op)
         return;
-    const Console *c = focus(a);
+    const Console *c = !w->station && quarters_focus(a) ? NULL : focus(a);
     plan(a, c);
     box(46, 40, 368, 79, INK);
     box(46, 40, 3, 79, AQUA);
@@ -273,7 +330,10 @@ void walk_hud(App *a) {
              ports[SDL_clamp(port, 0, 2)]);
     text(65, 49, 20, AQUA, w->docked ? label : L("船内デッキ", "Ship   /   Flight deck"));
     text(65, 84, 16, DIM,
-         w->docked              ? L("停泊中   /   連絡口 開放", "Docked   /   Airlock open")
+         w->equalize > 0 ? L("停泊中   /   気圧調整中", "Docked   /   Equalizing")
+         : w->docked && sealed(w) ? L("停泊中   /   エアロック閉鎖", "Docked   /   Sealed")
+         : w->docked && (!w->opening || w->hatch < 1) ? L("停泊中   /   扉作動中", "Docked   /   Cycling")
+         : w->docked ? L("停泊中   /   エアロック開放", "Docked   /   Open")
          : a->copilot.mode == 1 ? L("航行中   /   AI操縦   INS 切替", "In flight   /   INS   AI mode")
          : a->copilot.mode == 2 ? L("航行中   /   AI射撃のみ", "In flight   /   Fire only")
                                 : L("航行中   /   戦闘AI 解除", "In flight   /   AI off"));
@@ -283,8 +343,19 @@ void walk_hud(App *a) {
         char msg[160];
         if (c->op == DOOR) {
             const char *label = !w->docked   ? L("航行中は開放できません", "Airlock sealed in flight")
-                                : w->station ? L("W   自機へ戻る", "W   Board ship")
-                                             : L("W   港に降りる", "W   Enter station");
+                                : w->equalize ? L("気圧調整中", "Equalizing pressure")
+                                : sealed(w) ? L("E   エアロックを開く", "E   Open airlock")
+                                : !w->opening ? L("エアロック閉鎖中", "Sealing airlock")
+                                : w->hatch < 1 ? L("エアロック開放中", "Opening airlock")
+                                : too_close(a) ? L("W   通過    /    S   少し下がって E で閉鎖",
+                                                    "W   Cross    /    S   Step back, then E to seal")
+                                : w->station ? L("W   乗船      E   閉鎖", "W   Board ship     E   Close")
+                                             : L("W   下船      E   閉鎖", "W   Disembark     E   Close");
+            snprintf(msg, sizeof msg, "%s", label);
+        } else if (c->op == SEAT && w->docked) {
+            const char *label = !sealed(w)
+                ? L("船尾に戻り、エアロックを E で閉じてください", "Return aft and press E to seal the airlock")
+                : L("E   操縦席に座る    /    W   出港", "E   Take the helm    /    W   Depart");
             snprintf(msg, sizeof msg, "%s", label);
         } else if (a->page == FLIGHT && w->station) {
             service(a, c->op, msg, sizeof msg, false);
@@ -310,12 +381,18 @@ void walk_hud(App *a) {
         box(800 - width / 2, 725, width, 49, INK);
         center(800, 736, 21, GOLD, msg);
     }
+    if (!w->station)
+        quarters_hud(a);
     const char *help =
         w->station
-            ? L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   自機を向く "
-                "→ W   乗船",
-                "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Face ship → W   "
-                "Board")
+            ? L("WASD   移動     Shift   走る     Ctrl   拡大     ESC   自機を向く     E   扉を操作     W   乗船",
+                "WASD   Move     Shift   Run     Ctrl   Zoom     ESC   Face ship     E   Hatch     W   Board")
+        : w->docked && !sealed(w)
+            ? L("WASD   移動     Shift   走る     乗船後は船尾を向いて E   閉鎖   →   気圧調整後に操縦席へ",
+                "WASD   Move     Shift   Run     After boarding, face aft and press E to seal before returning to the helm")
+        : w->docked && a->page == HOME
+            ? L("WASD   移動     Shift   走る     Ctrl   拡大     E   操縦席で出港準備     ESC   ホームへ",
+                "WASD   Move     Shift   Run     Ctrl   Zoom     E   Take the helm to depart     ESC   Home")
             : L("WASD   移動     Shift   走る     Ctrl   拡大     E / 左クリック   使用     ESC   操縦席へ",
                 "WASD   Move      Shift   Run      Ctrl   Zoom      E / LMB   Use      ESC   Return to seat");
     float width = measure(17, help) + 42;
@@ -324,6 +401,8 @@ void walk_hud(App *a) {
 }
 
 int walk_test(void) {
+    if (quarters_test())
+        return 1;
     App a = {.preview = true, .page = HOME};
     Walk *w = &a.walk;
     for (int i = 0; i < 5; i++) {
@@ -331,6 +410,17 @@ int walk_test(void) {
         float extra = deck_extension(i);
         walk_enter(&a, true);
         w->yaw = PI_F;
+        walk_tick(&a, 0, 0, 1, 0, 7);
+        if (w->station || !sealed(w))
+            return 1;
+        walk_key(&a, SDLK_e);
+        walk_tick(&a, 0, 0, 1, 0, .6f);
+        if (!w->equalize || w->station)
+            return 1;
+        walk_tick(&a, 0, 0, 0, 0, 1);
+        if (w->hatch != 1)
+            return 1;
+        w->z = 3;
         walk_tick(&a, 0, 0, 1, 0, (7.94f + extra) / 3.7f);
         if (w->station || focus(&a) != &consoles[3])
             return 1;
@@ -340,6 +430,21 @@ int walk_test(void) {
         walk_tick(&a, 0, 0, -1, 0, .03f);
         if (w->station || fabsf(w->z + 4.94f + extra) > .005f)
             return 1;
+        walk_key(&a, SDLK_e); // Never close on a pilot standing in the doorway.
+        if (!w->opening)
+            return 1;
+        walk_tick(&a, 0, 0, -1, 0, .28f);
+        walk_key(&a, SDLK_e);
+        walk_key(&a, SDLK_e); // Double taps cannot reverse a moving hatch.
+        walk_key(&a, SDLK_ESCAPE);
+        if (w->opening || !w->active)
+            return 1;
+        walk_tick(&a, 0, 0, 0, 0, 1.6f);
+        if (!sealed(w))
+            return 1;
+        walk_key(&a, SDLK_ESCAPE);
+        if (w->active)
+            return 1;
         walk_enter(&a, false);
         walk_tick(&a, 0, 0, -1, 0, 7);
         if (w->station || fabsf(w->z + 4.52f + extra) > .005f)
@@ -348,6 +453,8 @@ int walk_test(void) {
     a.p.model = 2;
     a.p.motion = 10;
     walk_enter(&a, true);
+    w->opening = true;
+    w->hatch = 1;
     w->sprint = true;
     w->yaw = PI_F;
     walk_tick(&a, 0, 0, 1, 0, .1f);
@@ -375,13 +482,17 @@ int walk_test(void) {
     a.p.model = 1;
     walk_enter(&a, true);
     walk_key(&a, SDLK_e);
-    if (w->active)
+    if (w->active || a.page != FLIGHT || !a.market.moored || !a.cruising)
         return 1;
+    // The following station checks start on foot from Home, not in a live sortie.
+    a = (App){.preview = true, .page = HOME, .p.model = 1};
     walk_enter(&a, true);
     walk_tick(&a, 10, -40, 0, 0, .01f);
     if (w->yaw <= 0 || w->pitch <= 0)
         return 1;
-    w->z = -4.99f;
+    w->opening = true;
+    w->hatch = 1;
+    w->z = -7.99f;
     w->yaw = PI_F;
     if (focus(&a) != &consoles[3])
         return 1;
@@ -394,13 +505,15 @@ int walk_test(void) {
     walk_enter(&a, true);
     // Cross the same sill off-centre in both directions, including overshoot.
     w->x = .6f;
-    w->z = -4.98f;
+    w->opening = true;
+    w->hatch = 1;
+    w->z = -7.98f;
     w->yaw = PI_F;
     walk_tick(&a, 0, 0, 1, 0, .01f);
     if (!w->station || fabsf(w->x + .6f) > .001f || fabsf(w->z + 10.883f) > .002f || cosf(w->yaw) < .999f)
         return 1;
     walk_tick(&a, 0, 0, -1, 0, .01f);
-    if (w->station || fabsf(w->x - .6f) > .001f || fabsf(w->z + 4.980f) > .002f)
+    if (w->station || fabsf(w->x - .6f) > .001f || fabsf(w->z + 7.980f) > .002f)
         return 1;
     w->x = 2;
     w->z = -4;
@@ -431,7 +544,7 @@ int walk_test(void) {
     start_game(&a.g, 0, 0);
     walk_enter(&a, false);
     walk_tick(&a, 0, 0, -1, 0, 3);
-    if (w->station || w->z < -4.6f)
+    if (w->station || w->z < -7.6f)
         return 1;
     w->z = 0;
     w->x = -1.7f;

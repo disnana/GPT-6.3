@@ -2,22 +2,24 @@
 
 **starfall-rework** は Windows・Linux 向けの刷新版です。[従来版はこちら](https://github.com/disnana/GPT-6.3/tree/starfall)。
 
-[Windows x64 版 v0.3.1](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.1) ・ [日本語の操作ガイド](native/README.md)
+[Windows x64 版 v0.3.2](https://github.com/disnana/GPT-6.3/releases/tag/starfall-v0.3.2) ・ [日本語の操作ガイド](native/README.md)
 
 [HUD移動と星蝕を見る（8秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-hud.mp4) ・ [自由航行と船内生活を見る（MP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-life.mp4) ・ [操縦席のレーダー](docs/native-radar-bank.jpg) ・ [船窓からの戦闘](docs/native-porthole.jpg)
 
-母港で **F8** を押すと、任務を受けずに[自由航行](docs/native-cruise.jpg)に出られます。飛行中の **F10** で操縦と戦闘をAIに任せて離席できます。船内を歩いている間も時間は進みます。
+母港で **F8** を押すと、任務を受けずに[自由航行](docs/native-cruise.jpg)に出られます。飛行中の **F10** で操縦と戦闘をAIに任せて離席できます。船内を歩いている間も時間は進み、開いていたHUDは操縦席に残ります。F10 で着席してもう一度離席すると、同じ航行中なら直前の場所と視線に戻ります。
 
-- **Alt + 上端を左ドラッグ** で、[索敵・動力・手元の3枚](docs/native-workspace.jpg)を[好きな位置に移動](docs/native-reposition.jpg)。配置を自動保存します。
+- **自由航行** では **B** で他の宙域を選択。方角と距離を見て自分で飛ぶか、セミコロンキーで目的地までの航行と着艦を任せられます。
+- **入港** はリング正面から **W** で進入。係留後は船尾のエアロックを **E** で開き、気圧調整が終わったら **W** で下船します。[食堂](docs/native-diner.jpg)で補給し、[整備ドック](docs/native-drydock.jpg)で自機を見学できます。
+- **出港** は乗船後に振り返り、扉から一歩離れて **E** で閉鎖。密閉後に操縦席で **E** を押し、**W** で係留を解除して発進します。
+- **Alt + 上端を左ドラッグ** で、[索敵・動力・手元の3枚](docs/native-workspace.jpg)を[好きな位置に移動](docs/native-reposition.jpg)。マイナスキーでポインターを切り替え、離席後も操作できます。
 - **/** を2秒間押して離すと、60 EN を使って[星蝕](docs/native-starfall.jpg)を発動。充填中と発動後4秒間は発電が止まります。
 - ホイールを押し込んでドラッグすると旋回を維持。真上・真下を越えて宙返りできます。**F6 → F4** で下を向くと、[操縦桿・推力レバー・ペダル](docs/native-grips.jpg)を直接操作できます。
-- **D → B** で[乗員を一括雇用](docs/native-staffing.jpg)。土地を購入後、Tab でブリッジへの自動配置を選べます。
-- **L → B** で[僚機を一括雇用](docs/native-recruit.jpg)。Tab で[自動編成](docs/native-balance.jpg)に切り替え、出撃数と方針を選べます。
-- ステーションのリングに正面から **W** で進入し、係留後も **W** で下船。[食堂](docs/native-diner.jpg)で補給し、[整備ドック](docs/native-drydock.jpg)で自機を見学できます。自由航行中は係留後に **N** で次の星系へ向かえます。
+- **D → B** で[乗員を一括雇用](docs/native-staffing.jpg)。土地を購入後、Tab でブリッジへの自動配置を選べます。船内では戦術席・機関席で **E** を押して担当を変更できます。
+- **L → B** で[僚機を一括雇用](docs/native-recruit.jpg)。Tab で[自動編成](docs/native-balance.jpg)へ。**F** で無料編成と不足AIの購入見積もりを切り替え、もう一度 Tab で並べ替えと一括解雇を開きます。
 
-[自動戦闘から着艦・下船まで（20秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-docking.mp4)
+[旧版の自動戦闘から着艦・下船まで（20秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-docking.mp4)
 
-母港の **P** で港を歩けます。出撃中は **9** の[ブリッジ指示](docs/native-order-list.jpg)で戦闘AIと着艦を操作できます。**Insert** で全自動 → 射撃のみ → 解除。**Enter** で自動着艦も選べます。
+母港の **P** で港を歩けます。出撃中は **9** の[ブリッジ指示](docs/native-order-list.jpg)で戦闘AIと着艦を操作できます。**Insert** で全自動 → 射撃のみ → 解除。**Enter** で自動着艦も選べます。戻る操作は **Esc** です。右クリックでは戻りません。
 
 ![アンブラ港](docs/native-umbra.jpg)
 
@@ -29,7 +31,11 @@
 
 [新トレーラーを見る（30秒・音声付きMP4）](https://raw.githubusercontent.com/disnana/GPT-6.3/starfall-rework/docs/native-trailer.mp4) ・ [ATLAS 船内](docs/native-atlas.jpg) ・ [近接視点](docs/native-heavy.jpg)
 
-格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で8 m、ATLAS で20 mです。
+格納庫の **搭乗機改修** で機種ごとに MK 4 まで強化できます。1段階ごとに攻撃力が12%分上がり、KITE なら発電、SWIFT ならブースト回復も強化されます。射撃や高熱時の冷却、防壁の回復にも電力を使います。最高難易度 **ECLIPSE** では重装機の防壁が被弾から3.5秒で再生を始めます。
+
+v0.3.2 のセーブ形式は **SF10** です。SF8 と、HUD配置の記録がある版・ない版の両方の SF9 を読み込めます。旧データの機体改修は全機 MK 1 から始まります。
+
+格納庫で **Tab** を押すと5機を同じ縮尺で比較できます。操縦席から連絡口までは SWIFT で11 m、ATLAS で20 mです。
 
 ![5機のサイズ比較](docs/native-comparison.jpg)
 
@@ -47,7 +53,7 @@
 
 出撃したら **F6 → F4 → F1**。左下を見て、手元の光る「冷却」に視線を合わせてクリックします。Alt を押すと視線を固定したままポインターを動かせます。**K** で左右の計器を展開し、同じ配電先が反映されたことを確認できます。
 
-母港で **F10** を押して乗船し、振り返って船尾の連絡口へ。船から歩いて港に降り、そのまま交易所やギルドを利用できます。飛行中は **F6 → F4** で操縦席を見回せます。
+母港で **F10** を押して乗船し、振り返って船尾の連絡口へ。**E** で扉を開き、船から歩いて港に降り、そのまま交易所やギルドを利用できます。飛行中は **F6 → F4** で操縦席を見回せます。
 
 [船内デッキ](docs/native-cabin.jpg) ・ [動力炉](docs/native-reactor.jpg) ・ [連絡口](docs/native-airlock.jpg) ・ [港湾ステーション](docs/native-station.jpg) ・ [交易端末](docs/native-trade-counter.jpg) ・ [HAVEN 外観](docs/native-haven.jpg)
 

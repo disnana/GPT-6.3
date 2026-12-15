@@ -19,11 +19,13 @@ void open_ops(App *a, int op) {
 }
 static void launch_ship(App *a, int mission, bool cruise) {
     a->cruising = cruise;
+    a->voyage = (Voyage){0};
     a->eclipse_lock = a->eclipse_charge = 0;
     a->eclipse_held = false;
     a->generator = a->overload = a->chat_until = 0;
     a->speaker = -1;
     a->walk = (Walk){0};
+    a->deck_pose.valid = false;
     a->copilot = (AutoState){0};
     memset(&a->crew, 0, sizeof a->crew);
     a->aft_view = a->front_view = false;
@@ -43,9 +45,8 @@ static void launch_ship(App *a, int mission, bool cruise) {
     start_game(&a->g, a->p.model, cruise ? 3 : mission);
     a->g.drive = a->p.drive;
     a->g.realistic = a->p.realistic;
-    a->g.reactor = a->p.reactor;
     a->g.difficulty = a->p.level;
-    memcpy(a->g.gear, a->p.gear, sizeof a->p.gear);
+    refit_apply(a);
     a->page = FLIGHT;
     a->entered = a->time;
     a->row = 0;
@@ -176,6 +177,10 @@ void operation_screen(App *a) {
 }
 void simulate(App *a, Input in, float dt) {
     Game *g = &a->g;
+    if (a->market.moored || a->market.outbound > 0) {
+        launch_tick(a, in, dt);
+        return;
+    }
     if (a->market.clamp_time > 0) {
         berth_tick(a, dt);
         return;
@@ -211,10 +216,7 @@ void simulate(App *a, Input in, float dt) {
         in.lift = cs * in.lift - sn * t;
     }
     float response = 1 - expf(-dt * 13);
-    a->stick.x += (in.turn - a->stick.x) * response;
-    a->stick.y += (in.lift - a->stick.y) * response;
-    a->pedals += (in.bank - a->pedals) * response;
-    a->stick.z += ((in.boost ? 1.f : in.throttle * .75f) - a->stick.z) * response;
+    float yaw = g->yaw, pitch = g->pitch;
     float previous_hp = g->hp, previous_shield = g->shield, previous_armor = g->armor;
     if (g->hyper > 0)
         ftl_tick(a, 0, false);
@@ -228,6 +230,24 @@ void simulate(App *a, Input in, float dt) {
     step_game(g, in, dt);
     if (resume)
         g->assist = 1;
+    // The Rust pilot can steer by tracking internally. Drive the physical controls
+    // from the actual turn in the rolled cockpit frame, including AI flight.
+    float x = in.turn, y = in.lift, power = in.boost ? 1.f : in.throttle * .75f;
+    if (dt > 0 && (g->assist || in.track || a->nav || g->pivot > 0)) {
+        float dx = remainderf(g->yaw-yaw, 6.2831853f)/(2.35f*dt);
+        float dy = (g->pitch-pitch)/(2.35f*dt);
+        float c = cosf(g->bank), s = sinf(g->bank);
+        x = SDL_clamp(c*dx + s*dy,-1,1);
+        y = SDL_clamp(c*dy - s*dx,-1,1);
+        if (!in.throttle && !in.boost)
+            power = SDL_clamp((hypotf(hypotf(g->vel.x,g->vel.z),g->vel.y)-72)/86.f,-.75f,.75f);
+    }
+    a->stick.x += (x - a->stick.x) * response;
+    a->stick.y += (y - a->stick.y) * response;
+    a->pedals += (in.bank - a->pedals) * response;
+    a->stick.z += (power - a->stick.z) * response;
+    if (a->cruising)
+        voyage_tick(a, dt);
     arsenal_tick(a, in, dt);
     engineering_tick(a, dt);
     fleet_tick(a, in, dt);

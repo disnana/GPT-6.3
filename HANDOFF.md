@@ -2,11 +2,17 @@
 
 ## ネイティブ移植版
 
-手元と左右パネルの移動は console.c と helm.c。Alt + 上端をドラッグして SF9 末尾の hud_x / hud_y に保存。旧 SF9 も読み込める。星蝕は engineering.c と eclipse.c。充填と解放後の再起動中は発電を停止する。
+手元と左右パネルの移動は console.c と helm.c。Alt + 上端をドラッグして Profile の hud_x / hud_y に保存。星蝕は engineering.c と eclipse.c。充填と解放後の再起動中は発電を停止する。
 
-v0.3.1 の動作確認は母港 F8 → W でリング正面から進入 → 係留後 W で下船 → N で星図へ。ops.c の free_flight と passage.c の到着処理で自由航行を維持する。飛行中の F10 で離席してもシミュレーションは進む。main.c で離席前の AI 設定を退避し、着席時に復元する。左舷の発電機 G と補給品 1〜3 は engineering.c、港の食堂は bazaar.c、整備ドックは yard.c。
+v0.3.2 の寄港試験は母港 F8 → リング正面から W で進入 → 係留 → 船尾 E で気圧調整と開扉 → W で下船。帰りは乗船後に船尾で E を押して密閉し、操縦席 E → W で係留解除・発進。walk.c の扉状態と market.c の moored / outbound を区別し、入出港の描画は corridor.c で確認する。母港 F10 からも操縦席 E で発進準備に入れる。
+
+自由航行では B で目的地、セミコロンキーで自動航行。voyage.c で宙域の境界を越える際に座標原点を移す。新たなワールド座標を追加したら rebase にも反映する。寄港中の徒歩時は N で星図へ。ops.c の free_flight と passage.c の到着処理で自由航行を維持する。飛行中の F10 で離席してもシミュレーションは進む。船内から F10 または Esc で戻った地点と視線は main.c の deck_pose に記録する。次回 F10 の return_to_deck は機種・港・停泊状態が一致する場合だけ復元する。ops.c の launch_ship で破棄し、セーブには含めない。main.c で離席前の AI 設定を退避し、着席時に復元する。左舷の発電機 G と補給品 1〜3 は engineering.c、港の食堂は bazaar.c、整備ドックは yard.c。
 
 乗員の一括雇用と配置（母港 D → B）は homestead.c、会話と経験値は social.c。僚機の一括雇用と自動編成（母港 L → B → Tab）は fleet.c。どちらも確定前のキャンセル、所持金不足、既存の雇用・配置を含めたテストを維持する。
+
+僚機の自動編成は F で無料と不足 AI の購入見積もりを切替。有料編成と roster.c の一括解雇は Enter → Y で確定し、確認中に他の変更を受け付けない。並べ替えでは Wing 全体と解放済み装備を保持する。
+
+船内の戦術席・機関席と読書灯は quarters.c、乗員の当直位置は social.c。離席中のパネルは console_deck で室内描画後に深度テストを有効にして描く。歩行視点での投影、当たり判定、ドラッグは helm.c で同じ座標系を使う。マイナスキーでポインターを切り替える。戻る操作は Esc に統一し、右クリックを割り当てない。
 
 戦闘AIは auto.c。指示画面と Insert の両方で切替。crew_ai → auto_tick → arsenal_input の順を維持。60ケースの自動作戦試験は初期装備・標準設定。着艦は market.c の berth_request と berth_tick、下船後は walk.c。任務中に母港用の施設画面を開くと作戦状態が壊れるので、端末は panels.c と service_price を共有する。港は FLIGHT 中は mission、それ以外は p.port。通常の P 誘導では係留しない。
 
@@ -14,9 +20,13 @@ v0.3.1 の動作確認は母港 F8 → W でリング正面から進入 → 係�
 
 配置は crew.c、crew_menu.c、パッドは crewpads.c。orders.c の指示は crew_ai.h の席別 ID で crew_ai.c に渡す。start_sortie で配置以外を初期化。操縦席の機器は rack.c、grips.c。操縦席は helm.c で座席からの視線を機器に当てる。F1 の小型投影は wrist.c、K の左右パネルは console.c、F12 の独立窓は auxiliary.c。投影とクリック判定の座標系は共通。機器配置を変えたら interior.c、room.c と helm_test を合わせる。飛行時の回避判定は sim.rs の imminent が予告表示と成功判定を兼ねる。C の arsenal_tick と Rust の射撃間隔を同時に確認する。
 
-対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan の82画面を検証する。native-windows は展開した ZIP から起動して確認する。装備は modules.c、連動と個別射撃は arsenal.c、演出は module_fx.c。個別射撃の押下状態は保存しない。配布物を作る game ジョブは従来の Godot 版用。
+対象は Windows x64 と Linux x86-64。native/README.md と native/star.h を先に読む。Godot は .gdignore で native/ を除外。CI の native と native-windows は make check と Vulkan のキャプチャ画像を検証する。native-windows は展開した ZIP から起動して確認する。装備は modules.c、連動と個別射撃は arsenal.c、演出は module_fx.c。個別射撃の押下状態は保存しない。配布物を作る game ジョブは従来の Godot 版用。
 
-pilot.cfg は --import-godot で初回のみ変換できる。刷新版は pilot-rework.dat (SF9) に保存し、未作成なら従来版の pilot.dat を読み込む。SF8 からは既存の進行を保持し、stock を各2、experience を各0で初期化する。SF7 からの移行では標準装備を各枠に設定する。SF6 からは配置を維持し、操縦席の任務表示を前方 HUD に初期化する。SF4・SF5 の進行を保持し、視野角や描画設定を補う。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
+格納庫の機種別改修は menu.c の refit_buy と refit_apply。1機ごとに900 / 1,800 / 3,200 CR、各段階で攻撃力 +12% と固有能力を加算する。出撃ごとに Profile の共有値から Game の実効値を作り直す。再出撃や乗り換えで累積しないことを refit_test で確認する。
+
+sim.rs の電力収支には射撃の有効時間、熱量65超の冷却負荷、防壁の実回復量を使う。射撃は0.1秒のうちシミュレーション刻みに含まれる時間だけ積算し、30〜240 Hz のテストを維持する。最高難易度 ECLIPSE は重装機の防壁が3.5秒後から毎秒12、最大45まで回復する。敵の速度・横移動・射撃間隔の追加補正は母船防衛線を除く。
+
+pilot.cfg は --import-godot で初回のみ変換できる。刷新版は pilot-rework.dat (SF10) に保存し、未作成なら従来版の pilot.dat を読み込む。SF10 は Profile 末尾に機種別の refit[5] と parts[5][3] を追加。SF9 は HUD 配置ありの長さ（refit の直前）と初期の短い長さ（hud_x の直前）の両方を受け入れ、それぞれの長さでチェックサムを検証する。旧版からの改修値は0（MK 1）、短い SF9 の HUD オフセットも0で初期化する。SF8 からは既存の進行を保持し、stock を各2、experience を各0で初期化する。SF7 からの移行では標準装備を各枠に設定する。SF6 からは配置を維持し、操縦席の任務表示を前方 HUD に初期化する。SF4・SF5 の進行を保持し、視野角や描画設定を補う。SF3 以前の操縦士は旧データを保ち、新しい物語・住宅・航法設定は初期状態から開始。変更時は profile.c、import_godot.c、移行試験を一緒に確認する。描画倍率などの残件は native/README.md 末尾を参照。RX 6800 XT 実機の検証は未了。以下は Godot 版の手順と記録。
 
 ## 2026-12-15 JST 更新
 

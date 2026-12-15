@@ -7,15 +7,24 @@
 #include "fleet_state.h"
 #include "interdict_state.h"
 #include "market_state.h"
+#include "voyage.h"
 #include "radio_state.h"
 #include "star.h"
 enum Page { HOME, CONTRACT, HANGAR, OPTIONS, GUIDE, FLIGHT, PAUSE, REPORT, HUB };
+typedef struct {
+    bool valid, docked;
+    int model, port;
+    float x, z, pitch, yaw;
+} DeckPose;
 typedef struct {
     float x, z, yaw, pitch;
     float stride, zoom, pace, bob;
     bool active, station, docked, left_foot, sprint;
     bool yard;
     float yard_time;
+    float hatch, equalize;
+    unsigned berth_lights;
+    bool opening;
 } Walk;
 typedef struct {
     int model, chip, part, active, chips, parts;
@@ -33,6 +42,8 @@ typedef struct {
     int module[4];
     int stock[3], experience[3];
     int hud_x[3], hud_y[3]; // Offsets in the 1600 x 900 design space.
+    int refit[5]; // SF10: individual hull tiers, in hangar order.
+    int parts[5][3]; // Per hull, three interchangeable component slots.
 } Profile;
 typedef struct {
     float energy[100], heat[100], shield[100];
@@ -44,7 +55,7 @@ typedef struct {
     float travel[3], spring;
     int drag, front;
     float grab_u, grab_v;
-    bool pointer, wrist_auto, wrist_manual;
+    bool pointer, latched, wrist_auto, wrist_manual;
 } ConsoleState;
 typedef struct {
     float dx, dy, turn, lift;
@@ -66,6 +77,7 @@ typedef struct {
         bool hand;
     } helm;
     Walk walk;
+    DeckPose deck_pose;
     AutoState copilot;
     float generator, overload, chat_until;
     float eclipse_charge, eclipse_lock;
@@ -89,7 +101,9 @@ typedef struct {
     bool suppress_click;
     Game g;
     int row, mission, reward;
-    bool compare_hulls;
+    bool compare_hulls, refit_offer;
+    bool parts_open, wait_throttle_release;
+    int parts_row, parts_draft[3];
     int reel_frame;
     bool aft_view, front_view;
     bool end, preview, save_error, cinematic, flight_settings;
@@ -105,6 +119,7 @@ typedef struct {
     battleState battle;
     fleetState fleet;
     marketState market;
+    Voyage voyage;
     arsenalState arsenal;
     radioState radio;
     float passage, travel;
@@ -117,6 +132,14 @@ float hull_length(int model);
 float hull_scale(int model);
 float hull_beam(int model);
 void menu(App *a);
+int component_bonus(const Profile *p, int gear);
+int installed_reactor(const Profile *p);
+void parts_draw(const App *a);
+void parts_tap(App *a, float x, float y, bool press);
+void parts_key(App *a, SDL_Keycode key);
+int parts_test(void);
+void refit_apply(App *a);
+int refit_test(void);
 void hud(const App *, int view, int range);
 void reel_titles(const App *a);
 void choose(App *a, int delta);

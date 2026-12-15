@@ -1,4 +1,4 @@
-STARFALL / ARMADA    Windows x64    0.3.1
+STARFALL / ARMADA    Windows x64    0.3.2
 日本語 / English
 
 Windows 10・11 x64 と Vulkan 対応 GPU の最新ドライバーが必要です。
@@ -6,16 +6,29 @@ ZIP 全体を展開して starfall.exe を起動してください。初回起�
 セーブ先は %APPDATA%\Starfall\Native\pilot-rework.dat です。
 既に開発版で遊んでいる場合は、事前にセーブをバックアップしてください。
 
-矢印と Enter で選択、Esc で戻る。格納庫の Tab で機体サイズを比較。
+矢印と Enter で選択、戻る操作は Esc です。右クリックでは戻りません。格納庫の Tab で機体サイズを比較。
 母港で E → Tab で装備変更。I で連動射撃を切替。飛行中は Alt + 1～4 で連動枠を指定。
 飛行中に 0 で 1～4 を個別射撃に切替。左クリックとの併用、同時押し、長押しに対応。
-SF8 のセーブは次回保存時に SF9 に移行します。
+SF8 と SF9（HUD 配置の記録あり・なしの両方）は次回保存時に SF10 に移行します。
+機体改修は各機 MK 1 から開始。格納庫で搭乗機を選び、「搭乗機改修」で Enter を押して内容を確認。
+再度 Enter で確定、Esc で取消。各段階で攻撃力 +12% と機種別の効果が加わり、最大 MK 4 です。
+射撃・高熱時の冷却・防壁の自然回復で電力を消費します。電力が0でも基本操縦と通常射撃は可能です。
+最高難易度 ECLIPSE では重装機の防壁が被弾から3.5秒後に回復し始めます。
 母港で D → B は乗員、L → B は僚機の一括雇用。Tab で自動配置・自動編成を選択。
+僚機の自動編成は F で無料編成と購入見積もりを切替。有料の場合は Enter → Y で購入。
+さらに Tab で整理。S で並び順を選び Space で並べ替え。左右で対象、上下で解雇数。
+Enter → Y で解雇すると追加装備も失います。返金はありません。確認中は Esc で中止。
+
 母港で P は下船、F8 は自由航行。リング正面から W で進入、または Enter で自動着艦。
-係留後に W で下船。自由航行で寄港したら N で星図へ。食堂で 1～4、整備ドックで H。
+自由航行中は B で目的地を選び、セミコロンキーで自動航行と着艦を切替。寄港中の徒歩時は N で星図へ。
+係留後は船尾で E を押し、気圧調整と開扉が終わったら W で下船。食堂で 1～4、整備ドックで H。
+港で Esc を押して自機を向き、W で乗船。扉が閉じていたら E で開けてください。
+乗船後は一歩進み、振り返って E で扉を閉鎖。密閉後に操縦席で E を押し、W で発進。
 飛行中に F10 で離席すると AI が操縦と戦闘を引き継ぎ、時間は進みます。
+船内から F10 か Esc で戻ると、同じ機体・港・航行状態なら次の F10 で位置と視線を復元します。
 船内で T は会話。航行中は左舷の動力炉で G を押して増出力。1 補修材、2 冷却剤、3 電力セル。
-港で Esc を押して自機の方を向き、W で船内に戻って Esc で飛行を再開します。
+戦術席・機関席で E は担当変更、飛行中の R は目標・配電の切替。寝台の E は読書灯。
+離席中も F1 と K のパネルは操縦席に残ります。マイナスキーでポインターを切り替えます。
 Insert で戦闘AIを全自動 → 射撃のみ → 解除。9 の指示画面からも切替と着艦が可能です。
 F2 設定 / F3 言語 / F11 全画面 / F10 船内を歩く
 徒歩では WASD で移動、Shift でダッシュ、Ctrl で拡大、E で端末を操作。
@@ -29,11 +42,30 @@ Backspace → 1 → Enter で戦術・機関を AI に委任できます。
 
 Extract the entire ZIP before launching starfall.exe. Windows 10/11 x64
 and a Vulkan-capable graphics driver are required. F3 switches to English.
-SF8 saves upgrade to SF9 on the next save.
+Use Esc to go back. Right-click no longer goes back.
+SF8 and both SF9 formats (with or without HUD offsets) upgrade to SF10 on the next save.
+Each hull starts at MK 1. Select your ship in the hangar, then choose Hull refit.
+Enter reviews the cost and Enter again installs the refit. Esc cancels.
+Each step adds 12% base damage and a hull-specific bonus, up to MK 4.
+Firing, cooling high heat and restoring shields draw power. Flight and basic fire still work at zero energy.
+On ECLIPSE, heavy enemies start regenerating shields 3.5 seconds after the last hit.
 At home use D then B for crew, L then B for wingmates. Tab selects automatic assignments or fleet balancing.
+In Auto balance, F toggles free and paid plans. Enter then Y confirms a purchase.
+Tab again opens Sort / Dismiss. S cycles sort order. Space sorts only.
+Left/right filter ships, up/down select the count. Enter then Y dismisses them permanently.
+Dismissal loses all their upgrades with no refund. Esc cancels the review.
+
 P at home visits the station. F8 starts free flight. Fly through the ring head-on with W or press Enter to auto-dock.
-Walk through the airlock with W. In free flight, N opens the chart while docked. Use 1-4 at the diner and H at the dry dock.
+In free flight, B selects another sector. The semicolon key toggles automatic travel and docking.
+While walking at a free-flight stop, N opens the chart. Use 1-4 at the diner and H at the dry dock.
+At the aft airlock, press E, wait for the hatch to open, then walk through with W.
+Esc faces your ship at the station. Board, step clear of the hatch, turn around and seal it with E.
+After pressure equalizes, press E at the helm to take your seat, then W to launch.
 F10 hands flight and combat to the AI. Time keeps running. Press T to talk on board.
+After leaving the deck with F10 or Esc, F10 restores your position and view on the same ship
+at the same port and in the same flight or docked state. A fresh sortie resets this.
+At the tactical and engineering desks, E assigns crew and R cycles targets or power in flight.
+E at a bunk toggles its reading light. Deployed panels stay at the helm. Minus toggles the pointer.
 During flight, walk to the port reactor and press G to boost power. Use 1 for a hull patch, 2 for coolant and 3 for a power cell.
 Insert cycles full combat AI, fire only and off. Press 9 for clickable AI and docking controls.
 Hold the middle mouse button and drag to sustain turns. Release to center. Hold N for multi-lock. Vertical loops are unrestricted.
@@ -48,3 +80,6 @@ Back up existing development saves in %APPDATA%\Starfall\Native before playing.
 
 https://github.com/disnana/GPT-6.3/tree/starfall-rework/native
 Third-party notices and package versions are in licenses/.
+
+格納庫で C → 搭乗機のパーツ交換。上下で部位、左右または1～3で選択。Enterで機種ごとに保存、Escで取消。無料です。
+Hangar C opens components for the active hull. Select a slot with Up/Down, choose with Left/Right or 1–3. Enter saves per hull, Esc cancels. Swaps are free.

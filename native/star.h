@@ -102,7 +102,11 @@ enum {
     SOUND_DEPLOY,
     SOUND_RETRACT,
     SOUND_ROCKER,
-    SOUND_COUNTER
+    SOUND_COUNTER,
+    SOUND_PRESSURE,
+    SOUND_HATCH,
+    SOUND_RELEASE,
+    SOUND_LAUNCH
 };
 void audio_module(int slot, int variant);
 void audio_event(int event); // 0 hover 1 accept 2 launch 3 victory 4 defeat

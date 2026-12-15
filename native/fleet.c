@@ -1,4 +1,5 @@
 #include "ops.h"
+#include "roster.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -88,7 +89,7 @@ static void commit(App *a) {
 // loadout changes are applied while switching tabs or editing the quantity.
 #define L(ja, en) (english ? (en) : (ja))
 typedef struct {
-    int counts[5], total, carrier;
+    int counts[5], total, carrier, unlocks;
     Wing wing[MAX_WINGS];
 } Plan;
 static int deploy_cap(const Profile *p) { return p->deal == 4 ? 0 : p->deal == 1 ? 2 : MAX_WINGS; }
@@ -110,6 +111,120 @@ static int best_part(const Wing *w, int role) {
     }
     return w->part;
 }
+static int fit(const Wing *w, int role) {
+    static const int affinity[5][5] = {
+        {4, 3, 3, 3, 3}, {2, 6, 2, 1, 2}, {2, 1, 6, 3, 3}, {2, 4, 3, 3, 5}, {5, 4, 3, 6, 6}};
+    int options = 0;
+    for (int i = 0; i < 5; ++i)
+        options += (w->chips >> i) & 1;
+    return affinity[w->model][role] * 5 + (w->parts > 1 ? 7 : 0) + w->active + (w->chip == role) - options * 9;
+}
+
+// Find a free slot for this role, reassigning a flexible pilot if needed.
+// Each recursive edge visits a new role, limiting the search to five levels.
+static bool match_owned(const Profile *p, Plan *plan, int role, unsigned *seen) {
+    if (*seen & (1u << role))
+        return false;
+    *seen |= 1u << role;
+    int best = -1, score = -1000;
+    for (int i = 0; i < p->count; ++i) {
+        const Wing *w = &p->wing[i];
+        if (plan->wing[i].active || !(w->chips & (1 << role)))
+            continue;
+        int value = fit(w, role) * 5 - (i + 5 - role) % 5;
+        if (value > score) {
+            best = i;
+            score = value;
+        }
+    }
+    if (best < 0) {
+        for (int i = 0; i < p->count; ++i) {
+            Wing *w = &plan->wing[i];
+            if (w->active && (w->chips & (1 << role)) && match_owned(p, plan, w->chip, seen)) {
+                best = i;
+                break;
+            }
+        }
+    }
+    if (best < 0)
+        return false;
+    plan->wing[best].active = 1;
+    plan->wing[best].chip = role;
+    return true;
+}
+
+static int next_role(int preset, const int *counts, unsigned blocked) {
+    static const int weights[3][5] = {{2, 4, 5, 3, 2}, {2, 8, 4, 2, 1}, {2, 2, 7, 5, 3}};
+    int best = -1;
+    for (int r = 0; r < 5; ++r) {
+        if (blocked & (1u << r))
+            continue;
+        if (best < 0 || (!counts[r] && counts[best]) ||
+            (!!counts[r] == !!counts[best] &&
+             weights[preset][r] * (1 + counts[best]) > weights[preset][best] * (1 + counts[r])))
+            best = r;
+    }
+    return best;
+}
+
+static void allocate(const Profile *p, const fleetState *f, Plan *plan) {
+    unsigned blocked = 0;
+    for (int n = 0; n < f->quantity;) {
+        int role = next_role(f->preset, plan->counts, blocked);
+        if (role < 0)
+            break;
+        unsigned seen = 0;
+        if (f->owned_only && !match_owned(p, plan, role, &seen)) {
+            blocked |= 1u << role;
+            continue;
+        }
+        plan->counts[role]++;
+        n++;
+    }
+    if (!f->owned_only) {
+        // Reserve the most expensive unlocks first. Augmenting paths preserve
+        // every previous match, so shared chips never generate a needless bill.
+        static const int by_price[] = {3, 4, 2, 1, 0};
+        int missing[5] = {0};
+        for (int k = 0; k < 5; k++) {
+            int role = by_price[k];
+            for (int n = 0; n < plan->counts[role]; n++) {
+                unsigned seen = 0;
+                if (!match_owned(p, plan, role, &seen)) {
+                    missing[role] = plan->counts[role] - n;
+                    break;
+                }
+            }
+        }
+        for (int role = 0; role < 5; role++) {
+            for (int n = 0; n < missing[role]; n++) {
+                int best = -1, score = -1000;
+                for (int i = 0; i < p->count; i++) {
+                    if (plan->wing[i].active)
+                        continue;
+                    int value = fit(&p->wing[i], role) * 5 - (i + 5 - role) % 5;
+                    if (value > score) {
+                        best = i;
+                        score = value;
+                    }
+                }
+                if (best < 0)
+                    break;
+                Wing *w = &plan->wing[best];
+                w->active = 1;
+                w->chip = role;
+                w->chips |= 1 << role;
+                plan->total += chip_price[role];
+                plan->unlocks++;
+            }
+        }
+    }
+    for (int i = 0; i < p->count; ++i) {
+        Wing *w = &plan->wing[i];
+        if (w->active)
+            w->part = best_part(w, w->chip);
+    }
+}
 static void plan_fleet(const App *a, Plan *plan) {
     const Profile *p = &a->p;
     const fleetState *f = &a->fleet;
@@ -130,48 +245,16 @@ static void plan_fleet(const App *a, Plan *plan) {
         plan->carrier = 0;
     for (int i = 0; i < p->count; i++)
         plan->wing[i].active = 0;
-    // Weighted fair allocation. Cover distinct available roles first, then
-    // distribute additional slots by doctrine. Prefer a specialist when it
-    // can fill the same job as a wing with several unlocked alternatives.
-    static const int weights[3][5] = {{2, 4, 5, 3, 2}, {2, 8, 4, 2, 1}, {2, 2, 7, 5, 3}};
-    static const int affinity[5][5] = {
-        {4, 3, 3, 3, 3}, {2, 6, 2, 1, 2}, {2, 1, 6, 3, 3}, {2, 4, 3, 3, 5}, {5, 4, 3, 6, 6}};
-    for (int n = 0; n < f->quantity; n++) {
-        int best = -1, chosen = 0, score = -1;
-        for (int i = 0; i < p->count; i++) {
-            Wing *w = &plan->wing[i];
-            if (w->active)
-                continue;
-            int options = 0;
-            for (int r = 0; r < 5; r++)
-                options += (w->chips >> r) & 1;
-            for (int r = 0; r < 5; r++) {
-                if (!(w->chips & (1 << r)))
-                    continue;
-                int count = plan->counts[r];
-                int priority = (count ? 0 : 1000) + weights[f->preset][r] * 100 / (1 + count);
-                int fit =
-                    affinity[w->model][r] * 5 + (w->parts > 1 ? 7 : 0) + p->wing[i].active - options * 9;
-                int value = priority * 128 + fit;
-                if (value > score) {
-                    score = value;
-                    best = i;
-                    chosen = r;
-                }
-            }
-        }
-        if (best < 0)
-            break;
-        Wing *w = plan->wing + best;
-        w->active = 1;
-        w->chip = chosen;
-        w->part = best_part(w, chosen);
-        plan->counts[chosen]++;
-    }
+    allocate(p, f, plan);
 }
 static void batch_open(App *a, int tab) {
     fleetState *f = &a->fleet;
+    f->confirm = f->owned_only = false;
     f->batch = tab;
+    if (tab == 3) {
+        roster_open(a);
+        return;
+    }
     f->preset = 0;
     f->quantity = tab == 1 ? SDL_min(5, limit(a)) : limit(a);
     a->notice_until = 0;
@@ -180,11 +263,29 @@ static void batch_open(App *a, int tab) {
 static void batch_key(App *a, SDL_Keycode key) {
     fleetState *f = &a->fleet;
     Profile *p = &a->p;
+    if (key == SDLK_TAB && !f->confirm) {
+        batch_open(a, f->batch % 3 + 1);
+        return;
+    }
+    if (f->batch == 3) {
+        roster_key(a, key);
+        return;
+    }
+    if (f->confirm) {
+        if (key == SDLK_ESCAPE || key == SDLK_b) {
+            f->confirm = false;
+            return;
+        }
+        if (key != SDLK_y)
+            return;
+        key = SDLK_RETURN;
+    }
     int cap = limit(a), min = f->batch == 1 && cap > 0, choices = f->batch == 1 ? 7 : 3;
     switch (key) {
-    case SDLK_TAB:
-        batch_open(a, 3 - f->batch);
-        return;
+    case SDLK_f:
+        if (f->batch == 2)
+            f->owned_only = !f->owned_only;
+        break;
     case SDLK_ESCAPE:
     case SDLK_b:
         f->batch = 0;
@@ -226,6 +327,12 @@ static void batch_key(App *a, SDL_Keycode key) {
         plan_fleet(a, &plan);
         if (plan.total > p->credits)
             return;
+        if (f->batch == 2 && plan.total && !f->confirm) {
+            f->confirm = true;
+            audio_event(SOUND_PANEL);
+            return;
+        }
+        f->confirm = false;
         int start = p->count;
         if (f->batch == 1)
             p->count += f->quantity;
@@ -262,10 +369,21 @@ void fleet_tap(App *a, float x, float y) {
     }
     if (x < 280 || x >= 1320)
         return;
-    if (y >= 128 && y < 199) {
-        int tab = x < 800 ? 1 : 2;
+    if (a->fleet.batch == 2 && a->fleet.confirm) {
+        if (y >= 694 && y < 762 && x >= 310 && x < 585)
+            batch_key(a, SDLK_ESCAPE);
+        if (y >= 694 && y < 762 && x >= 610 && x < 884)
+            batch_key(a, SDLK_y);
+        return;
+    }
+    if (y >= 128 && y < 199 && !a->fleet.confirm) {
+        int tab = 1 + (int)((x-280)*3/1040);
         if (a->fleet.batch != tab)
             batch_open(a, tab);
+    } else if (a->fleet.batch == 3) {
+        roster_tap(a, x, y);
+    } else if (a->fleet.batch == 2 && y >= 208 && y < 253 && x >= 900 && x < 1290) {
+        batch_key(a, SDLK_f);
     } else if (y >= 261 && y < 337) {
         if (x < 390 || x >= 1210)
             batch_key(a, x < 390 ? SDLK_LEFT : SDLK_RIGHT);
@@ -290,7 +408,6 @@ static void batch_draw(App *a) {
     const fleetState *f = &a->fleet;
     const Profile *p = &a->p;
     Plan plan;
-    plan_fleet(a, &plan);
     bool buying = f->batch == 1;
     char buf[160];
     const Color red = 0xff907aff, muted = 0x122941ff;
@@ -299,14 +416,27 @@ static void batch_draw(App *a) {
     text(310, 99, 15, ICE, "WING COMMAND    /    02");
     snprintf(buf, sizeof buf, "%d CR", p->credits);
     text(1290 - measure(18, buf), 96, 18, GOLD, buf);
-    for (int i = 0; i < 2; i++) {
-        float x = 280 + 520 * i;
+    const char *tabs[] = {L("一括雇用", "Recruit squad"), L("自動編成", "Auto balance"),
+                          L("整理・一括解雇", "Sort / Dismiss")};
+    float width = 1040.f / 3;
+    for (int i = 0; i < 3; i++) {
+        float x = 280 + width * i;
         bool sel = i + 1 == f->batch;
-        box(x, 128, 520, 71, sel ? 0x12465aff : muted);
+        box(x, 128, width, 71, sel ? 0x12465aff : muted);
         if (sel)
-            box(x, 196, 520, 3, ICE);
-        label_mid(x + 260, 146, 25, sel ? ICE : DIM,
-                  i ? L("自動編成", "Auto balance") : L("一括雇用", "Recruit squad"));
+            box(x, 196, width, 3, ICE);
+        label_mid(x + width/2, 146, 24, sel ? ICE : DIM, tabs[i]);
+    }
+    if (f->batch == 3) {
+        roster_draw(a);
+        return;
+    }
+    plan_fleet(a, &plan);
+    if (!buying) {
+        box(900, 208, 390, 45, f->confirm ? muted : 0x163749ff);
+        label_mid(1095, 218, 18, f->confirm ? DIM : ICE,
+                  f->owned_only ? L("F    解放済みのみ", "F    Owned AI only")
+                                : L("F    不足 AI の購入を見積もる", "F    Include missing AI"));
     }
     static const char *const tactics[][2] = {
         {"均衡", "Balanced"}, {"追撃重視", "Pursuit"}, {"護衛重視", "Guard"}};
@@ -348,6 +478,11 @@ static void batch_draw(App *a) {
                  L("合計   %d CR        残金   %d CR        保有   %d / 120",
                    "Cost   %d CR        Balance   %d CR        Owned   %d / 120"),
                  plan.total, balance, p->count + f->quantity);
+    else if (plan.total)
+        snprintf(buf, sizeof buf,
+                 L("AI 解放  %d 機     合計  %d CR     残金  %d CR     待機  %d",
+                   "AI unlocks  %d     Cost  %d CR     Balance  %d CR     Reserve  %d"),
+                 plan.unlocks, plan.total, balance, p->count - f->quantity);
     else
         snprintf(buf, sizeof buf,
                  L("無料     /     出撃   %d       待機   %d       母船   %s",
@@ -368,13 +503,29 @@ static void batch_draw(App *a) {
     else if (!buying && p->deal == 1)
         hint = L("少数契約のため最大2機。解放済みの装備のみ使用します。",
                  "Two-ship contract. Uses only unlocked equipment.");
+    if (!buying && plan.total)
+        hint = !ok ? L("資金不足です。F で無料編成に切替、または出撃数を減らしてください。",
+                       "Not enough credits. Press F for owned AI only or deploy fewer ships.")
+             : f->confirm ? L("表示額で不足 AI を購入して編成しますか？  ESC で見積もりに戻ります。",
+                              "Buy the missing AI and deploy? Esc returns to the estimate.")
+                          : L("不足分のみ機体ごとに解放します。F で無料編成。パーツの購入はありません。",
+                              "Unlock missing AI per ship. F for owned AI only. No parts will be bought.");
+    if (!buying && f->owned_only && f->quantity && plan.counts[0] == f->quantity)
+        hint = L("出撃機は随伴のみです。F で他の役割に必要な AI の購入額を確認できます。",
+                 "Only wing duty available. Press F to preview the cost of other roles.");
     text(310, 634, 19, ok ? DIM : red, hint);
     box(310, 694, 275, 68, muted);
     label_mid(447, 714, 20, DIM, L("ESC    戻る", "ESC    Cancel"));
+    if (f->confirm) {
+        box(610, 694, 274, 68, 0x694322ff);
+        label_mid(747, 714, 19, GOLD, L("Y    購入して適用", "Y    Buy and apply"));
+        return;
+    }
     box(898, 694, 392, 68, ok ? 0x14555eff : muted);
     label_mid(1094, 712, 22, ok ? ICE : DIM,
               buying ? L("ENTER    一括雇用", "ENTER    Recruit squad")
-                     : L("ENTER    編成を適用", "ENTER    Apply"));
+                     : plan.total ? L("ENTER    購入内容を確認", "ENTER    Review cost")
+                                  : L("ENTER    編成を適用", "ENTER    Apply"));
     text(310, 779, 16, DIM,
          L("TAB   切替     左右   方針     上下   機数     PgUp / PgDn   10機単位     END   上限",
            "Tab   Mode     Left / Right   Preset     Up / Down   Count     PgUp / PgDn   10 ships     End   "
@@ -465,7 +616,7 @@ void fleet_draw(App *a) {
     snprintf(buf, sizeof buf, "出撃   %03d    /    保有   %03d    /    上限   120", active, a->p.count);
     text(748, 100, 21, DIM, buf);
     box(410, 83, 308, 56, 0x12465aff);
-    label_mid(564, 97, 19, ICE, L("B   一括雇用・自動編成", "B   Recruit / Balance"));
+    label_mid(564, 97, 19, ICE, L("B   雇用・編成・整理", "B   Manage squad"));
     snprintf(buf, sizeof buf, "%d CR", a->p.credits);
     text(1500 - measure(29, buf), 92, 29, GOLD, buf);
     box(92, 166, 720, 545, INK);
@@ -604,6 +755,76 @@ void fleet_tick(App *a, Input input, float dt) {
 }
 void fleet_hud(App *a) { (void)a; }
 
+// A full roster recruited without any upgrades must still give three distinct proposals.
+static int doctrine_test(void) {
+    App a = {.preview = true, .page = HUB, .op = 2};
+    load_profile(&a);
+    a.p.count = MAX_WINGS;
+    a.p.credits = 233753;
+    for (int i = 0; i < MAX_WINGS; ++i)
+        a.p.wing[i] = (Wing){.active = 1, .chips = 1, .parts = 1};
+    const int counts[][5] = {{15, 30, 38, 22, 15}, {14, 57, 28, 14, 7}, {12, 12, 45, 32, 19}};
+    const int totals[] = {24120, 23160, 25820};
+    Plan plan;
+    fleet_key(&a, SDLK_b);
+    fleet_key(&a, SDLK_TAB);
+    for (int k = 0; k < 3; ++k) {
+        plan_fleet(&a, &plan);
+        if (plan.total != totals[k])
+            return 1;
+        for (int role = 0; role < 5; ++role)
+            if (plan.counts[role] != counts[k][role])
+                return 1;
+        fleet_key(&a, SDLK_RIGHT);
+    }
+    fleet_tap(&a, 1090, 725);
+    fleet_tap(&a, 1090, 725);
+    fleet_key(&a, SDLK_RETURN);
+    if (!a.fleet.confirm || a.p.credits != 233753 || a.p.wing[0].chips != 1)
+        return 1;
+    fleet_key(&a, SDLK_ESCAPE);
+    fleet_key(&a, SDLK_f);
+    plan_fleet(&a, &plan);
+    if (plan.total || plan.counts[0] != MAX_WINGS)
+        return 1;
+    fleet_key(&a, SDLK_f);
+    a.p.credits = 24119;
+    fleet_key(&a, SDLK_RETURN);
+    if (a.fleet.confirm || !a.fleet.batch || a.p.credits != 24119)
+        return 1;
+    a.p.credits = 233753;
+    fleet_key(&a, SDLK_RETURN);
+    fleet_key(&a, SDLK_y);
+    if (a.fleet.batch || a.p.credits != 233753 - totals[0])
+        return 1;
+    start_game(&a.g, 0, 0);
+    fleet_start(&a);
+    if (a.deployed != MAX_WINGS)
+        return 1;
+    int deployed[5] = {0};
+    for (int i = 0; i < MAX_WINGS; ++i) {
+        int role = a.g.chip[a.g.unit_count - MAX_WINGS + i];
+        if (role != a.p.wing[i].chip || !(a.p.wing[i].chips & (1 << role)))
+            return 1;
+        deployed[role]++;
+    }
+    for (int i = 0; i < 5; ++i)
+        if (deployed[i] != counts[0][i])
+            return 1;
+    fleet_key(&a, SDLK_b);
+    fleet_key(&a, SDLK_TAB);
+    plan_fleet(&a, &plan);
+    if (plan.total || plan.unlocks)
+        return 1;
+    // Only the first ship can pursue. Move it off guard instead of billing
+    // for pursuit on the second ship, even though it is a better guard.
+    a.p.count = a.fleet.quantity = 2;
+    a.p.wing[0] = (Wing){.active=1, .chips=7, .parts=15, .model=2};
+    a.p.wing[1] = (Wing){.active=1, .chips=5, .parts=1, .model=1};
+    plan_fleet(&a, &plan);
+    return plan.total || plan.wing[0].chip != 1 || plan.wing[1].chip != 2;
+}
+
 static int batch_test(void) {
     App a = {.preview = true, .op = 2, .page = HUB};
     load_profile(&a);
@@ -634,6 +855,7 @@ static int batch_test(void) {
         return 1;
     fleet_key(&a, SDLK_b);
     fleet_key(&a, SDLK_TAB);
+    fleet_key(&a, SDLK_f);
     fleet_key(&a, SDLK_RETURN);
     int coverage = 0;
     for (int i = 0; i < a.p.count; i++) {
@@ -670,7 +892,7 @@ static int batch_test(void) {
 }
 
 int fleet_test(void) {
-    if (batch_test())
+    if (roster_test() || doctrine_test() || batch_test())
         return 1;
     App a = {.preview = true, .op = 2, .page = HUB};
     load_profile(&a);

@@ -4,9 +4,9 @@
 
 // Reserve room to slow down after the field disengages, even while banking.
 // market_blocked is a centre-line query, so sample the sides of the hull too.
-static const char *shadow(Vec p, Vec direction, float distance) {
+static const char *shadow(bool cruise, Vec p, Vec direction, float distance) {
     Vec end = {p.x + direction.x * distance, p.y + direction.y * distance, p.z + direction.z * distance};
-    if (end.x * end.x + end.y * end.y + end.z * end.z > 1360.f * 1360.f)
+    if (!cruise && end.x * end.x + end.y * end.y + end.z * end.z > 1360.f * 1360.f)
         return english ? "Sector edge" : "宙域境界";
     Vec right = {direction.z, 0, -direction.x};
     float size = hypotf(right.x, right.z);
@@ -34,7 +34,7 @@ static const char *hazard(const Game *g) {
     float pitch = cosf(g->pitch);
     Vec nose = {sinf(g->yaw) * pitch, sinf(g->pitch), cosf(g->yaw) * pitch};
     float cruise = g->drive == 2 ? 710 : g->drive == 1 ? 440 : 560;
-    const char *cause = shadow(g->pos, nose, .35f * cruise);
+    const char *cause = shadow(g->mission == 3, g->pos, nose, .35f * cruise);
     if (cause)
         return cause;
     // The velocity may differ from the nose after turns or a lateral burn.
@@ -42,7 +42,7 @@ static const char *hazard(const Game *g) {
     float speed = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
     if (speed < 40)
         return NULL;
-    return shadow(g->pos, (Vec){v.x / speed, v.y / speed, v.z / speed}, .35f * speed);
+    return shadow(g->mission == 3, g->pos, (Vec){v.x / speed, v.y / speed, v.z / speed}, .35f * speed);
 }
 
 // Heavy pirates carry local gravity projectors. More massive frames couple at
